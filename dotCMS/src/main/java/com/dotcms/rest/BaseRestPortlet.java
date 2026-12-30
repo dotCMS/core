@@ -92,7 +92,7 @@ public abstract class BaseRestPortlet implements Portlet, Cloneable {
 
 		HttpServletResponseWrapper responseWrapper = new ResponseWrapper(response);
 
-		Logger.debug(this.getClass(), "trying: " + path);
+		Logger.debug(this.getClass(), () -> "trying: " + path);
 
 		try {
 

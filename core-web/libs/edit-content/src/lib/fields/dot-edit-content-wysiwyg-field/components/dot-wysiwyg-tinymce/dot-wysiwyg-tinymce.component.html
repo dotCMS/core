@@ -1,11 +1,82 @@
 @let field = $field();
+@let isLoading = $isLoading();
+@let preview = $preview();
 
+<!-- TinyMCE is created once the system-wide config has settled, so get.vtl always applies.
+     Until it has painted, a read-only preview shaped like it shows the stored value. -->
 <div
     [class.dot-wysiwyg-tinymce__container--error]="$hasError()"
     [class.dot-wysiwyg-tinymce__container--focused]="$isFocused()"
-    class="dot-wysiwyg-tinymce__container">
-    <editor
-        [formControlName]="field.variable"
-        [init]="$editorConfig()"
-        (onInit)="handleEditorInit($event)" />
+    [class.dot-wysiwyg-tinymce__container--loading]="isLoading"
+    [style.height]="isLoading ? preview.height : null"
+    class="dot-wysiwyg-tinymce__container relative rounded-(--p-inputtext-border-radius)"
+    data-testid="wysiwyg-container">
+    @if ($configReady()) {
+        <!-- Visible from the start, so its iframe paints under the preview; `isolate` keeps
+             TinyMCE's own z-indexes below the preview. -->
+        <div
+            class="isolate"
+            [class.h-full]="isLoading"
+            [attr.inert]="isLoading ? '' : null"
+            data-testid="wysiwyg-editor-frame">
+            <!-- Keyed by attempt: a timed-out init starts over with a new editor (see
+                 `$editorAttempt`); nothing else re-creates it. -->
+            @for (attempt of [$editorAttempt()]; track attempt) {
+                <editor
+                    [formControlName]="field.variable"
+                    [init]="$editorConfig()"
+                    (onInit)="handleEditorInit($event)"
+                    data-testid="wysiwyg-editor" />
+            }
+        </div>
+    }
+
+    @if (isLoading) {
+        <div
+            class="dot-wysiwyg-tinymce__preview absolute inset-0 z-1"
+            inert
+            aria-hidden="true"
+            data-testid="wysiwyg-preview">
+            <div class="dot-wysiwyg-tinymce__preview-header">
+                @if (preview.menubar) {
+                    <div
+                        class="dot-wysiwyg-tinymce__preview-row dot-wysiwyg-tinymce__preview-row--menubar"
+                        data-testid="wysiwyg-preview-menubar">
+                        @for (width of previewMenubarWidths; track $index) {
+                            <span class="dot-wysiwyg-tinymce__preview-menu">
+                                <p-skeleton [width]="width + 'px'" height="14px" />
+                            </span>
+                        }
+                    </div>
+                }
+                @for (row of preview.toolbarRows; track row) {
+                    <div
+                        class="dot-wysiwyg-tinymce__preview-row"
+                        data-testid="wysiwyg-preview-toolbar">
+                        @for (group of previewToolbarGroups; track $index) {
+                            <span class="dot-wysiwyg-tinymce__preview-group">
+                                @for (width of group; track $index) {
+                                    <span
+                                        class="dot-wysiwyg-tinymce__preview-button"
+                                        [style.width.px]="width">
+                                        <p-skeleton [width]="width - 12 + 'px'" height="18px" />
+                                    </span>
+                                }
+                            </span>
+                        }
+                    </div>
+                }
+            </div>
+            <div
+                class="dot-wysiwyg-tinymce__preview-content"
+                [innerHTML]="previewHtml"
+                data-testid="wysiwyg-preview-content"></div>
+            @if (preview.statusbar) {
+                <div class="dot-wysiwyg-tinymce__preview-statusbar">
+                    <p-skeleton width="1rem" height="10px" />
+                </div>
+            }
+        </div>
+        <dot-field-loading-overlay [message]="'dot.edit.content.field.loading.wysiwyg' | dm" />
+    }
 </div>

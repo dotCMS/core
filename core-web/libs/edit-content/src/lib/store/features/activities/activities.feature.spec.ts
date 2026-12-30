@@ -310,6 +310,19 @@ describe('Activities Feature Store', () => {
             expect(dotEditContentService.getActivities).not.toHaveBeenCalled();
         }));
 
+        // Content locked by someone else opens the sidebar for that item without saving it (#38655).
+        it('should load activities when the sidebar is open only for this item', fakeAsync(() => {
+            patchState(store, {
+                contentlet: mockContentlet,
+                uiState: { ...store.uiState(), isSidebarOpen: false },
+                sidebarOpenOverride: true
+            });
+            spectator.flushEffects();
+            tick();
+
+            expect(dotEditContentService.getActivities).toHaveBeenCalledWith('test-identifier');
+        }));
+
         it('should not load activities when there is no contentlet identifier', fakeAsync(() => {
             patchState(store, { contentlet: null });
             spectator.flushEffects();

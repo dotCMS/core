@@ -14,6 +14,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.parameters.RequestBody;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.io.IOException;
@@ -119,6 +120,12 @@ public class BulkUploadResource {
             })
     public Response bulkUpload(@Context final HttpServletRequest request,
                                @Context final HttpServletResponse response,
+                               @RequestBody(
+                                       description = BulkUploadMultipartSchema.DESCRIPTION,
+                                       required = true,
+                                       content = @Content(
+                                               mediaType = MediaType.MULTIPART_FORM_DATA,
+                                               schema = @Schema(implementation = BulkUploadMultipartSchema.class)))
                                final FormDataMultiPart body)
             throws DotDataException, DotSecurityException, IOException {
 

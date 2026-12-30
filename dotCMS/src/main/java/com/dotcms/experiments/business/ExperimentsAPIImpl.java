@@ -98,6 +98,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import org.apache.commons.lang.SerializationUtils;
 import org.apache.commons.lang3.StringUtils;
 
 public class ExperimentsAPIImpl implements ExperimentsAPI, EventSubscriber<SystemTableUpdatedKeyEvent> {
@@ -166,6 +167,11 @@ public class ExperimentsAPIImpl implements ExperimentsAPI, EventSubscriber<Syste
         return experimentsLookbackWindow.get();
     }
 
+    /**
+     * {@inheritDoc}
+     * <p>The experiment's targeting rule is saved after the experiment itself, because the rule's
+     * permission check resolves the experiment as the rule's parent.</p>
+     */
     @Override
     @WrapInTransaction
     public Experiment save(final Experiment experiment, final User user) throws
@@ -195,10 +201,6 @@ public class ExperimentsAPIImpl implements ExperimentsAPI, EventSubscriber<Syste
             MetricsUtil.INSTANCE.validateGoals(goals);
         }
 
-        if(experiment.targetingConditions().isPresent()) {
-            saveTargetingConditions(experiment, user);
-        }
-
         Experiment experimentToSave = builder.build();
 
         Optional<Experiment> existingExperiment = find(experimentToSave.id().get(), user);
@@ -218,6 +220,11 @@ public class ExperimentsAPIImpl implements ExperimentsAPI, EventSubscriber<Syste
         }
 
         factory.save(experimentToSave);
+
+        // targeting rules are saved once the experiment row exists
+        if(experiment.targetingConditions().isPresent()) {
+            saveTargetingConditions(experiment, user);
+        }
 
         Logger.info(this, "Saving experiment with id: " + experimentToSave.id().get() + ", and status:"
         + experimentToSave.status());
@@ -307,11 +314,19 @@ public class ExperimentsAPIImpl implements ExperimentsAPI, EventSubscriber<Syste
                                 createAndSaveCondition(user, experimentRule, targetingCondition)));
     }
 
-    private void createAndSaveCondition(User user, Rule experimentRule,
-            TargetingCondition targetingCondition) {
-        Condition condition = targetingCondition.id().isPresent()
-            ? Try.of(()->rulesAPI.getConditionById(targetingCondition.id().get(), user, false))
-                .getOrElseThrow(()->new IllegalArgumentException("Invalid targeting Condition Id provided. Id: " + targetingCondition.id().get()))
+    /**
+     * Saves one targeting condition of the experiment's rule. A condition sent with an id must be
+     * one of that rule's own conditions; it is changed on a copy, so the stored condition only
+     * changes when the save succeeds.
+     *
+     * @param user               the user saving the experiment
+     * @param experimentRule     the experiment's targeting rule
+     * @param targetingCondition the targeting condition to save
+     */
+    private void createAndSaveCondition(final User user, final Rule experimentRule,
+            final TargetingCondition targetingCondition) {
+        final Condition condition = targetingCondition.id().isPresent()
+            ? copyOfExperimentCondition(user, experimentRule, targetingCondition.id().get())
             : createCondition(experimentRule);
 
         condition.setOperator(targetingCondition.operator());
@@ -324,6 +339,27 @@ public class ExperimentsAPIImpl implements ExperimentsAPI, EventSubscriber<Syste
         Try.run(()->rulesAPI.saveCondition(condition, user, false))
                 .getOrElseThrow(()->new DotStateException("Error saving Condition: "
                         + condition.getConditionletId()));
+    }
+
+    /**
+     * Returns a copy of the experiment rule's condition with the given id.
+     *
+     * @param user           the user saving the experiment
+     * @param experimentRule the experiment's targeting rule
+     * @param conditionId    the id of the condition to update
+     * @return a copy of the stored condition
+     * @throws IllegalArgumentException when the id is not one of the experiment rule's conditions
+     */
+    private Condition copyOfExperimentCondition(final User user, final Rule experimentRule,
+            final String conditionId) {
+        final Condition stored = Try.of(() -> rulesAPI.getConditionById(conditionId, user, false))
+                .getOrNull();
+        final boolean experimentCondition = stored != null && experimentRule.getGroups().stream()
+                .anyMatch(group -> group.getId().equals(stored.getConditionGroup()));
+        if (!experimentCondition) {
+            throw new IllegalArgumentException("Invalid targeting Condition Id provided. Id: " + conditionId);
+        }
+        return (Condition) SerializationUtils.clone(stored);
     }
 
     private Condition createCondition(final Rule experimentRule) {
@@ -848,13 +884,13 @@ public class ExperimentsAPIImpl implements ExperimentsAPI, EventSubscriber<Syste
             final boolean generateNewRunId)
             throws DotSecurityException, DotDataException {
 
-        Logger.debug(this, "Starting experiment with id: " + persistedExperiment.id().get() +", by User: " + user.getUserId() + ", and generating new runId: " + generateNewRunId);
+        Logger.debug(this, () -> "Starting experiment with id: " + persistedExperiment.id().get() +", by User: " + user.getUserId() + ", and generating new runId: " + generateNewRunId);
         final Experiment experimentToSave = generateNewRunId
                 ? Experiment.builder().from(persistedExperiment).runningIds(getRunningIds(persistedExperiment)).build()
                 : persistedExperiment;
 
         final Experiment running = save(experimentToSave, user);
-        Logger.debug(this, "Experiment with id: " + running.id().get() + " has been saved");
+        Logger.debug(this, () -> "Experiment with id: " + running.id().get() + " has been saved");
         cleanRunningExperimentsCache();
         Logger.debug(this, "Running experiments cache has been cleaned");
         publishExperimentPage(running, user);
@@ -897,18 +933,18 @@ public class ExperimentsAPIImpl implements ExperimentsAPI, EventSubscriber<Syste
 
         final List<String> variantIds = new ArrayList<>();
         final SortedSet<ExperimentVariant> variants = runningExperiment.trafficProportion().variants();
-        Logger.debug(this,"Variants: " + variants);
+        Logger.debug(this,() -> "Variants: " + variants);
         for (final ExperimentVariant variant : variants) {
             if (!variant.id().equals(DEFAULT_VARIANT.name())) {
                 variantIds.add(variant.id());
-                Logger.debug(this,"Added Variant Id: " + variant.id());
+                Logger.debug(this,() -> "Added Variant Id: " + variant.id());
             }
         }
 
         final String[] variantIdArray = variantIds.toArray(new String[0]);
 
         final List<Contentlet> allVariants = contentletAPI.getAllContentByVariants(user, false, variantIdArray);
-        Logger.debug(this,"All Variants: " + allVariants);
+        Logger.debug(this,() -> "All Variants: " + allVariants);
 
         final List<Contentlet> contentByVariants = new ArrayList<>();
         for (final Contentlet contentlet : allVariants) {
@@ -916,14 +952,14 @@ public class ExperimentsAPIImpl implements ExperimentsAPI, EventSubscriber<Syste
             try {
                 isWorking = contentlet.isWorking();
             } catch (Exception e) {
-                Logger.debug(this,"Error getting isWorking for contentlet: " + contentlet.getIdentifier());
+                Logger.debug(this,() -> "Error getting isWorking for contentlet: " + contentlet.getIdentifier());
             }
             if (isWorking) {
                 contentByVariants.add(contentlet);
-                Logger.debug(this,"Added Variant Id: " + contentlet.getIdentifier());
+                Logger.debug(this,() -> "Added Variant Id: " + contentlet.getIdentifier());
             }
         }
-        Logger.debug(this,"Variants That Will Be Published: " + contentByVariants);
+        Logger.debug(this,() -> "Variants That Will Be Published: " + contentByVariants);
         contentletAPI.publish(contentByVariants, user, false);
     }
 

@@ -1,0 +1,173 @@
+<div class="flex flex-col gap-4 p-4">
+    <div class="flex flex-wrap items-center gap-3">
+        <input
+            #filterInput
+            pInputText
+            type="search"
+            class="w-64"
+            [placeholder]="'observability.health.filter' | dm"
+            [attr.aria-label]="'observability.health.filter' | dm"
+            (input)="filterText.set(filterInput.value)"
+            data-testid="health-filter-input" />
+        <label class="flex items-center gap-2">
+            <input
+                #attentionInput
+                type="checkbox"
+                [checked]="attentionOnly()"
+                (change)="attentionOnly.set(attentionInput.checked)"
+                data-testid="health-attention-only" />
+            {{ 'observability.health.attention-only' | dm }}
+        </label>
+        <span class="flex-1"></span>
+        <button
+            pButton
+            type="button"
+            [outlined]="true"
+            (click)="store.refresh()"
+            data-testid="health-refresh-button">
+            {{ 'observability.refresh' | dm }}
+        </button>
+        <button
+            pButton
+            type="button"
+            [disabled]="store.healthRerunning()"
+            (click)="store.rerunHealth()"
+            data-testid="health-rerun-button">
+            {{ 'observability.health.rerun' | dm }}
+        </button>
+    </div>
+
+    @if (store.healthRerunning()) {
+        <p class="m-0" role="status" data-testid="health-rerun-progress">
+            {{ 'observability.health.rerun.progress' | dm }}
+        </p>
+    }
+
+    <!-- No role="alert": the shell's live region already announces the failure. -->
+    @if (store.healthRerunFailed()) {
+        <p class="m-0" data-testid="health-rerun-failed">
+            {{ 'observability.health.rerun.error' | dm }}
+        </p>
+    }
+
+    @if (store.health(); as health) {
+        <!-- No role="status": the shell's live region already announces the outcome. -->
+        @if (store.healthRerunIncomplete()) {
+            <p class="m-0" data-testid="health-rerun-incomplete">
+                {{ 'observability.health.rerun.incomplete' | dm }}
+            </p>
+        }
+
+        <dot-observability-node-line
+            [node]="health.node"
+            [updatedAt]="health.generatedAt"
+            [stale]="store.healthStale()" />
+
+        @if (health.checks.length === 0) {
+            <p class="m-0" data-testid="health-empty">{{ 'observability.health.empty' | dm }}</p>
+        } @else if (rows().length === 0) {
+            <p class="m-0" data-testid="health-no-match">
+                {{ 'observability.health.no-match' | dm }}
+            </p>
+        } @else {
+            <div class="overflow-x-auto">
+                <table class="w-full border-collapse text-left text-sm">
+                    <caption class="sr-only">
+                        {{ 'observability.health.title' | dm }}
+                    </caption>
+                    <thead>
+                        <tr class="border-b border-gray-300">
+                            <th scope="col" class="p-2">
+                                {{ 'observability.health.column.check' | dm }}
+                            </th>
+                            <th scope="col" class="p-2">
+                                {{ 'observability.health.column.status' | dm }}
+                            </th>
+                            <th scope="col" class="p-2">
+                                {{ 'observability.health.column.message' | dm }}
+                            </th>
+                            <th scope="col" class="p-2">
+                                {{ 'observability.health.column.error' | dm }}
+                            </th>
+                            <th scope="col" class="p-2">
+                                {{ 'observability.health.column.last-run' | dm }}
+                            </th>
+                            <th scope="col" class="p-2">
+                                {{ 'observability.health.column.duration' | dm }}
+                            </th>
+                            <th scope="col" class="p-2">
+                                {{ 'observability.health.column.probes' | dm }}
+                            </th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @for (check of rows(); track check.name) {
+                            <tr
+                                class="border-b border-gray-200 align-top"
+                                data-testid="health-check-row">
+                                <th scope="row" class="p-2 font-normal">
+                                    <dot-observability-copy-name
+                                        [label]="check.label"
+                                        [technicalName]="check.name" />
+                                </th>
+                                <td class="p-2" data-testid="health-check-status">
+                                    <dot-observability-status-tag [status]="check.status" />
+                                </td>
+                                <td class="p-2" data-testid="health-check-message">
+                                    {{ check.message }}
+                                </td>
+                                <td class="p-2" data-testid="health-check-error">
+                                    {{ check.error }}
+                                </td>
+                                <td class="p-2" data-testid="health-check-last-run">
+                                    <dot-observability-time [value]="check.lastChecked" />
+                                </td>
+                                <td class="p-2" data-testid="health-check-duration">
+                                    @if (check.durationMs !== null) {
+                                        {{
+                                            'observability.health.duration.ms'
+                                                | dm: [duration(check.durationMs)]
+                                        }}
+                                    }
+                                </td>
+                                <td class="p-2">
+                                    <div class="flex flex-wrap gap-1">
+                                        @if (check.readiness) {
+                                            <span data-testid="health-check-readiness">
+                                                {{ 'observability.health.readiness' | dm }}
+                                            </span>
+                                        }
+                                        @if (check.liveness) {
+                                            <span data-testid="health-check-liveness">
+                                                {{ 'observability.health.liveness' | dm }}
+                                            </span>
+                                        }
+                                    </div>
+                                    <p
+                                        class="m-0 mt-1 text-gray-700"
+                                        data-testid="health-check-tolerance">
+                                        {{ tolerance(check) }}
+                                    </p>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    } @else if (isError()) {
+        <p class="m-0" role="alert" data-testid="health-error">
+            {{ 'observability.health.error' | dm }}
+        </p>
+    } @else {
+        <div
+            class="flex flex-col gap-2"
+            role="status"
+            [attr.aria-label]="'observability.health.loading' | dm"
+            data-testid="health-loading">
+            <p-skeleton height="2rem" />
+            <p-skeleton height="2rem" />
+            <p-skeleton height="2rem" />
+        </div>
+    }
+</div>

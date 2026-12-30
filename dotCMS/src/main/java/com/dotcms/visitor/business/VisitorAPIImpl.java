@@ -193,7 +193,7 @@ public class VisitorAPIImpl implements VisitorAPI {
         try {
             dmid = UUID.fromString(dmidStr);
         } catch(IllegalArgumentException e) {
-            Logger.error(VisitorAPIImpl.class, "Invalid dmid cookie value", e);
+            Logger.warnAndDebug(VisitorAPIImpl.class, "Invalid dmid cookie value", e);
         }
 
         return dmid;
@@ -207,7 +207,7 @@ public class VisitorAPIImpl implements VisitorAPI {
                 referrer = new URI(referrerStr);
             }
         } catch(URISyntaxException e) {
-            Logger.error(VisitorAPIImpl.class, "Invalid Referrer sent in request", e);
+            Logger.warnAndDebug(VisitorAPIImpl.class, "Invalid Referrer sent in request", e);
         }
 
         return referrer;

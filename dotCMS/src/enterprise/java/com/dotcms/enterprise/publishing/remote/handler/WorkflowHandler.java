@@ -154,7 +154,7 @@ public class WorkflowHandler implements IHandler {
             //Trying to find the Scheme in this node
             scheme = workflowAPI.findScheme(workflowId);
         } catch (DoesNotExistException | DotDataException e) {
-            Logger.debug(getClass(), "localScheme: " + workflowId + " not found, moving on");
+            Logger.debug(getClass(), () -> "localScheme: " + workflowId + " not found, moving on");
         }
         return scheme;
     }

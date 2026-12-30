@@ -565,19 +565,24 @@ public class JobQueueManagerAPIIntegrationTest extends com.dotcms.Junit5WeldBase
                         .contains("abandoned due to no updates"),
                 "Error message should indicate abandonment");
 
-        // Verify the job was put back in queue for retry and completed successfully
+        // Verify the job was put back in queue for retry and completed successfully. The job
+        // row turns SUCCESS before its history row is written, so wait for both.
+        final List<List<Map<String, Object>>> historyHolder = new ArrayList<>();
         Awaitility.await().atMost(15, TimeUnit.SECONDS)
                 .pollInterval(100, TimeUnit.MILLISECONDS)
                 .untilAsserted(() -> {
                     Job job = jobQueueManagerAPI.getJob(jobId);
                     assertEquals(JobState.SUCCESS, job.state(),
                             "Job should be in SUCCESS state");
-                });
 
-        // Verify job history contains the state transitions
-        dc.setSQL("SELECT state FROM job_history WHERE job_id = ? ORDER BY created_at")
-                .addParam(jobId);
-        List<Map<String, Object>> history = dc.loadObjectResults();
+                    // Verify job history contains the state transitions
+                    dc.setSQL("SELECT state FROM job_history WHERE job_id = ? ORDER BY created_at")
+                            .addParam(jobId);
+                    final List<Map<String, Object>> rows = dc.loadObjectResults();
+                    assertEquals(4, rows.size(), "Job history should have four rows, found: " + rows);
+                    historyHolder.add(rows);
+                });
+        final List<Map<String, Object>> history = historyHolder.get(0);
 
         assertFalse(history.isEmpty(), "Job should have history records");
         assertEquals(JobState.RUNNING.name(), history.get(0).get("state"),
@@ -682,19 +687,24 @@ public class JobQueueManagerAPIIntegrationTest extends com.dotcms.Junit5WeldBase
                         .contains("abandoned due to no updates"),
                 "Error message should indicate abandonment");
 
-        // Verify the job was put back in queue for retry and completed successfully
+        // Verify the job is abandoned permanently. The job row changes state before its
+        // history row is written, so wait for both.
+        final List<List<Map<String, Object>>> historyHolder = new ArrayList<>();
         Awaitility.await().atMost(15, TimeUnit.SECONDS)
                 .pollInterval(100, TimeUnit.MILLISECONDS)
                 .untilAsserted(() -> {
                     Job job = jobQueueManagerAPI.getJob(jobId);
                     assertEquals(JobState.ABANDONED_PERMANENTLY, job.state(),
                             "Job should be in ABANDONED_PERMANENTLY state");
-                });
 
-        // Verify job history contains the state transitions
-        dc.setSQL("SELECT state FROM job_history WHERE job_id = ? ORDER BY created_at")
-                .addParam(jobId);
-        List<Map<String, Object>> history = dc.loadObjectResults();
+                    // Verify job history contains the state transitions
+                    dc.setSQL("SELECT state FROM job_history WHERE job_id = ? ORDER BY created_at")
+                            .addParam(jobId);
+                    final List<Map<String, Object>> rows = dc.loadObjectResults();
+                    assertEquals(3, rows.size(), "Job history should have three rows, found: " + rows);
+                    historyHolder.add(rows);
+                });
+        final List<Map<String, Object>> history = historyHolder.get(0);
 
         assertFalse(history.isEmpty(), "Job should have history records");
         assertEquals(JobState.RUNNING.name(), history.get(0).get("state"),
@@ -814,6 +824,50 @@ public class JobQueueManagerAPIIntegrationTest extends com.dotcms.Junit5WeldBase
 
         public boolean wasCanceled() {
             return wasCanceled.get();
+        }
+    }
+
+    /**
+     * Method to test: createJob waking the job queue's idle workers (#37896, PR #38054 review)
+     * Given Scenario: every worker has found the queue empty long enough to back off to a long
+     * sleep (1s, 2s, 4s, 8s, 16s... up to 30s), and then a job is created
+     * ExpectedResult: the job starts and finishes within a few seconds, instead of waiting for a
+     * worker's backoff to run out
+     */
+    @Test
+    void test_JobCreatedOnAnIdleQueueStartsRightAway() throws Exception {
+        jobQueueManagerAPI.registerProcessor("idleWakeQueue", InstantJobProcessor.class);
+        if (!jobQueueManagerAPI.isStarted()) {
+            jobQueueManagerAPI.start();
+            jobQueueManagerAPI.awaitStart(5, TimeUnit.SECONDS);
+        }
+
+        // Long enough for every worker to back off past 16s: none would poll again for seconds.
+        Awaitility.await().pollDelay(20, TimeUnit.SECONDS).atMost(21, TimeUnit.SECONDS)
+                .until(() -> true);
+
+        final Map<String, Object> parameters = new HashMap<>();
+        parameters.put("testParam", "testValue");
+        final String jobId = jobQueueManagerAPI.createJob("idleWakeQueue", parameters);
+
+        Awaitility.await().atMost(3, TimeUnit.SECONDS)
+                .pollInterval(50, TimeUnit.MILLISECONDS)
+                .untilAsserted(() -> assertEquals(JobState.SUCCESS,
+                        jobQueueManagerAPI.getJob(jobId).state(),
+                        "A job created on an idle queue should not wait for a worker's backoff"));
+    }
+
+    /** A processor that does nothing, so the time to SUCCESS is the time to be picked up. */
+    static class InstantJobProcessor implements JobProcessor {
+
+        @Override
+        public void process(Job job) {
+            // Nothing to do: the test measures how soon the job is taken.
+        }
+
+        @Override
+        public Map<String, Object> getResultMetadata(Job job) {
+            return new HashMap<>();
         }
     }
 

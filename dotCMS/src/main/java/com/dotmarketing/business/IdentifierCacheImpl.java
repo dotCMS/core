@@ -295,7 +295,7 @@ public class IdentifierCacheImpl extends IdentifierCache {
 			contV = (ContentletVersionInfo)cache.get(getVersionInfoGroup()+key, getVersionInfoGroup());
 		}
 		catch(Exception ex) {
-			Logger.debug(this, identifier +" contentVersionInfo not found in cache");
+			Logger.debug(this, () -> identifier +" contentVersionInfo not found in cache");
 		}
 		return contV;
 	}
@@ -312,7 +312,7 @@ public class IdentifierCacheImpl extends IdentifierCache {
             vi = (VersionInfo)cache.get(getVersionInfoGroup()+identifier, getVersionInfoGroup());
         }
         catch(Exception ex) {
-            Logger.debug(this, identifier +" versionInfo not found in cache");
+            Logger.debug(this, () -> identifier +" versionInfo not found in cache");
         }
         return vi;
     }

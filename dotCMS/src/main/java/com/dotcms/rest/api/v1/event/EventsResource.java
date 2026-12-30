@@ -111,7 +111,7 @@ public class EventsResource implements Serializable {
 
             if (null != initData.getUser()) {
 
-                Logger.debug(this, "Getting syncr system events with a lastcallback as: " + lastCallback);
+                Logger.debug(this, () -> "Getting syncr system events with a lastcallback as: " + lastCallback);
                 appContext.setAttribute(SystemEventsDelegate.LAST_CALLBACK, (null != lastCallback)?lastCallback:System.currentTimeMillis());
                 appContext.setAttribute(SystemEventsDelegate.DO_MARSHALL,   false);
                 appContext.setAttribute(SystemEventsDelegate.USER,   initData.getUser());
@@ -152,11 +152,11 @@ public class EventsResource implements Serializable {
 
             if (null != initData.getUser()) {
 
-                Logger.debug(this, "Getting asyncr system events with a lastcallback as: " + lastCallback);
+                Logger.debug(this, () -> "Getting asyncr system events with a lastcallback as: " + lastCallback);
                 asyncResponse.setTimeoutHandler(new EventTimeoutHandler(initData.getUser().getLocale()));
                 asyncResponse.setTimeout(this.timeoutSeconds, TimeUnit.SECONDS);
 
-                Logger.debug(this, "Getting syncr system events with a lastcallback as: " + lastCallback);
+                Logger.debug(this, () -> "Getting syncr system events with a lastcallback as: " + lastCallback);
                 webAppContext.setAttribute(SystemEventsDelegate.LAST_CALLBACK, lastCallback != null ? lastCallback :
                         System.currentTimeMillis());
 

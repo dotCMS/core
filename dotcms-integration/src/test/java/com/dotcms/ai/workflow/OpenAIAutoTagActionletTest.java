@@ -13,6 +13,7 @@ import com.dotcms.contenttype.model.type.ContentType;
 import com.dotcms.datagen.ContentTypeDataGen;
 import com.dotcms.datagen.FieldDataGen;
 import com.dotcms.datagen.SiteDataGen;
+import com.dotcms.rendering.velocity.util.TemplateEditableObject;
 import com.dotcms.security.apps.Secret;
 import com.dotcms.security.apps.Type;
 import com.dotcms.util.IntegrationTestInitService;
@@ -250,6 +251,44 @@ public class OpenAIAutoTagActionletTest {
         Assert.assertTrue("Tags returned should include Python",tags.contains("Java"));
 
 
+    }
+
+    /**
+     * Method to test: {@link OpenAIAutoTagActionlet#executeAction(WorkflowProcessor, Map)}
+     * Given Scenario: the content's text holds Velocity that tries to change the content, and the actionlet runs
+     * inside the editing scope a workflow action opens for that content
+     * ExpectedResult: the text is evaluated for the prompt, but it cannot change the content being processed
+     */
+    @Test
+    public void test_content_text_cannot_change_the_processed_content() {
+        final List<Field> inputFields = new ArrayList<>();
+        inputFields.add(new FieldDataGen().velocityVarName("title").next());
+        inputFields.add(new FieldDataGen().type(StoryBlockField.class).velocityVarName("body").next());
+        inputFields.add(new FieldDataGen().type(TagField.class).velocityVarName("tags").next());
+        final ContentType contentType = new ContentTypeDataGen().fields(inputFields).nextPersisted();
+
+        final Contentlet contentlet = new Contentlet();
+        contentlet.setContentType(contentType);
+        contentlet.setProperty("title", "This is a title");
+        contentlet.setProperty("body", "This is a body about programming languages and their uses. ".repeat(8)
+                + "$!dotContentMap.contentObject.setProperty('title', 'changed by the text')");
+        contentlet.setIdentifier(UUIDGenerator.generateUuid());
+        contentlet.setHost(host.getIdentifier());
+
+        final WorkflowProcessor processor = new WorkflowProcessor(contentlet, APILocator.systemUser());
+        final Map<String, WorkflowActionClassParameter> params = Map.of(
+                OpenAIParams.OVERWRITE_FIELDS.key, new WorkflowActionClassParameter("true"),
+                OpenAIParams.LIMIT_TAGS_TO_HOST.key, new WorkflowActionClassParameter("false"),
+                OpenAIParams.MODEL.key, new WorkflowActionClassParameter("gpt-3.5-turbo"),
+                OpenAIParams.TEMPERATURE.key, new WorkflowActionClassParameter("0.5")
+        );
+
+        try (TemplateEditableObject ignored = TemplateEditableObject.open(processor.getContentlet())) {
+            new OpenAIAutoTagActionlet().executeAction(processor, params);
+        }
+
+        Assert.assertTrue("the actionlet ran to the end", contentlet.get("tags") instanceof List);
+        Assert.assertEquals("This is a title", contentlet.getStringProperty("title"));
     }
 
 }

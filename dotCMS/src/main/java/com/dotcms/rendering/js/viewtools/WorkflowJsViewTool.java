@@ -455,13 +455,13 @@ public class WorkflowJsViewTool implements JsViewTool, JsHttpServletRequestAware
 
             final User user = WebAPILocator.getUserWebAPI().getUser(this.request);
             final PageMode pageMode = PageMode.get(this.request);
-            final Contentlet contentlet = this.contentHelper.populateContentletFromMap(contentletIn, contentletMap);
+            final Contentlet contentlet = this.contentHelper.populateContentletFromMap(contentletIn, contentletMap, user);
             Optional.ofNullable(inodeToOverride).ifPresent(contentlet::setInode);
             if (null != workflowAction) {
 
                 final String actionId = workflowAction.getId();
 
-                Logger.info(this, "Using the default action: " + workflowAction);
+                Logger.debug(this, () -> "Using the default action: " + workflowAction);
 
                 final boolean respectAnonPermissions = pageMode.respectAnonPerms;
                 final ContentletDependencies.Builder formBuilder = new ContentletDependencies.Builder();

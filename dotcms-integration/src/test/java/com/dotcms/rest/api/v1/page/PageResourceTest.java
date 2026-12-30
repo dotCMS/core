@@ -15,6 +15,7 @@ import static org.junit.Assert.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
@@ -49,6 +50,8 @@ import com.dotcms.datagen.UserDataGen;
 import com.dotcms.rendering.velocity.viewtools.content.util.ContentUtils;
 import com.dotcms.repackage.org.apache.struts.config.ModuleConfig;
 import com.dotcms.rest.EmptyHttpResponse;
+import com.dotcms.util.ContentSearchLimit;
+import com.dotcms.util.PaginationUtil;
 import com.dotcms.rest.InitDataObject;
 import com.dotcms.rest.ResponseEntityView;
 import com.dotcms.rest.RestUtilTest;
@@ -98,6 +101,7 @@ import com.dotmarketing.portlets.templates.design.bean.TemplateLayout;
 import com.dotmarketing.portlets.templates.model.Template;
 import com.dotmarketing.util.Config;
 import com.dotmarketing.util.Logger;
+import com.dotmarketing.util.LuceneQueryUtils;
 import com.dotmarketing.util.PageMode;
 import com.dotmarketing.util.PaginatedArrayList;
 import com.dotmarketing.util.PaginatedContentList;
@@ -106,6 +110,7 @@ import com.dotmarketing.util.UUIDUtil;
 import com.dotmarketing.util.UtilMethods;
 import com.dotmarketing.util.WebKeys;
 import com.dotmarketing.util.json.JSONException;
+import com.dotmarketing.util.json.JSONObject;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -144,6 +149,7 @@ import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 import org.mockito.invocation.InvocationOnMock;
 
@@ -153,6 +159,12 @@ import org.mockito.invocation.InvocationOnMock;
 @ApplicationScoped
 @RunWith(JUnit4WeldRunner.class)
 public class PageResourceTest {
+
+    /** A method, not a field: this class is a CDI bean, and Weld rejects public fields on normal-scoped beans. */
+    @org.junit.Rule
+    public com.dotcms.junit.SystemUserScopeRule systemUserScope() {
+        return new com.dotcms.junit.SystemUserScopeRule();
+    }
     private ContentletAPI esapi;
     private PageResource pageResource;
     private PageResource pageResourceWithHelper;
@@ -730,7 +742,57 @@ public class PageResourceTest {
 
     /**
      * methodToTest {@link PageResource#getPersonalizedPersonasOnPage(HttpServletRequest, HttpServletResponse, String, int, int, String, String, String, String, Boolean)}
-     * Given Scenario: Resuqest persona list with a limited user
+     * Given Scenario: four personas on the site and a configured maximum of 2 search results; the second page is
+     * requested with a page size of 5
+     * ExpectedResult: the page size reported is 2, and the page holds the third and fourth personas, so no persona
+     * is skipped between pages
+     */
+    @Test
+    public void getPersonas_perPageAboveTheConfiguredMaximum_pagesWithTheMaximum() throws Exception {
+        final HTMLPageAsset page = PageRenderTestUtil.createPage(1, host).getPage();
+        for (int i = 0; i < 4; i++) {
+            final Persona persona = new PersonaDataGen().keyTag("persona" + i + System.currentTimeMillis())
+                    .hostFolder(host.getIdentifier()).nextPersisted();
+            persona.setIndexPolicy(IndexPolicy.WAIT_FOR);
+            APILocator.getContentletAPI().publish(persona, user, false);
+        }
+        when(request.getRequestURI()).thenReturn(page.getURI());
+
+        final List<Object> allKeyTags = personaKeyTags(pageResource.getPersonalizedPersonasOnPage(request,
+                new EmptyHttpResponse(), null, 1, 4, "title", "ASC", host.getIdentifier(), page.getIdentifier(),
+                null));
+        assertEquals("fixture problem: the first four personas are not all returned", 4, allKeyTags.size());
+
+        final String previous = Config.getStringProperty(ContentSearchLimit.MAX_LIMIT_PROPERTY, null);
+        Config.setProperty(ContentSearchLimit.MAX_LIMIT_PROPERTY, "2");
+        try {
+            final Response response = pageResource.getPersonalizedPersonasOnPage(request, new EmptyHttpResponse(),
+                    null, 2, 5, "title", "ASC", host.getIdentifier(), page.getIdentifier(), null);
+
+            assertEquals("2", String.valueOf(response.getMetadata()
+                    .getFirst(PaginationUtil.PAGINATION_PER_PAGE_HEADER_NAME)));
+            assertEquals(allKeyTags.subList(2, 4), personaKeyTags(response));
+        } finally {
+            Config.setProperty(ContentSearchLimit.MAX_LIMIT_PROPERTY, previous);
+        }
+    }
+
+    /**
+     * Reads the key tag of every persona in a personas response, in the order returned.
+     *
+     * @param response the personas response
+     * @return the key tags
+     */
+    @SuppressWarnings("unchecked")
+    private static List<Object> personaKeyTags(final Response response) {
+        return ((List<PersonalizationPersonaPageView>) ((ResponseEntityView<?>) response.getEntity()).getEntity())
+                .stream().map(view -> view.getPersona().get(PersonaAPI.KEY_TAG_FIELD))
+                .collect(Collectors.toList());
+    }
+
+    /**
+     * methodToTest {@link PageResource#getPersonalizedPersonasOnPage(HttpServletRequest, HttpServletResponse, String, int, int, String, String, String, String, Boolean)}
+     * Given Scenario: Request the persona list with a limited user that can READ the site holding the page
      * ExpectedResult: Should respect front end roles when the parameter is set to true and not respect it when the
      * parameter is set to false
      */
@@ -748,6 +810,7 @@ public class PageResourceTest {
 
         final User user = new UserDataGen().nextPersisted();
         when(initDataObject.getUser()).thenReturn(user);
+        PageRenderTestUtil.grantPageReadOnSite(host, user);
 
         final PageRenderTestUtil.PageRenderTest pageRenderTest = PageRenderTestUtil.createPage(1, host);
         final HTMLPageAsset pagetest = pageRenderTest.getPage();
@@ -793,19 +856,12 @@ public class PageResourceTest {
         final ContentSearchResults<Contentlet> results = new ContentSearchResults<>(
                 ContentSearchResponse.builder().hits(SearchHits.empty()).tookMillis(0).build(),
                 contentlets);
-        final String query = String.format("{"
-                + "query: {"
-                + "query_string: {"
-                    + "query: \"+basetype:5 +path:*%s*  languageid:1^10\""
-                    + "}"
-                    + "}"
-                + "}", path.replace("/", "\\\\/"));
-
-
-        when(esapi.search(query, false, user, false)).thenReturn(results);
+        when(esapi.search(anyString(), eq(false), eq(user), eq(false))).thenReturn(results);
 
         final Response response = pageResource.searchPage(request,  new EmptyHttpResponse(), path, false, true);
         RestUtilTest.verifySuccessResponse(response);
+        assertEquals("+basetype:5 +path:*" + LuceneQueryUtils.escape(path) + "* languageid:1^10",
+                capturedPageSearchQuery());
 
         final Collection contentLetsResponse = (Collection) ((ResponseEntityView) response.getEntity()).getEntity();
         assertEquals(contentLetsResponse.size(), 1);
@@ -813,6 +869,18 @@ public class PageResourceTest {
         final Map responseMap = (Map) contentLetsResponse.iterator().next();
         assertEquals(responseMap.get("identifier"), contentlet.getIdentifier());
         assertEquals(responseMap.get("inode"), contentlet.getInode());
+    }
+
+    /**
+     * Reads the query text of the last request the page search sent to the mocked content API.
+     *
+     * @return the {@code query_string} text of that request
+     */
+    private String capturedPageSearchQuery() throws DotDataException, DotSecurityException {
+        final ArgumentCaptor<String> request = ArgumentCaptor.forClass(String.class);
+        verify(esapi).search(request.capture(), eq(false), eq(user), eq(false));
+        return new JSONObject(request.getValue()).getJSONObject("query")
+                .getJSONObject("query_string").getString("query");
     }
 
     /**
@@ -831,19 +899,13 @@ public class PageResourceTest {
         final ContentSearchResults<Contentlet> results = new ContentSearchResults<>(
                 ContentSearchResponse.builder().hits(SearchHits.empty()).tookMillis(0).build(),
                 contentlets);
-        String preparedPagePath = String.format("%s/%s",folderName,pageName).replace("/", "\\\\/");
-        final String query = String.format("{"
-                + "query: {"
-                + "query_string: {"
-                + "query: \"+basetype:5 +path:*%s* +conhostName:%s languageid:1^10\""
-                + "}"
-                + "}"
-                + "}", preparedPagePath, host.getHostname());
-
-        when(esapi.search(query, false, user, false)).thenReturn(results);
+        when(esapi.search(anyString(), eq(false), eq(user), eq(false))).thenReturn(results);
 
         final Response response = pageResource.searchPage(request,  new EmptyHttpResponse(), path, false, true);
         RestUtilTest.verifySuccessResponse(response);
+        assertEquals("+basetype:5 +path:*" + LuceneQueryUtils.escape(folderName + "/" + pageName)
+                        + "* +conhostName:" + LuceneQueryUtils.escape(host.getHostname()) + " languageid:1^10",
+                capturedPageSearchQuery());
 
         final Collection contentLetsResponse = (Collection) ((ResponseEntityView) response.getEntity()).getEntity();
         assertEquals(contentLetsResponse.size(), 1);

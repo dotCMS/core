@@ -1,0 +1,70 @@
+name: Prepare PR Docker bases
+
+# Only trusted default-branch code may log in or populate the shared cache.
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.sdkmanrc'
+      - 'dotCMS/src/main/docker/original/Dockerfile'
+      - '.github/workflows/cicd_prepare-pr-docker-bases.yml'
+  schedule:
+    # Refresh mutable tags even when the Dockerfile hasn't changed.
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-${{ vars.UBUNTU_RUNNER_VERSION || '24.04' }}
+    timeout-minutes: 15
+    env:
+      HAS_LOGIN: ${{ secrets.DOCKER_USERNAME != '' && secrets.DOCKER_READ_ONLY_TOKEN != '' }}
+    steps:
+      - name: Keep anonymous pulls when credentials are absent
+        if: env.HAS_LOGIN != 'true'
+        run: echo 'No Docker Hub pull credentials configured; skipping preparation.'
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.HAS_LOGIN == 'true'
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.sdkmanrc
+            /dotCMS/src/main/docker/original/Dockerfile
+
+      - name: Log in to Docker Hub for pulls only
+        if: env.HAS_LOGIN == 'true'
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_READ_ONLY_TOKEN }}
+
+      - name: Pull and save the two public bases
+        if: env.HAS_LOGIN == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          java=$(awk -F= '/^java=/ {gsub(/\r/, "", $2); print $2}' .sdkmanrc)
+          ubuntu=$(awk '$1 == "FROM" && $2 ~ /^ubuntu:/ {print $2}' dotCMS/src/main/docker/original/Dockerfile)
+          [[ "$java" =~ ^[0-9][A-Za-z0-9.+_-]*-[A-Za-z0-9]+$ && ${#java} -le 128 ]]
+          [[ "$ubuntu" =~ ^ubuntu:[0-9]+\.[0-9]+$ ]]
+
+          images=("dotcms/java-base:${java//+/-}" "$ubuntu")
+          for image in "${images[@]}"; do
+            docker pull "$image"
+          done
+          # Never cache the Docker config or any other runner state.
+          docker image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}}' "${images[@]}"
+          docker save -o "$RUNNER_TEMP/pr-bases.tar" "${images[@]}"
+
+      - name: Save public images for PRs
+        if: env.HAS_LOGIN == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/pr-bases.tar
+          key: pr-bases-v1-${{ runner.arch }}-${{ hashFiles('.sdkmanrc', 'dotCMS/src/main/docker/original/Dockerfile') }}-${{ github.run_id }}-${{ github.run_attempt }}

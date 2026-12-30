@@ -59,10 +59,10 @@ public class FixTask00003CheckContainersInconsistencies  implements FixTask {
 						+ "i.inode = c.inode and " + "cvi.working_inode = c.inode) and "
 						+ "i.type = 'containers' and " + "i.inode = c.inode";
 				Logger.debug(CMSMaintenanceFactory.class,
-						"Running query for Containers: " + query);
+						() -> "Running query for Containers: " + query);
 				db.setSQL(query);
 				List<HashMap<String, String>> containerIds = db.getResults();
-				Logger.debug(CMSMaintenanceFactory.class, "Found "
+				Logger.debug(CMSMaintenanceFactory.class, () -> "Found "
 						+ containerIds.size() + " Containers");
 				int total = containerIds.size();
 
@@ -94,7 +94,7 @@ public class FixTask00003CheckContainersInconsistencies  implements FixTask {
 
 					Logger.debug(CMSMaintenanceFactory.class,
 							"identifier inode " + identifierInode);
-					Logger.debug(CMSMaintenanceFactory.class, "Running query: "
+					Logger.debug(CMSMaintenanceFactory.class, () -> "Running query: "
 							+ fix2ContainerQuery);
 
 					db.setSQL(fix2ContainerQuery);
@@ -110,7 +110,7 @@ public class FixTask00003CheckContainersInconsistencies  implements FixTask {
 						Logger.debug(CMSMaintenanceFactory.class,
 								"Non Working Container inode : " + inode);
 						Logger.debug(CMSMaintenanceFactory.class,
-								"Running query: " + fix3ContainerQuery);
+								() -> "Running query: " + fix3ContainerQuery);
 						db.setSQL(fix3ContainerQuery);						
 						db.addParam(inode);
 						db.addParam(identifierInode);

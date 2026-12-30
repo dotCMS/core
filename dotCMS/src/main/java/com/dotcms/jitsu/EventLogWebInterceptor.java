@@ -95,7 +95,7 @@ public class EventLogWebInterceptor implements WebInterceptor {
     }
 
     public void doGet(final HttpServletRequest request, final HttpServletResponse response) throws IOException {
-        Logger.info(getClass(), "doGet");
+        Logger.debug(getClass(), "doGet");
         response.getWriter().append(jitsuLib.get());
     }
 

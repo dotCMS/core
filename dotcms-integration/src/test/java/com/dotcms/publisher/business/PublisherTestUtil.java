@@ -3,7 +3,15 @@ package com.dotcms.publisher.business;
 import static java.lang.String.valueOf;
 import static org.junit.Assert.assertEquals;
 
+import com.dotcms.datagen.BundleDataGen;
+import com.dotcms.publishing.FilterDescriptor;
+import com.dotcms.datagen.SiteDataGen;
+import com.dotcms.datagen.FolderDataGen;
 import com.dotcms.datagen.HTMLPageDataGen;
+import com.dotcms.datagen.StaticPublishingEndPointDataGen;
+import com.dotcms.datagen.TestUserUtils;
+import com.dotcms.enterprise.publishing.staticpublishing.StaticPublisher;
+import com.dotcms.enterprise.publishing.staticpublishing.StaticPublisherIntegrationTestHelper;
 import com.dotcms.enterprise.publishing.PublishDateUpdater;
 import com.dotcms.publisher.bundle.bean.Bundle;
 import com.dotcms.publisher.bundle.business.BundleAPI;
@@ -23,6 +31,7 @@ import com.dotcms.publishing.DotBundleException;
 import com.dotcms.publishing.DotPublishingException;
 import com.dotcms.publishing.IBundler;
 import com.dotcms.publishing.PublishStatus;
+import com.dotcms.publishing.IPublisher;
 import com.dotcms.publishing.Publisher;
 import com.dotcms.publishing.PublisherConfig;
 import com.dotcms.publishing.output.DirectoryBundleOutput;
@@ -71,6 +80,19 @@ public class PublisherTestUtil {
      */
     public static Environment createEnvironment(final User user)
             throws DotDataException, DotSecurityException {
+        return createEnvironment(user, false);
+    }
+
+    /**
+     * Creates a generic TestEnvironment.
+     *
+     * @param user       the user that gets the use permission on the environment
+     * @param pushToAll  true to create it with "Push to All Endpoints", so every enabled endpoint of
+     *                   the environment receives the bundle
+     * @return the saved environment
+     */
+    public static Environment createEnvironment(final User user, final boolean pushToAll)
+            throws DotDataException, DotSecurityException {
 
         final EnvironmentAPI environmentAPI = APILocator.getEnvironmentAPI();
         final Environment environment1 = new Environment();
@@ -80,7 +102,7 @@ public class PublisherTestUtil {
                 PermissionAPI.PERMISSION_USE));
 
         environment1.setName("TestEnvironment_" + valueOf(new Date().getTime()));
-        environment1.setPushToAll(false);
+        environment1.setPushToAll(pushToAll);
         environmentAPI.saveEnvironment(environment1, permissions1);
 
         return environment1;
@@ -191,6 +213,105 @@ public class PublisherTestUtil {
     } // cleanBundleEndpointEnv.
 
     /**
+     * Everything a test needs to publish one bundle to an environment that has an unreachable
+     * {@code http} endpoint and a {@code static} endpoint. Call {@link #cleanUp()} in the test's
+     * {@code finally} or {@code @After}.
+     */
+    public static class MixedEndpointEnvironment {
+
+        public final Environment environment;
+        public final PublishingEndPoint httpEndpoint;
+        public final PublishingEndPoint staticEndpoint;
+        public final Bundle bundle;
+        public final Contentlet page;
+        public final PushPublisherConfig config;
+
+        MixedEndpointEnvironment(final Environment environment, final PublishingEndPoint httpEndpoint,
+                final PublishingEndPoint staticEndpoint, final Bundle bundle, final Contentlet page,
+                final PushPublisherConfig config) {
+            this.environment = environment;
+            this.httpEndpoint = httpEndpoint;
+            this.staticEndpoint = staticEndpoint;
+            this.bundle = bundle;
+            this.page = page;
+            this.config = config;
+        }
+
+        /**
+         * Removes what the fixture created: the audit row, the bundle, both endpoints and the
+         * environment. Never throws, so it is safe in a {@code finally}.
+         */
+        public void cleanUp() {
+            try {
+                PublisherAPI.getInstance().deleteElementsFromPublishQueueTable(bundle.getId());
+            } catch (Exception e) {
+                Logger.warn(PublisherTestUtil.class, "Could not clean the publish queue: " + e);
+            }
+            try {
+                PublishAuditAPI.getInstance().deletePublishAuditStatus(bundle.getId());
+            } catch (Exception e) {
+                Logger.warn(PublisherTestUtil.class, "Could not clean the audit: " + e);
+            }
+            try {
+                APILocator.getPublisherEndPointAPI().deleteEndPointById(staticEndpoint.getId());
+            } catch (Exception e) {
+                Logger.warn(PublisherTestUtil.class, "Could not delete the static endpoint: " + e);
+            }
+            cleanBundleEndpointEnv(bundle, httpEndpoint, environment);
+        }
+    }
+
+    /**
+     * Creates a mixed-endpoint environment: "Push to All Endpoints", one enabled {@code http}
+     * endpoint that points at an address with no listener (it always fails), one enabled
+     * {@code static} endpoint, a live page, a bundle holding that page with its
+     * {@code publishing_queue_audit} row, and a {@link PushPublisherConfig} whose publisher list is
+     * the one passed in, set the same way {@code PublisherQueueJob} does with
+     * {@link PublisherConfig#setPublishers(List)}. The caller chooses the publisher order.
+     *
+     * @param publishers the publishers to run, in the order they should run
+     * @param forcePush  true to mark the bundle as "Force Push"
+     * @return the fixture; call {@link MixedEndpointEnvironment#cleanUp()} when done
+     */
+    public static MixedEndpointEnvironment createMixedEndpointEnvironment(
+            final List<Class<? extends Publisher>> publishers, final boolean forcePush)
+            throws Exception {
+
+        final User user = TestUserUtils.getAdminUser();
+        final Environment environment = createEnvironment(user, true);
+        final PublishingEndPoint httpEndpoint = createEndpoint(environment);
+
+        final PublishingEndPoint staticEndpoint = new StaticPublishingEndPointDataGen()
+                .environment(environment)
+                .protocol(StaticPublisher.PROTOCOL_STATIC)
+                .nextPersisted();
+
+        final Contentlet page = StaticPublisherIntegrationTestHelper.createLivePage();
+
+        final PushPublisherConfig config = new PushPublisherConfig();
+        config.setPublishers(new ArrayList<>(publishers));
+        config.setLanguages(java.util.Collections.singleton(
+                String.valueOf(page.getLanguageId())));
+
+        final Bundle bundle = new BundleDataGen()
+                .pushPublisherConfig(config)
+                .forcePush(forcePush)
+                .addAssets(java.util.Collections.singletonList(page))
+                .nextPersisted();
+        APILocator.getBundleAPI().saveBundleEnvironment(bundle, environment);
+
+        final PublishAuditStatus status = new PublishAuditStatus(bundle.getId());
+        final PublishAuditHistory history = new PublishAuditHistory();
+        history.setAssets(java.util.Collections.singletonMap(page.getIdentifier(),
+                PusheableAsset.CONTENTLET.getType()));
+        status.setStatusPojo(history);
+        PublishAuditAPI.getInstance().insertPublishAuditStatus(status);
+
+        return new MixedEndpointEnvironment(environment, httpEndpoint, staticEndpoint, bundle,
+                page, config);
+    }
+
+    /**
      * Creates a folder generic based on a given name
      *
      * @param testfolder
@@ -228,6 +349,79 @@ public class PublisherTestUtil {
         bundleAPI.saveBundle(bundle1);
         bundleAPI.saveBundleEnvironment(bundle1, environment);
         return bundle1;
+    }
+
+    /**
+     * Creates a bundle owned by the given user that targets the given environment and holds a new
+     * folder, and publishes it, so its tar.gz and manifest are on disk; no element of it is left in
+     * the queue. The caller sets the bundle's audit status and deletes the bundle.
+     *
+     * @param bundleName  the bundle's name, also used for its filter descriptor
+     * @param owner       the bundle's owner
+     * @param environment the environment the bundle targets
+     * @return the published bundle
+     * @throws Exception when the bundle cannot be created or published
+     */
+    public static Bundle publishedFolderBundle(final String bundleName, final User owner,
+            final Environment environment) throws Exception {
+        // Folders are simpler to bundle than contentlets
+        final Folder folder = new FolderDataGen().site(new SiteDataGen().nextPersisted())
+                .nextPersisted();
+        return publishedBundle(bundleName, owner, environment, folder.getInode(),
+                PusheableAsset.FOLDER);
+    }
+
+    /**
+     * Like {@link #publishedFolderBundle(String, User, Environment)}, but publishes the given
+     * asset, as it is queued (a user is {@code user_<userId>}), so that the bundle has a manifest
+     * and can be retried.
+     */
+    public static Bundle publishedBundle(final String bundleName, final User owner,
+            final Environment environment, final String assetId, final PusheableAsset assetType)
+            throws Exception {
+        final Bundle bundle = createBundle(bundleName, owner, environment);
+        final String bundleId = bundle.getId();
+
+        // Audit history, required before publishing
+        final PublishAuditHistory historyPojo = new PublishAuditHistory();
+        final Map<String, String> assetsAsMap = new HashMap<>();
+        assetsAsMap.put(assetId, assetType.getType());
+        historyPojo.setAssets(assetsAsMap);
+        final PublishAuditStatus auditStatus = new PublishAuditStatus(bundleId);
+        auditStatus.setStatusPojo(historyPojo);
+        PublishAuditAPI.getInstance().insertPublishAuditStatus(auditStatus);
+
+        final PublishQueueElement queueElement = new PublishQueueElement();
+        queueElement.setId(1);
+        queueElement.setOperation(1);
+        queueElement.setAsset(assetId);
+        queueElement.setEnteredDate(new Date());
+        queueElement.setPublishDate(new Date());
+        queueElement.setBundleId(bundleId);
+        queueElement.setType(assetType.getType());
+
+        final PushPublisherConfig publisherConfig = new PushPublisherConfig();
+        publisherConfig.setId(bundleId);
+        publisherConfig.setOperation(PublisherConfig.Operation.PUBLISH);
+        publisherConfig.setLanguage(APILocator.getLanguageAPI().getDefaultLanguage().getId());
+        publisherConfig.setAssets(new ArrayList<>(List.of(queueElement)));
+        publisherConfig.setLuceneQueries(new ArrayList<>());
+        publisherConfig.setUser(APILocator.getUserAPI().getSystemUser());
+        publisherConfig.setStartDate(new Date());
+        publisherConfig.setPublishers(new ArrayList<>(List.of(PushPublisher.class)));
+
+        // A default filter descriptor, required by DependencyBundler
+        APILocator.getPublisherAPI().addFilterDescriptor(
+                new FilterDescriptor(bundleName + "-filter.yml", bundleName + " Filter",
+                        Map.<String, Object>of("dependencies", true, "relationships", true),
+                        true, "DOTCMS_BACK_END_USER"));
+
+        // Writes the tar.gz and its manifest
+        APILocator.getPublisherAPI().publish(publisherConfig);
+
+        // Nothing left in the queue, so a retry is not refused as already queued
+        PublisherAPI.getInstance().deleteElementsFromPublishQueueTable(bundleId);
+        return bundle;
     }
 
     /**
@@ -447,9 +641,9 @@ public class PublisherTestUtil {
     private static PublisherConfig setUpConfigForPublisher(PublisherConfig pconf)
             throws IllegalAccessException, InstantiationException {
 
-        final List<Class> publishers = pconf.getPublishers();
-        for (Class<?> publisher : publishers) {
-            pconf = ((Publisher) publisher.newInstance()).setUpConfig(pconf);
+        final List<Class<? extends IPublisher>> publishers = pconf.getPublishers();
+        for (final Class<? extends IPublisher> publisher : publishers) {
+            pconf = publisher.newInstance().setUpConfig(pconf);
         }
 
         return pconf;

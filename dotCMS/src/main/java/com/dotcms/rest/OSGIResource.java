@@ -28,12 +28,16 @@ import org.osgi.framework.Bundle;
 import org.apache.commons.io.IOUtils;
 import com.dotcms.rest.annotation.NoCache;
 import com.dotcms.rest.api.MultiPartUtils;
+import com.dotcms.rest.api.v1.osgi.OsgiBundleUploadSchema;
 import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.PortletID;
 import com.dotmarketing.util.SecurityLogger;
 import com.dotmarketing.util.json.JSONArray;
 import com.dotmarketing.util.json.JSONException;
 import com.dotmarketing.util.json.JSONObject;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.parameters.RequestBody;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import io.vavr.Tuple2;
 
@@ -177,12 +181,15 @@ public class OSGIResource  {
     
     
     /**
-     * This endpoint receives multiples jar files in order to upload to the osgi.
+     * Uploads one or more OSGi plugin JARs. Same contract as
+     * {@link com.dotcms.rest.api.v1.osgi.OSGIResource#uploadBundles}.
      *
-     * @param request
-     * @param response
-     * @return Response
-     * @throws JSONException
+     * @param request the current request, used to check the caller can manage plugins
+     * @param response the current response
+     * @param multipart multipart form whose {@code file} parts are the plugin JARs
+     * @return the names of the JAR files that were accepted
+     * @throws IOException when a JAR cannot be copied into the upload folder
+     * @throws JSONException when the multipart body cannot be read
      */
     @POST
     @JSONP
@@ -191,6 +198,12 @@ public class OSGIResource  {
     @Consumes(MediaType.MULTIPART_FORM_DATA)
     public final Response updateBundles(@Context final HttpServletRequest request,
                                               @Context final HttpServletResponse response,
+                                              @RequestBody(
+                                                      description = OsgiBundleUploadSchema.DESCRIPTION,
+                                                      required = true,
+                                                      content = @Content(
+                                                              mediaType = MediaType.MULTIPART_FORM_DATA,
+                                                              schema = @Schema(implementation = OsgiBundleUploadSchema.class)))
                                               final FormDataMultiPart multipart) throws IOException, com.dotmarketing.util.json.JSONException {
 
         new WebResource.InitBuilder(webResource)
@@ -233,7 +246,7 @@ public class OSGIResource  {
                 return Response.status(403).entity(new ResponseEntityView(errorMsg)).build();
             }
 
-            Logger.debug(this, "Coping the file: " + uploadedBundleFile.getName() +
+            Logger.debug(this, () -> "Coping the file: " + uploadedBundleFile.getName() +
                     " to the osgi upload folder.");
 
             try (final OutputStream out = Files.newOutputStream(osgiJar.toPath());

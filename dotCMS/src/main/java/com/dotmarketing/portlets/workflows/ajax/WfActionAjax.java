@@ -74,7 +74,7 @@ public class WfActionAjax extends WfBaseAction {
 
 		try {
 
-			Logger.debug(this, "Deleting the action: " + actionId +
+			Logger.debug(this, () -> "Deleting the action: " + actionId +
 							", for the step: " + stepId);
 			final User user = this.userWebAPI.getUser(request);
 			workflowStep    = this.workflowHelper.deleteAction
@@ -100,7 +100,7 @@ public class WfActionAjax extends WfBaseAction {
 
 		try {
 
-			Logger.debug(this, "Deleting the action: " + actionId);
+			Logger.debug(this, () -> "Deleting the action: " + actionId);
 			this.workflowHelper.deleteAction(actionId, this.userWebAPI.getUser(request));
 
 

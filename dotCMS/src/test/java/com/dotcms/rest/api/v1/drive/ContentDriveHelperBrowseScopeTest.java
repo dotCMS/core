@@ -88,8 +88,23 @@ public class ContentDriveHelperBrowseScopeTest {
      */
     @Test
     public void testWithNoScopeTheChipDecides() {
-        assertEquals(SystemHostMode.INCLUDE, ContentDriveHelper.systemHostModeFor(null, CHIP_ON));
-        assertEquals(SystemHostMode.EXCLUDE, ContentDriveHelper.systemHostModeFor(null, CHIP_OFF));
+        assertEquals(SystemHostMode.INCLUDE,
+                ContentDriveHelper.systemHostModeFor(null, CHIP_ON, AT_THE_SITE_ROOT));
+        assertEquals(SystemHostMode.EXCLUDE,
+                ContentDriveHelper.systemHostModeFor(null, CHIP_OFF, AT_THE_SITE_ROOT));
+    }
+
+    /**
+     * Given a request inside a folder, Then System Host is excluded whatever the chip says
+     * (issue #38280). A folder belongs to one site and is matched by its path, so letting System
+     * Host in would list System Host content that happens to share that path.
+     */
+    @Test
+    public void testInsideAFolderSystemHostIsExcludedWhateverTheChipSays() {
+        assertEquals(SystemHostMode.EXCLUDE,
+                ContentDriveHelper.systemHostModeFor(null, CHIP_ON, INSIDE_A_FOLDER));
+        assertEquals(SystemHostMode.EXCLUDE,
+                ContentDriveHelper.systemHostModeFor(null, CHIP_OFF, INSIDE_A_FOLDER));
     }
 
     /**
@@ -99,9 +114,9 @@ public class ContentDriveHelperBrowseScopeTest {
     @Test
     public void testInAllSiteContentTheChipStillDecides() {
         assertEquals(SystemHostMode.INCLUDE,
-                ContentDriveHelper.systemHostModeFor(BrowseScope.ALL, CHIP_ON));
+                ContentDriveHelper.systemHostModeFor(BrowseScope.ALL, CHIP_ON, AT_THE_SITE_ROOT));
         assertEquals(SystemHostMode.EXCLUDE,
-                ContentDriveHelper.systemHostModeFor(BrowseScope.ALL, CHIP_OFF));
+                ContentDriveHelper.systemHostModeFor(BrowseScope.ALL, CHIP_OFF, AT_THE_SITE_ROOT));
     }
 
     /**
@@ -111,9 +126,9 @@ public class ContentDriveHelperBrowseScopeTest {
     @Test
     public void testTheSiteRootScopeExcludesSystemHostWhateverTheChipSays() {
         assertEquals(SystemHostMode.EXCLUDE,
-                ContentDriveHelper.systemHostModeFor(BrowseScope.ROOT, CHIP_ON));
+                ContentDriveHelper.systemHostModeFor(BrowseScope.ROOT, CHIP_ON, AT_THE_SITE_ROOT));
         assertEquals(SystemHostMode.EXCLUDE,
-                ContentDriveHelper.systemHostModeFor(BrowseScope.ROOT, CHIP_OFF));
+                ContentDriveHelper.systemHostModeFor(BrowseScope.ROOT, CHIP_OFF, AT_THE_SITE_ROOT));
     }
 
     /**
@@ -123,8 +138,10 @@ public class ContentDriveHelperBrowseScopeTest {
     @Test
     public void testTheSystemHostScopeReturnsSystemHostAloneWhateverTheChipSays() {
         assertEquals(SystemHostMode.ONLY,
-                ContentDriveHelper.systemHostModeFor(BrowseScope.SYSTEM_HOST, CHIP_ON));
+                ContentDriveHelper.systemHostModeFor(
+                        BrowseScope.SYSTEM_HOST, CHIP_ON, AT_THE_SITE_ROOT));
         assertEquals(SystemHostMode.ONLY,
-                ContentDriveHelper.systemHostModeFor(BrowseScope.SYSTEM_HOST, CHIP_OFF));
+                ContentDriveHelper.systemHostModeFor(
+                        BrowseScope.SYSTEM_HOST, CHIP_OFF, AT_THE_SITE_ROOT));
     }
 }

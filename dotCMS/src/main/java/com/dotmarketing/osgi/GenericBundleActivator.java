@@ -320,8 +320,8 @@ public abstract class GenericBundleActivator implements BundleActivator {
         }
 
         Logger.info(this.getClass().getName(), "Injecting: " + clazz.getName() + " into classloader: " + getWebAppClassloader());
-        Logger.debug(this.getClass().getName(),"bundle classloader :" +getBundleClassloader() );
-        Logger.debug(this.getClass().getName(),"context classloader:" +getWebAppClassloader() );
+        Logger.debug(this.getClass().getName(),() -> "bundle classloader :" +getBundleClassloader() );
+        Logger.debug(this.getClass().getName(),() -> "context classloader:" +getWebAppClassloader() );
 
         ByteBuddyAgent.install();
         new ByteBuddy()
@@ -814,7 +814,7 @@ public abstract class GenericBundleActivator implements BundleActivator {
                                     Class.forName(overridenClass));
                 } catch (Exception e) {
                     Logger.debug(this.getClass(),
-                            String.format("Error resetting [%s] class in dotCMS classloader",
+                            () -> String.format("Error resetting [%s] class in dotCMS classloader",
                                     overridenClass));
                 }
             }

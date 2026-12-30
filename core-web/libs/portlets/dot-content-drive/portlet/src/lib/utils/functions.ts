@@ -16,7 +16,7 @@ import {
     DotFolderBean
 } from '@dotcms/dotcms-models';
 import { DotFolderTreeNodeData, DotFolderTreeNodeItem } from '@dotcms/portlets/content-drive/ui';
-import { isDotIdentifier } from '@dotcms/utils';
+import { isDotIdentifier, readPanelUrlIntent } from '@dotcms/utils';
 
 import { createTreeNode, generateAllParentPaths } from './tree-folder.utils';
 
@@ -26,7 +26,10 @@ import {
     FOLDER_NAME_FILTER_MIN_LENGTH,
     FOLDER_TREE_HIERARCHY_PAGE_SIZE,
     FOLDER_TREE_PAGE_SIZE,
+    MAP_NUMBERS_TO_BASE_TYPES,
     ROOT_PATH,
+    SEARCH_SCOPE_FILTER_KEY,
+    SHARED_ASSETS_DISABLED_VALUE,
     SHARED_ASSETS_ENABLED_VALUE,
     SHARED_ASSETS_FILTER_KEY,
     SYSTEM_HOST,
@@ -38,7 +41,6 @@ import {
     DOT_CONTENT_DRIVE_SEARCH_SCOPE,
     DotContentDriveDecodeFunction,
     DotContentDriveFilters,
-    DotContentDrivePanelLocation,
     DotContentDriveSearchScope,
     DotContentDriveUrlIntent,
     DotKnownContentDriveFilters,
@@ -134,8 +136,12 @@ export const decodeByFilterKey: Record<
     keyof DotKnownContentDriveFilters,
     DotContentDriveDecodeFunction
 > = {
-    // Should always return an array
-    baseType: multiSelector,
+    // Should always return an array. Only the base types Content Drive knows (#38089, FR-008c):
+    // an unknown number would reach the request and match nothing.
+    baseType: (value) =>
+        multiSelector(value).filter((baseType) =>
+            Object.hasOwn(MAP_NUMBERS_TO_BASE_TYPES, baseType)
+        ),
     // Should always return an array
     contentType: multiSelector,
     title: singleSelector,
@@ -154,7 +160,12 @@ export const decodeByFilterKey: Record<
     // filter", which is how the other filters already behave — an unknown contentType id is
     // dropped server-side rather than failing the request.
     status: (value) => multiSelector(value).filter(isContentStatus),
-    sharedAssets: singleSelector,
+    // Only the toggle's two values (#38089, FR-008c); anything else is dropped, and the default
+    // seeds back in.
+    sharedAssets: (value) =>
+        value === SHARED_ASSETS_ENABLED_VALUE || value === SHARED_ASSETS_DISABLED_VALUE
+            ? value
+            : '',
     // MUST be listed explicitly, for the same reason `status` is: an unrecognized value has to be
     // dropped here rather than passed on. The endpoint rejects an unknown search scope with a 400
     // — it will not silently widen or narrow the results — and that 400 would surface as a stopped
@@ -354,7 +365,8 @@ export function withDefaultSharedAssets(filters: DotContentDriveFilters): DotCon
  *
  * A filter explicitly set to its default value counts as default, which is deliberate: selecting the
  * default language by hand is indistinguishable from the seeded state, and clearing it would just
- * re-select the same thing.
+ * re-select the same thing. A search scope with no term counts as default too: it filters nothing
+ * until a term is typed.
  *
  * @param {DotContentDriveFilters} filters The filters to inspect.
  * @param {number} [defaultLanguageId] The environment's default language id, when known.
@@ -367,6 +379,11 @@ export function hasNonDefaultFilters(
     return Object.entries(filters ?? {}).some(([key, value]) => {
         if (key === SHARED_ASSETS_FILTER_KEY) {
             return value !== SHARED_ASSETS_ENABLED_VALUE;
+        }
+
+        // The scope only qualifies a term: kept with the box cleared, it filters nothing.
+        if (key === SEARCH_SCOPE_FILTER_KEY) {
+            return !!filters.title;
         }
 
         if (key === 'languageId') {
@@ -1022,72 +1039,58 @@ export const uploadIndicatorKey = (count: number, options?: { backgrounded?: boo
 };
 
 /**
- * What a `createContent` link may name: a content type variable or id. Letters, digits, `_` and
- * `-` only, so the value cannot reshape the REST paths it reaches (Constitution III).
- */
-const CONTENT_TYPE_REF_PATTERN = /^[A-Za-z0-9_-]+$/;
-
-/**
  * Reads what a Content Drive URL asks to open when the portlet loads (#37759, FR-023).
  *
- * One URL may name at most one side panel or folder dialog. When it names more, Content Drive can't
- * tell which one the author meant, so the answer is `conflict` and the caller opens nothing. The
- * retired `editContent=new` create marker counts as absent, so old links open nothing rather than
- * an empty form.
+ * The panel params are read by `readPanelUrlIntent`, as every surface reads them (#38303, FR-049),
+ * so a panel param of the wrong shape (the retired `editContent=new` create marker among them) is
+ * `refused` here as anywhere else; only the folder dialog params are Content Drive's own, and one
+ * of those of the wrong shape still reads as absent. One URL may name at most one side panel or
+ * folder dialog. When it names more, Content Drive can't tell which one the author meant, so the
+ * answer is `refused` as a `conflict` and the caller opens nothing and tells the author (T172).
  *
  * @param queryParams The route's query params.
- * @returns The single thing the URL asks to open, `none`, or `conflict`.
+ * @returns The single thing the URL asks to open, `none`, or `refused` with the reason.
  */
 export function resolveContentDriveUrlIntent(
     queryParams: Record<string, unknown>
 ): DotContentDriveUrlIntent {
+    const panel = readPanelUrlIntent(queryParams);
+
     const read = (key: string): string | undefined => {
         const value = queryParams[key];
 
         return typeof value === 'string' && value.length > 0 ? value : undefined;
     };
 
-    // Values from the URL reach a Lucene query and REST paths, so only the shapes they can take
-    // are accepted; anything else reads as absent (Constitution III). The retired `new` create
-    // marker is not an identifier, so it is refused the same way.
+    // Values from the URL reach REST paths, so only identifier-shaped values are accepted; anything
+    // else reads as absent (Constitution III). Trimmed, as `isDotIdentifier` tests it.
     const readIdentifier = (key: string): string | undefined => {
         const value = read(key);
 
-        return isDotIdentifier(value) ? value : undefined;
+        return isDotIdentifier(value) ? value?.trim() : undefined;
     };
 
-    const identifier = readIdentifier(CONTENT_DRIVE_URL_PARAM.EDIT_CONTENT);
-    const createContent = read(CONTENT_DRIVE_URL_PARAM.CREATE_CONTENT);
-    const contentType =
-        createContent && CONTENT_TYPE_REF_PATTERN.test(createContent) ? createContent : undefined;
     const createFolder = read(CONTENT_DRIVE_URL_PARAM.CREATE_FOLDER) === 'true';
     const editFolder = readIdentifier(CONTENT_DRIVE_URL_PARAM.EDIT_FOLDER);
     const folderPermissions = readIdentifier(CONTENT_DRIVE_URL_PARAM.FOLDER_PERMISSIONS);
 
     const asked = [
-        identifier,
-        contentType,
+        panel.kind === 'none' ? undefined : panel,
         createFolder || undefined,
         editFolder,
         folderPermissions
     ];
 
+    if (panel.kind === 'refused') {
+        return panel;
+    }
+
     if (asked.filter(Boolean).length > 1) {
-        return { kind: 'conflict' };
+        return { kind: 'refused', reason: 'conflict' };
     }
 
-    if (identifier) {
-        const languageId = Number(read(CONTENT_DRIVE_URL_PARAM.EDIT_CONTENT_LANG));
-
-        return {
-            kind: 'edit',
-            identifier,
-            languageId: Number.isInteger(languageId) && languageId > 0 ? languageId : undefined
-        };
-    }
-
-    if (contentType) {
-        return { kind: 'create', contentType };
+    if (panel.kind !== 'none') {
+        return panel;
     }
 
     if (createFolder) {
@@ -1103,23 +1106,6 @@ export function resolveContentDriveUrlIntent(
     }
 
     return { kind: 'none' };
-}
-
-/**
- * The one URL param that names an open panel, and the value it must hold: the identifier for an
- * edit, the content type variable for a create. Browser Back compares the URL against it to tell
- * whether the open panel was popped.
- *
- * @param location What the URL says about the open panel.
- * @returns The param key and the value it must carry.
- */
-export function panelParamOf(location: DotContentDrivePanelLocation): {
-    key: string;
-    value: string;
-} {
-    return location.kind === 'edit'
-        ? { key: CONTENT_DRIVE_URL_PARAM.EDIT_CONTENT, value: location.editContent }
-        : { key: CONTENT_DRIVE_URL_PARAM.CREATE_CONTENT, value: location.createContent };
 }
 
 /**
@@ -1180,4 +1166,21 @@ export function toActionableFolder(
             ...(access.canEditPermissions ? [PERMISSIONS_TYPE.EDIT_PERMISSIONS] : [])
         ]
     };
+}
+
+/**
+ * Reads a configuration value as a positive whole number.
+ *
+ * @param value the value as the configuration endpoint returns it
+ * @returns the number, or `null` when the value is missing, not a whole number, or not positive
+ */
+export function toPositiveInteger(value: string | boolean | null | undefined): number | null {
+    const parsed = Number(value);
+
+    return typeof value === 'string' &&
+        value.trim() !== '' &&
+        Number.isInteger(parsed) &&
+        parsed > 0
+        ? parsed
+        : null;
 }

@@ -1,6 +1,6 @@
 import { Injectable, Type, inject } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { ValidationErrors } from '@angular/forms';
+import { ValidatorFn } from '@angular/forms';
 
 import { map } from 'rxjs/operators';
 
@@ -135,12 +135,12 @@ export class FieldPropertyService {
 
     /**
      * Gets the validation rules for a property
-     * Returns an array of Angular validators (ValidationErrors)
+     * Returns an array of Angular validators
      * @param propertyName - The name of the property
      * @returns Array of validation errors, or empty array if no validations are defined
      * @see https://angular.io/guide/form-validation
      */
-    getValidations(propertyName: string): ValidationErrors[] {
+    getValidations(propertyName: string): ValidatorFn[] {
         return PROPERTY_INFO[propertyName] ? PROPERTY_INFO[propertyName].validations || [] : [];
     }
 

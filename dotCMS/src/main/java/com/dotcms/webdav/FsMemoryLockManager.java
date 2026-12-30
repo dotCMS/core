@@ -67,7 +67,7 @@ public class FsMemoryLockManager implements LockManager {
     public synchronized LockResult refresh( String tokenId, LockableResource resource ) {
         CurrentLock curLock = locksByToken.get( tokenId );
         if( curLock == null ) {
-          Logger.info(FileSystemResourceFactory.class, "can't refresh because no lock");
+          Logger.debug(FileSystemResourceFactory.class, "can't refresh because no lock");
             return LockResult.failed( LockResult.FailureReason.PRECONDITION_FAILED );
         } else {
             curLock.token.setFrom( new Date() );
@@ -80,7 +80,7 @@ public class FsMemoryLockManager implements LockManager {
         FsResource resource = (FsResource) r;
         LockToken lockToken = currentLock( resource );
         if( lockToken == null ) {
-          Logger.info(FileSystemResourceFactory.class, "not locked" );
+          Logger.debug(FileSystemResourceFactory.class, "not locked" );
             return;
         }
         if( lockToken.tokenId.equals( tokenId ) ) {
@@ -103,13 +103,13 @@ public class FsMemoryLockManager implements LockManager {
     }
 
     private void removeLock( LockToken token ) {
-      Logger.info(FileSystemResourceFactory.class, "removeLock: " + token.tokenId );
+      Logger.debug(FileSystemResourceFactory.class, () -> "removeLock: " + token.tokenId );
         CurrentLock currentLock = locksByToken.get( token.tokenId );
         if( currentLock != null ) {
             locksByFile.remove( currentLock.file );
             locksByToken.remove( currentLock.token.tokenId );
         } else {
-          Logger.info(FileSystemResourceFactory.class,"couldnt find lock: " + token.tokenId );
+          Logger.debug(FileSystemResourceFactory.class,() -> "couldnt find lock: " + token.tokenId );
         }
     }
 

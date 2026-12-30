@@ -78,7 +78,7 @@ public class PortletFactoryImpl extends PrincipalBean implements PortletFactory 
     if (UtilMethods.isNotSet(pathToXmlFile)) {
       return new HashMap<>();
     }
-    Logger.debug(this,"Loading Portlets from file: " + pathToXmlFile);
+    Logger.debug(this,() -> "Loading Portlets from file: " + pathToXmlFile);
     try (InputStream stream = new FileInputStream(pathToXmlFile)) {
       return xmlToPortlets(stream);
     }
@@ -126,7 +126,7 @@ public class PortletFactoryImpl extends PrincipalBean implements PortletFactory 
     try {
         portlet = DotPortlet.builder().fromXml(xml);
     } catch (IOException e) {
-       Logger.debug(PortletFactoryImpl.class,"Not a DotPortlet skipping "+xml);
+       Logger.debug(PortletFactoryImpl.class,() -> "Not a DotPortlet skipping "+xml);
        return Optional.empty();
     }
     return Optional.of(portlet.toPortlet());

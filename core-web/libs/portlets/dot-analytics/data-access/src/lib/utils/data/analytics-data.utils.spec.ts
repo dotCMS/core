@@ -15,6 +15,7 @@ import {
     fillMissingDates,
     getDateRange,
     getPreviousPeriod,
+    toApiRangeParams,
     transformBrowserBreakdownToPieChartEntries,
     transformDeviceBreakdownToPieChartEntries,
     transformPageViewTimeLineData,
@@ -595,21 +596,15 @@ describe('Analytics Data Utils', () => {
         });
 
         describe('success cases', () => {
-            it('should return last 7 complete days ending yesterday', () => {
-                const result = getDateRange('last7days');
-                const [startDate, endDate] = result;
+            it.each([
+                ['last7days', '2024-01-09'],
+                ['last30days', '2023-12-17']
+            ] as const)('should request and chart %s through today', (range, from) => {
+                const [startDate, endDate] = getDateRange(range);
 
-                // Today (2024-01-15) is excluded; range is the 7 complete days ending yesterday
-                expect(format(startDate, 'yyyy-MM-dd HH:mm:ss')).toEqual('2024-01-08 00:00:00');
-                expect(format(endDate, 'yyyy-MM-dd HH:mm:ss')).toEqual('2024-01-14 23:59:59');
-            });
-
-            it('should return last 30 complete days ending yesterday', () => {
-                const result = getDateRange('last30days');
-                const [startDate, endDate] = result;
-
-                expect(format(startDate, 'yyyy-MM-dd HH:mm:ss')).toEqual('2023-12-16 00:00:00');
-                expect(format(endDate, 'yyyy-MM-dd HH:mm:ss')).toEqual('2024-01-14 23:59:59');
+                expect(toApiRangeParams(range)).toEqual({ from, to: '2024-01-15' });
+                expect(format(startDate, 'yyyy-MM-dd HH:mm:ss')).toBe(`${from} 00:00:00`);
+                expect(format(endDate, 'yyyy-MM-dd HH:mm:ss')).toBe('2024-01-15 23:59:59');
             });
 
             it('should handle custom date range array correctly', () => {
@@ -633,7 +628,6 @@ describe('Analytics Data Utils', () => {
     describe('fillMissingApiDates + transformPageViewTimeLineData (relative range regression)', () => {
         beforeEach(() => {
             vi.useFakeTimers();
-            // Reproduces the reported bug: today = Jun 10, API returns Jun 03 … Jun 09.
             vi.setSystemTime(new Date('2026-06-10T12:00:00.000'));
         });
 
@@ -641,40 +635,28 @@ describe('Analytics Data Utils', () => {
             vi.useRealTimers();
         });
 
-        it('keeps the earliest day and does not append today for a last7days range', () => {
-            // Sparse API rows for the 7 complete days ending yesterday (Jun 03 … Jun 09).
+        it('keeps today and fills only missing days in the seven-day chart', () => {
             const apiData: TotalEventsByDayData[] = [
-                { day: '2026-06-03', totalEvents: 993 },
                 { day: '2026-06-04', totalEvents: 1136 },
-                { day: '2026-06-05', totalEvents: 1558 },
-                { day: '2026-06-06', totalEvents: 718 },
-                { day: '2026-06-07', totalEvents: 721 },
-                { day: '2026-06-08', totalEvents: 1107 },
-                { day: '2026-06-09', totalEvents: 2424 }
+                { day: '2026-06-09', totalEvents: 2424 },
+                { day: '2026-06-10', totalEvents: 12 }
             ];
 
             const filled = fillMissingApiDates(apiData, 'last7days', 'day', (date) => ({
                 day: format(date, 'yyyy-MM-dd'),
                 totalEvents: 0
             }));
-
-            // Window must match the API data exactly: Jun 03 … Jun 09 — no Jun 10 (today) bucket.
-            expect(filled.map((item) => item.day)).toEqual([
-                '2026-06-03',
-                '2026-06-04',
-                '2026-06-05',
-                '2026-06-06',
-                '2026-06-07',
-                '2026-06-08',
-                '2026-06-09'
-            ]);
-            // Earliest real day is retained with its value (previously dropped).
-            expect(filled[0]).toEqual({ day: '2026-06-03', totalEvents: 993 });
-
             const chart = transformPageViewTimeLineData(filled);
-            expect(chart.labels?.[0]).toBe('Jun 03');
-            expect(chart.labels?.[chart.labels.length - 1]).toBe('Jun 09');
-            expect(chart.datasets[0].data).toEqual([993, 1136, 1558, 718, 721, 1107, 2424]);
+            expect(chart.labels).toEqual([
+                'Jun 04',
+                'Jun 05',
+                'Jun 06',
+                'Jun 07',
+                'Jun 08',
+                'Jun 09',
+                'Jun 10'
+            ]);
+            expect(chart.datasets[0].data).toEqual([1136, 0, 0, 0, 0, 2424, 12]);
         });
     });
 
@@ -689,14 +671,15 @@ describe('Analytics Data Utils', () => {
             expect(result).toEqual(['2026-01-31', '2026-01-31']);
         });
 
-        it('should return previous period for predefined last7days', () => {
+        it('compares the rolling windows with the preceding, non-overlapping days', () => {
             vi.useFakeTimers();
-            vi.setSystemTime(new Date('2024-01-15T12:00:00.000Z'));
-            const result = getPreviousPeriod('last7days');
-            vi.useRealTimers();
-            // last7days: Jan 8 - Jan 14 (7 complete days ending yesterday). Previous: Jan 1 - Jan 7
-            expect(result[0]).toBe('2024-01-01');
-            expect(result[1]).toBe('2024-01-07');
+            try {
+                vi.setSystemTime(new Date('2024-01-15T12:00:00'));
+                expect(getPreviousPeriod('last7days')).toEqual(['2024-01-02', '2024-01-08']);
+                expect(getPreviousPeriod('last30days')).toEqual(['2023-11-17', '2023-12-16']);
+            } finally {
+                vi.useRealTimers();
+            }
         });
     });
 

@@ -124,8 +124,8 @@ public class URLMapAPIImpl implements URLMapAPI {
         try {
             final Identifier identifier = this.identifierAPI.find(contentType.detailPage());
             if (identifier == null || !UtilMethods.isSet(identifier.getId())) {
-                Logger.info(this.getClass(),
-                        "No valid detail page for Content Type '" + contentType.name()
+                Logger.debug(this.getClass(),
+                        () -> "No valid detail page for Content Type '" + contentType.name()
                                 + "'. Looking for detail page id=" + contentType
                                 .detailPage());
                 return Optional.empty();
@@ -139,8 +139,8 @@ public class URLMapAPIImpl implements URLMapAPI {
             // look for it on the current host
             final Identifier myHostIdentifier = this.identifierAPI.find(currentHost, identifier.getPath());
             if (myHostIdentifier == null || !UtilMethods.isSet(myHostIdentifier.getId())) {
-                Logger.info(this.getClass(),
-                        "No detail page found at path '" + identifier.getPath()
+                Logger.debug(this.getClass(),
+                        () -> "No detail page found at path '" + identifier.getPath()
                                 + "' on Site '" + currentHost.getHostname()
                                 + "'. Using configured detail page for Content Type '" + contentType.name() + "'.");
                 return Optional.of(identifier);

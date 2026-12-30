@@ -7,7 +7,12 @@ import { FileSelectEvent, FileUpload } from 'primeng/fileupload';
 
 import { catchError, finalize } from 'rxjs/operators';
 
-import { DotHttpErrorManagerService } from '@dotcms/data-access';
+import {
+    DotHttpErrorManagerService,
+    DotMessageDisplayService,
+    DotMessageService
+} from '@dotcms/data-access';
+import { DotMessageSeverity, DotMessageType } from '@dotcms/dotcms-models';
 
 import { DotConfigurationAssetService } from './dot-configuration-asset.service';
 
@@ -16,8 +21,9 @@ export interface DotConfigurationImageUpload {
     readonly $uploading: Signal<boolean>;
     /**
      * Uploads the file picked in a `p-fileupload` and hands over its `/dA/...` path. The picker
-     * is cleared so the same file can be picked again; a failed upload is reported to the user
-     * and `onUploaded` is not called.
+     * is cleared so the same file can be picked again. A file the picker refused, such as one
+     * that is not an image, and a failed upload are reported to the user, and `onUploaded` is
+     * not called.
      *
      * @param event - Selection event of the picker.
      * @param picker - The picker that emitted it.
@@ -40,6 +46,8 @@ export interface DotConfigurationImageUpload {
 export function injectImageUpload(): DotConfigurationImageUpload {
     const assetService = inject(DotConfigurationAssetService);
     const httpErrorManager = inject(DotHttpErrorManagerService);
+    const messageDisplayService = inject(DotMessageDisplayService);
+    const dotMessageService = inject(DotMessageService);
     const destroyRef = inject(DestroyRef);
     const $uploading = signal(false);
 
@@ -47,9 +55,24 @@ export function injectImageUpload(): DotConfigurationImageUpload {
         $uploading: $uploading.asReadonly(),
         upload(event, picker, onUploaded) {
             const [file] = event.currentFiles;
+            // Read before clearing: `files` is the input's live FileList, which clear() empties.
+            const [picked] = event.files ?? [];
             picker?.clear();
 
             if (!file) {
+                // The picker drops a file that does not match `accept` without saying so.
+                if (picked) {
+                    messageDisplayService.push({
+                        life: 5000,
+                        severity: DotMessageSeverity.ERROR,
+                        message: dotMessageService.get(
+                            'configuration.upload.not-an-image',
+                            picked.name
+                        ),
+                        type: DotMessageType.SIMPLE_MESSAGE
+                    });
+                }
+
                 return;
             }
 

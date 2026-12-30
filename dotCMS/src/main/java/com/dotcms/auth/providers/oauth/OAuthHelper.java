@@ -139,7 +139,7 @@ public class OAuthHelper {
         if (loggedIn) {
             Try.run(() -> request.changeSessionId())
                     .onFailure(e -> Logger.debug(OAuthHelper.class,
-                            "changeSessionId() unsupported or failed: " + e.getMessage()));
+                            () -> "changeSessionId() unsupported or failed: " + e.getMessage()));
             final HttpSession session = request.getSession(false);
             if (session != null) {
                 session.setAttribute(com.liferay.portal.util.WebKeys.USER_ID, user.getUserId());
@@ -601,7 +601,7 @@ public class OAuthHelper {
                     + " — check the dotAuth App's groupsClaim and that the IdP actually emits it in the id_token / userinfo");
             return;
         }
-        Logger.info(this, "OAuth provider returned groups for " + user.getEmailAddress() + ": " + groups);
+        Logger.debug(this, () -> "OAuth provider returned groups for " + user.getEmailAddress() + ": " + groups);
         final Map<String, String> mappings = parseGroupMappings(config);
 
         java.util.regex.Pattern filter = null;
@@ -626,13 +626,13 @@ public class OAuthHelper {
                 // Explicit opt-in to passthrough of unmapped group names as role keys.
                 roleKey = group;
             } else {
-                Logger.info(this, "OAuth group '" + group + "' for " + user.getEmailAddress()
+                Logger.debug(this, () -> "OAuth group '" + group + "' for " + user.getEmailAddress()
                         + " has no explicit groupMappings entry and allowUnmappedGroups=false — skipped."
                         + " Add a groupMappings entry or set allowUnmappedGroups=true to honor it.");
                 continue;
             }
             if (filterFailClosed || (filter != null && !filter.matcher(roleKey).find())) {
-                Logger.info(this, "OAuth role key '" + roleKey + "' for " + user.getEmailAddress()
+                Logger.debug(this, "OAuth role key '" + roleKey + "' for " + user.getEmailAddress()
                         + " does not match groupFilterPattern"
                         + (filterFailClosed ? " (pattern invalid — failing closed)" : "")
                         + " — skipped");
@@ -691,7 +691,7 @@ public class OAuthHelper {
         try {
             final Role role = APILocator.getRoleAPI().loadRoleByKey(roleKey);
             if (role == null) {
-                Logger.info(this, "OAuth group '" + roleKey + "' has no matching dotCMS role (case-sensitive lookup) — skipping for " + user.getEmailAddress());
+                Logger.debug(this, () -> "OAuth group '" + roleKey + "' has no matching dotCMS role (case-sensitive lookup) — skipping for " + user.getEmailAddress());
                 return;
             }
             if (!APILocator.getRoleAPI().doesUserHaveRole(user, role)) {

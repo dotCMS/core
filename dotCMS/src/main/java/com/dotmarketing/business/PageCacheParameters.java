@@ -131,7 +131,8 @@ public class PageCacheParameters {
 
     private final Lazy<String> lazyKey = Lazy.of(() -> {
         final String key = String.join(",", this.params);
-        Logger.debug(this.getClass(), () -> "page_cache_key:" + key);
+        // The key holds request query values, so it is not logged
+        Logger.debug(this.getClass(), "Page cache key computed");
         if( UtilMethods.isEmpty(key)){
             throw new DotRuntimeException("Page cache key is empty");
         }

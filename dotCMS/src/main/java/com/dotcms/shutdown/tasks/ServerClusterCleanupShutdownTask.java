@@ -20,9 +20,9 @@ public class ServerClusterCleanupShutdownTask implements ShutdownTask {
     public void run() {
         try {
             String serverId = APILocator.getServerAPI().readServerId();
-            Logger.debug(this, "Removing server " + serverId + " from cluster tables");
+            Logger.debug(this, () -> "Removing server " + serverId + " from cluster tables");
             APILocator.getServerAPI().removeServerFromClusterTable(serverId);
-            Logger.debug(this, "Server cluster cleanup completed for server " + serverId);
+            Logger.debug(this, () -> "Server cluster cleanup completed for server " + serverId);
         } catch (Exception e) {
             // Check if this is a database connectivity issue (expected in some scenarios)
             String message = e.getMessage();

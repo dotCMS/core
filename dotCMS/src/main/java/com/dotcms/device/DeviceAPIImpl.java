@@ -30,7 +30,7 @@ public class DeviceAPIImpl implements DeviceAPI {
             }
         } catch (DotSecurityException e) {
             Logger.debug(this.getClass(),
-                    "Exception on createViewAsMap exception message: " + e.getMessage(), e);
+                    e, () -> "Exception on createViewAsMap exception message: " + e.getMessage());
         }
 
         return currentDevice;

@@ -1,0 +1,29 @@
+<!-- "Relating content" breadcrumb, as the new editor shows it, when this panel was stacked from
+     related content (#38664). Sized like the new editor's top-bar banners
+     (`.edit-content-layout__topBar` in its SCSS): 54px tall, 1.75rem side padding, 13.5px text. -->
+@let relatingTrail = $relatedNavItems();
+@if (relatingTrail.length) {
+    <p-message
+        [dt]="bannerTokens"
+        severity="secondary"
+        class="border-b border-surface-200 [&_.p-message-content]:min-h-[54px] [&_.p-message-content]:px-7! [&_.p-message-content]:py-0! [&_.p-message-content]:text-[13.5px] [&_.p-message-content-wrapper]:p-0!"
+        data-testid="legacy-editor-relating-content">
+        <ng-template #container>
+            <div class="flex w-full items-center gap-3 text-gray-700">
+                <span class="shrink-0 font-semibold">
+                    {{ 'edit.content.relating.content' | dm }}:
+                </span>
+                <dot-collapse-breadcrumb [model]="relatingTrail" />
+            </div>
+        </ng-template>
+    </p-message>
+}
+
+<dot-legacy-screen-side-panel
+    [request]="$screen()"
+    (legacyEvent)="onLegacyEvent($event)"
+    (loaded)="onLoaded($event)" />
+
+<!-- The unsaved-changes prompt, on this panel's own ConfirmationService (see requestClose). On the
+     body, so the drawer it sits in never positions or clips it. -->
+<p-confirmDialog appendTo="body" />

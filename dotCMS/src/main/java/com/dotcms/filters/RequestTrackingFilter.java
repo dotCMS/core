@@ -82,7 +82,7 @@ public class RequestTrackingFilter implements Filter {
                 requestTracker.requestEnded(httpRequest, httpResponse);
             } catch (Exception e) {
                 // Don't let tracking errors affect the response
-                Logger.debug(this, "Error during request end tracking: " + e.getMessage());
+                Logger.debug(this, () -> "Error during request end tracking: " + e.getMessage());
             }
         }
     }

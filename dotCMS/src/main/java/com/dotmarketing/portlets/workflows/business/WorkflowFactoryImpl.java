@@ -311,7 +311,7 @@ public class WorkflowFactoryImpl implements WorkFlowFactory {
             throws DotDataException, AlreadyExistException {
 
         Logger.debug(this,
-                "Removing action steps dependencies, for the action: " + action.getId());
+                () -> "Removing action steps dependencies, for the action: " + action.getId());
 
         final List<Map<String, Object>> stepIdList =
                 new DotConnect().setSQL(WorkflowSQL.SELECT_STEPS_ID_BY_ACTION)
@@ -323,7 +323,7 @@ public class WorkflowFactoryImpl implements WorkFlowFactory {
 
             for (Map<String, Object> stepIdRow : stepIdList) {
                 Logger.debug(this,
-                        "Removing action steps cache " + stepIdRow.get("stepid"));
+                        () -> "Removing action steps cache " + stepIdRow.get("stepid"));
                 final WorkflowStep proxyStep = new WorkflowStep();
                 proxyStep.setId((String) stepIdRow.get("stepid"));
                 cache.removeActions(proxyStep);
@@ -331,7 +331,7 @@ public class WorkflowFactoryImpl implements WorkFlowFactory {
         }
 
         Logger.debug(this,
-                "Removing the action: " + action.getId());
+                () -> "Removing the action: " + action.getId());
 
         new DotConnect().setSQL(WorkflowSQL.DELETE_ACTION)
                 .addParam(action.getId()).loadResult();
@@ -350,16 +350,16 @@ public class WorkflowFactoryImpl implements WorkFlowFactory {
     public void deleteAction(final WorkflowAction action, final WorkflowStep step)
             throws DotDataException, AlreadyExistException {
 
-        Logger.debug(this, "Deleting the action: " + action.getId() +
+        Logger.debug(this, () -> "Deleting the action: " + action.getId() +
                 ", from the step: " + step.getId());
 
         new DotConnect().setSQL(WorkflowSQL.DELETE_ACTION_STEP)
                 .addParam(action.getId()).addParam(step.getId()).loadResult();
 
-        Logger.debug(this, "Cleaning the actions from the step CACHE: " + step.getId());
+        Logger.debug(this, () -> "Cleaning the actions from the step CACHE: " + step.getId());
         cache.removeActions(step);
 
-        Logger.debug(this, "Updating the scheme: " + step.getSchemeId());
+        Logger.debug(this, () -> "Updating the scheme: " + step.getSchemeId());
         // update scheme mod date
         final WorkflowScheme scheme = findScheme(step.getSchemeId());
         saveScheme(scheme);
@@ -369,11 +369,11 @@ public class WorkflowFactoryImpl implements WorkFlowFactory {
     public void deleteActions(final WorkflowStep step)
             throws DotDataException, AlreadyExistException {
 
-        Logger.debug(this, "Removing the actions associated to the step: " + step.getId());
+        Logger.debug(this, () -> "Removing the actions associated to the step: " + step.getId());
         new DotConnect().setSQL(WorkflowSQL.DELETE_ACTIONS_STEP)
                 .addParam(step.getId()).loadResult();
 
-        Logger.debug(this, "Removing the actions cache associated to the step: " + step.getId());
+        Logger.debug(this, () -> "Removing the actions cache associated to the step: " + step.getId());
         final List<WorkflowAction> actions =
                 this.cache.getActions(step);
         if (null != actions) {
@@ -381,7 +381,7 @@ public class WorkflowFactoryImpl implements WorkFlowFactory {
         }
         cache.removeActions(step);
 
-        Logger.debug(this, "Updating schema associated to the step: " + step.getId());
+        Logger.debug(this, () -> "Updating schema associated to the step: " + step.getId());
         // update scheme mod date
         final WorkflowScheme scheme = findScheme(step.getSchemeId());
         saveScheme(scheme);

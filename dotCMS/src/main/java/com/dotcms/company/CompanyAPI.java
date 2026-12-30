@@ -6,7 +6,10 @@ import com.liferay.portal.PortalException;
 import com.liferay.portal.SystemException;
 import com.liferay.portal.model.Company;
 import com.liferay.portal.model.User;
+import java.io.File;
+import java.io.IOException;
 import java.io.Serializable;
+import java.util.Optional;
 import javax.servlet.http.HttpServletRequest;
 
 /**
@@ -157,6 +160,11 @@ public interface CompanyAPI extends Serializable {
      * @return String
      */
     public String getLogoPath (Company company);
+
+    /**
+     * Finds the configured login screen logo when its binary is published and readable anonymously.
+     */
+    Optional<File> getLoginLogoFile() throws DotDataException, DotSecurityException, IOException;
 
     /**
      * Update the default user settings, based on the current thread user company id see {@link com.liferay.portal.auth.PrincipalThreadLocal}

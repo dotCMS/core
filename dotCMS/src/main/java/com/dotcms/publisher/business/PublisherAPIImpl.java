@@ -14,6 +14,8 @@ import com.dotcms.system.event.local.business.LocalSystemEventsAPI;
 import com.dotcms.system.event.local.type.publish.AddedToQueueEvent;
 import com.dotmarketing.beans.Identifier;
 import com.dotmarketing.business.APILocator;
+import com.dotmarketing.business.FactoryLocator;
+import com.dotmarketing.business.NoSuchUserException;
 import com.dotmarketing.business.PermissionAPI;
 import com.dotmarketing.cms.factories.PublicCompanyFactory;
 import com.dotmarketing.common.db.DotConnect;
@@ -22,7 +24,10 @@ import com.dotmarketing.common.util.SQLUtil;
 import com.dotmarketing.db.HibernateUtil;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotHibernateException;
+import com.dotmarketing.exception.DoesNotExistException;
 import com.dotmarketing.exception.DotSecurityException;
+import com.dotmarketing.exception.InvalidLicenseException;
+import com.dotmarketing.portlets.contentlet.model.Contentlet;
 import com.dotmarketing.portlets.folders.model.Folder;
 import com.dotmarketing.portlets.htmlpageasset.model.HTMLPageAsset;
 import com.dotmarketing.portlets.structure.factories.StructureFactory;
@@ -33,10 +38,13 @@ import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.PushPublishLogger;
 import com.dotmarketing.util.UtilMethods;
 import com.liferay.portal.model.Company;
+import com.dotmarketing.portlets.rules.model.Rule;
+import com.dotmarketing.util.PortletID;
 import com.liferay.portal.model.User;
 import io.vavr.Lazy;
 import io.vavr.control.Try;
 import org.apache.commons.lang.StringUtils;
+import org.apache.felix.framework.OSGIUtil;
 import org.quartz.JobDataMap;
 import org.quartz.JobDetail;
 import org.quartz.ObjectAlreadyExistsException;
@@ -44,6 +52,7 @@ import org.quartz.Scheduler;
 import org.quartz.SimpleTrigger;
 import org.quartz.Trigger;
 
+import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Collection;
@@ -129,6 +138,20 @@ public class PublisherAPIImpl extends PublisherAPI{
     	return addAssetsToQueue(identifiers, bundleId, unpublishDate, user, DELETE_ELEMENT, deliveryStrategy);
     }
 
+	@Override
+    public Map<String, Object> addContentsToPublish(final List<String> identifiers, final String bundleId,
+			final Date publishDate, final User user, final DeliveryStrategy deliveryStrategy,
+			final boolean allOrNothing) throws DotPublisherException {
+    	return addAssetsToQueue(identifiers, bundleId, publishDate, user, ADD_OR_UPDATE_ELEMENT, deliveryStrategy, allOrNothing);
+    }
+
+	@Override
+    public Map<String, Object> addContentsToUnpublish(final List<String> identifiers, final String bundleId,
+			final Date unpublishDate, final User user, final DeliveryStrategy deliveryStrategy,
+			final boolean allOrNothing) throws DotPublisherException {
+    	return addAssetsToQueue(identifiers, bundleId, unpublishDate, user, DELETE_ELEMENT, deliveryStrategy, allOrNothing);
+    }
+
     @Override
 	public Map<String, Object> saveBundleAssets(List<String> identifiers, String bundleId,
 			User user) throws DotPublisherException {
@@ -156,6 +179,8 @@ public class PublisherAPIImpl extends PublisherAPI{
 	 *            - The current user.
 	 * @param operationType
 	 *            - Publish/Un-publish.
+	 * @param deliveryStrategy
+	 *            - Send the bundle to all end-points, or to the failed ones only.
 	 * @return A map with the results of the operation, this map contains 3
 	 *         properties:
 	 *         <ul>
@@ -164,7 +189,8 @@ public class PublisherAPIImpl extends PublisherAPI{
 	 *         <li><strong>errors</strong>: The number of assets that failed to
 	 *         be added to the queue.</li>
 	 *         <li><strong>errorMessages</strong>: The list of error messages
-	 *         for the failed assets.</li>
+	 *         for the failed assets, including ids that match no pusheable
+	 *         asset, which are not added to the queue.</li>
 	 *         </ul>
 	 * @throws DotPublisherException
 	 *             An error occurred during the analysis of data that is being
@@ -177,6 +203,36 @@ public class PublisherAPIImpl extends PublisherAPI{
 												 final User user,
 												 final long operationType,
 												 final DeliveryStrategy deliveryStrategy) throws DotPublisherException {
+		return addAssetsToQueue(identifiers, bundleId, operationDate, user, operationType, deliveryStrategy, false);
+	}
+
+	/**
+	 * Adds the given identifiers to the Push Publish Queue, like
+	 * {@link #addAssetsToQueue(List, String, Date, User, long, DeliveryStrategy)}. Every identifier
+	 * is resolved and checked before any is added. With {@code allOrNothing}, none is added when
+	 * any one of them is reported as an error, so an existing bundle is never re-sent in part, and
+	 * an identifier that no longer matches any asset is skipped instead of being reported. One
+	 * whose lookup fails, for instance because the user may not use it, is still reported, and so
+	 * is a call where every identifier was skipped, since nothing would be left to send.
+	 *
+	 * @param identifiers      identifiers to add to the Push Publish Queue
+	 * @param bundleId         the id of the bundle the assets will be part of
+	 * @param operationDate    when to apply the operation
+	 * @param user             the current user
+	 * @param operationType    publish, un-publish, or added by browsing
+	 * @param deliveryStrategy send the bundle to all end-points, or to the failed ones only
+	 * @param allOrNothing     add every identifier or none of them
+	 * @return the same summary map as the method above
+	 * @throws DotPublisherException an error occurred during the analysis of the data being added
+	 */
+	@WrapInTransaction
+	public Map<String, Object> addAssetsToQueue(final List<String> identifiers,
+												 final String bundleId,
+												 final Date operationDate,
+												 final User user,
+												 final long operationType,
+												 final DeliveryStrategy deliveryStrategy,
+												 final boolean allOrNothing) throws DotPublisherException {
 
         //Map to store the results and errors adding Assets to que Queue
         final Map<String, Object> resultMap = new HashMap<>();
@@ -184,6 +240,8 @@ public class PublisherAPIImpl extends PublisherAPI{
 
     	  if ( identifiers != null ) {
     		  String idToProcess = null;
+    		  // (identifier, resolved type) pairs, inserted once every identifier has been checked
+    		  final List<Map.Entry<String, String>> assetsToAdd = new ArrayList<>();
 
               try {
 				  Collection<String> assets = getAssets(bundleId);
@@ -195,17 +253,27 @@ public class PublisherAPIImpl extends PublisherAPI{
 						throw new AssetAlreadyLinkWithBundleException( user, identifier );
 					  }
 
-                      DotConnect dc = new DotConnect();
-                      dc.setSQL( INSERTSQL );
                       PermissionAPI strPerAPI = APILocator.getPermissionAPI();
 
                       String type = "";
+                      // set when an asset lookup throws, e.g. the user may not use a rule, so the
+                      // id is reported instead of being taken for a missing asset
+                      boolean lookupFailed = false;
 
                       //First verify what kind of element we want to publish in order to avoid unnecessary calls
                       if ( identifier.contains( "user_" ) ) {//Trying to publish a user
-                          type = PusheableAsset.USER.getType();
+                          try {
+                              if ( userExists( identifier ) ) {
+                                  type = PusheableAsset.USER.getType();
+                              }
+                          } catch ( final DotDataException | DotSecurityException e ) {
+                              lookupFailed = true;
+                              Logger.debug(this, () -> "Could not look up the user of " + identifier + ": " + e.getMessage());
+                          }
                       } else if ( identifier.contains( ".jar" ) ) {//Trying to publish an OSGI jar bundle
-                          type = PusheableAsset.OSGI.getType();
+                          if ( pluginJarExists( identifier ) ) {
+                              type = PusheableAsset.OSGI.getType();
+                          }
                       } else {
                           Identifier iden = APILocator.getIdentifierAPI().find( identifier );
 
@@ -258,14 +326,14 @@ public class PublisherAPIImpl extends PublisherAPI{
                                   }  // check if it is an Experiment
 								  else if ( !UtilMethods.isSet(type) && lazyExperiment.get().isPresent()) {
 									  final Experiment experiment = lazyExperiment.get().get();
-									  Logger.info(this, "Experiment found: " + experiment.pageId());
-									  Logger.info(this, "Content: " + APILocator.getContentletAPI()
+									  Logger.debug(this, () -> "Experiment found: " + experiment.pageId());
+									  Logger.debug(this, "Content: " + APILocator.getContentletAPI()
 											  .findContentletByIdentifierAnyLanguage(experiment.pageId()));
 
 									  final HTMLPageAsset pageAsset = APILocator.getHTMLPageAssetAPI().fromContentlet(
 											  APILocator.getContentletAPI().findContentletByIdentifierAnyLanguage(experiment.pageId()));
 
-									  Logger.info(this, "Page asset found: " + pageAsset);
+									  Logger.debug(this, () -> "Page asset found: " + pageAsset);
 
 									  if ( !strPerAPI.doesUserHavePermission( pageAsset, PermissionAPI.PERMISSION_PUBLISH, user ) ) {
 										  //Generate and append the error message
@@ -275,15 +343,19 @@ public class PublisherAPIImpl extends PublisherAPI{
 									  type = PusheableAsset.EXPERIMENT.getType();
 								  }
                               } catch ( Exception ex ) {
-                            	  try {
-									if ( UtilMethods.isSet( APILocator.getWorkflowAPI().findScheme(identifier) )) {
-										  type = PusheableAsset.WORKFLOW.getType();
-									  }
-									} catch (DotDataException e) {
-										// The identifier to process cannot be 
-										// mapped to a valid asset type
-										appendError(errorsList, ErrorType.DATA, user, type, "", identifier);
-									}
+                                  // a type found before the failure, such as a content type whose
+                                  // Publish check threw, is dropped so the id is reported, not queued
+                                  type = "";
+                                  lookupFailed = true;
+                                  Logger.debug(this, () -> "Id " + identifier + " did not match the inode lookups: " + ex.getMessage());
+                              }
+                              if ( !UtilMethods.isSet( type ) ) {
+                                  try {
+                                      type = findWorkflowSchemeType( identifier );
+                                  } catch ( final DotDataException | DotSecurityException | RuntimeException e ) {
+                                      lookupFailed = true;
+                                      Logger.debug(this, () -> "Could not look up workflow scheme " + identifier + ": " + e.getMessage());
+                                  }
                               }
                           } else {
 							  if ( !iden.getAssetType().equalsIgnoreCase("folder") && !strPerAPI.doesUserHavePermission( iden, PermissionAPI.PERMISSION_PUBLISH, user ) ) {
@@ -295,6 +367,50 @@ public class PublisherAPIImpl extends PublisherAPI{
                           }
                       }
 
+                      if ( !UtilMethods.isSet( type ) ) {
+                          // No asset of any pusheable type has this id. In all-or-nothing mode
+                          // (retry, Publish & Expire) an id that every lookup found missing is
+                          // skipped, since the asset was deleted after it was added to the bundle
+                          // and must not block the rest of a retry; Publish & Expire refuses the
+                          // operation once it sees an asset was skipped. An id whose lookup failed,
+                          // and any id in the other mode, is reported. Neither queues a row with an
+                          // empty type
+                          if ( allOrNothing && !lookupFailed ) {
+                              Logger.debug( this, () -> "Skipping " + identifier + " in bundle " + bundleId
+                                      + ": it no longer matches any asset" );
+                          } else {
+                              appendError( errorsList, ErrorType.DATA, user, type, "", identifier );
+                          }
+                          continue;
+                      }
+
+                      if ( !canAddToBundle( type, identifier, user ) ) {
+                          appendError( errorsList, ErrorType.PERMISSION, user, type, identifier, identifier );
+                          continue;
+                      }
+
+                      assetsToAdd.add( Map.entry( identifier, type ) );
+                  }
+
+                  if ( allOrNothing && errorsList.isEmpty() && assetsToAdd.isEmpty() && !identifiers.isEmpty() ) {
+                      // every asset was skipped because none exists anymore: refuse rather than
+                      // report success for a bundle that would be sent with nothing in it
+                      errorsList.add( String.format( "None of the assets of bundle %s exist anymore", bundleId ) );
+                  }
+
+                  if ( allOrNothing && !errorsList.isEmpty() ) {
+                      Logger.debug( this, () -> "No asset was added to bundle " + bundleId + ": "
+                              + errorsList.size() + " of its assets could not be added" );
+                      assetsToAdd.clear();
+                  }
+
+                  for ( final Map.Entry<String, String> asset : assetsToAdd ) {
+                      final String identifier = asset.getKey();
+                      final String type = asset.getValue();
+                      idToProcess = identifier;
+
+                      final DotConnect dc = new DotConnect();
+                      dc.setSQL( INSERTSQL );
                       String action = operationType==ADD_OR_UPDATE_ELEMENT?"Publish":operationType==DELETE_ELEMENT?"Delete":"Added by Browsing";
                       dc.addParam( operationType );
 
@@ -340,6 +456,64 @@ public class PublisherAPIImpl extends PublisherAPI{
 		return resultMap;
     }
 
+    /**
+     * Returns the pusheable type of a workflow scheme when the given id or variable names one,
+     * or an empty string when no scheme has it. Without an Enterprise license no scheme can be
+     * pushed, so that also counts as "not a workflow scheme". Any other failure is thrown, so the
+     * id is reported instead of being taken for a missing asset.
+     *
+     * @param identifier the asset id being added to the queue
+     * @return the workflow scheme type, or an empty string
+     * @throws DotDataException     if the scheme could not be read
+     * @throws DotSecurityException if the scheme could not be read for permission reasons
+     */
+    private String findWorkflowSchemeType(final String identifier)
+            throws DotDataException, DotSecurityException {
+        try {
+            return UtilMethods.isSet(APILocator.getWorkflowAPI().findScheme(identifier))
+                    ? PusheableAsset.WORKFLOW.getType() : "";
+        } catch (final DoesNotExistException | InvalidLicenseException e) {
+            Logger.debug(this, () -> "Not a workflow scheme: " + identifier);
+            return "";
+        }
+    }
+
+    /**
+     * Tells whether the user a {@code user_} id names exists. The user id is what follows the
+     * first underscore, as the bundler reads it.
+     *
+     * @param identifier the asset id being added to the queue
+     * @return {@code true} if the user exists
+     * @throws DotDataException     if the user could not be read
+     * @throws DotSecurityException if the user could not be read for permission reasons
+     */
+    private static boolean userExists(final String identifier) throws DotDataException, DotSecurityException {
+        final String userId = identifier.substring(identifier.indexOf('_') + 1);
+        if (!UtilMethods.isSet(userId)) {
+            return false;
+        }
+        try {
+            return UtilMethods.isSet(APILocator.getUserAPI().loadUserById(userId));
+        } catch (final NoSuchUserException e) {
+            return false;
+        }
+    }
+
+    /**
+     * Tells whether a {@code .jar} id names a plugin in the OSGi deploy folder, where the bundler
+     * reads it from. An id holding a path separator names no plugin, so files outside that folder
+     * are never looked at.
+     *
+     * @param identifier the asset id being added to the queue
+     * @return {@code true} if the jar is in the deploy folder
+     */
+    private static boolean pluginJarExists(final String identifier) {
+        if (identifier.contains("/") || identifier.contains("\\")) {
+            return false;
+        }
+        return Paths.get(OSGIUtil.getInstance().getFelixDeployPath(), identifier).toFile().isFile();
+    }
+
     private void sendQueueElements (final String bundleId) {
 
 		try {
@@ -373,6 +547,91 @@ public class PublisherAPIImpl extends PublisherAPI{
 		} catch (Exception e) {
 		    Logger.error(this.getClass(), e.getMessage(),e);
 		}
+    }
+
+    /**
+     * Tells whether the user may add an asset of the given type to a bundle, for the types whose
+     * own permissions are not checked while the type is resolved. Users, plugins, categories,
+     * languages and workflow schemes need the tool that manages them (a CMS Administrator holds
+     * every tool); a rule needs the Rules API's Publish check on it, and Publish on the page of the
+     * experiment it belongs to, if any; a folder needs the Publish permission on it; an identifier
+     * whose type could not be resolved, a workflow scheme id included when the lookups before the
+     * workflow one do not fail, is accepted from a CMS Administrator only. Every other type was
+     * already checked by {@link #addAssetsToQueue(List, String, Date, User, long, DeliveryStrategy, boolean)}
+     * while its type was resolved, and refused there without the permission: an asset found by its
+     * identifier (contentlet, page, template, container, link, site) needs Publish on that
+     * identifier, a content type needs Publish on the content type, and an experiment needs
+     * Publish on its page.
+     *
+     * @param type       the asset type resolved for the identifier
+     * @param identifier the asset identifier
+     * @param user       the user adding the asset
+     * @return {@code true} when the asset may be added
+     */
+    private boolean canAddToBundle(final String type, final String identifier, final User user) {
+        try {
+            if (!UtilMethods.isSet(type)) {
+                return APILocator.getUserAPI().isCMSAdmin(user);
+            }
+            final String portletId = managingPortlet(type);
+            if (portletId != null) {
+                return APILocator.getUserAPI().isCMSAdmin(user)
+                        || APILocator.getLayoutAPI().doesUserHaveAccessToPortlet(portletId, user);
+            }
+            final PermissionAPI permissionAPI = APILocator.getPermissionAPI();
+            if (PusheableAsset.RULE.getType().equals(type)) {
+                final Rule rule = APILocator.getRulesAPI()
+                        .getRuleById(identifier, APILocator.systemUser(), false);
+                if (rule == null || !APILocator.getRulesAPI()
+                        .doesUserHaveRulePermission(rule, PermissionAPI.PERMISSION_PUBLISH, user, false)) {
+                    return false;
+                }
+                // an experiment's rule is published like the experiment: with Publish on its page
+                final Optional<Experiment> experiment = UtilMethods.isSet(rule.getParent())
+                        ? FactoryLocator.getExperimentsFactory().find(rule.getParent())
+                        : Optional.empty();
+                if (experiment.isPresent()) {
+                    final Contentlet page = APILocator.getContentletAPI()
+                            .findContentletByIdentifierAnyLanguage(experiment.get().pageId());
+                    return page != null
+                            && permissionAPI.doesUserHavePermission(page, PermissionAPI.PERMISSION_PUBLISH, user);
+                }
+                return true;
+            }
+            if (PusheableAsset.FOLDER.getType().equals(type)) {
+                final Folder folder = APILocator.getFolderAPI()
+                        .find(identifier, APILocator.systemUser(), false);
+                return folder != null && UtilMethods.isSet(folder.getInode())
+                        && permissionAPI.doesUserHavePermission(folder, PermissionAPI.PERMISSION_PUBLISH, user);
+            }
+            return true;
+        } catch (final DotDataException | DotSecurityException e) {
+            Logger.warn(this, "Unable to check whether an asset of type " + type
+                    + " may be added to a bundle: " + e.getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * The tool that manages the assets of the given type, for the types that are not
+     * permissioned one by one.
+     *
+     * @param type the asset type
+     * @return the portlet id, or {@code null} when the type is permissioned on its own
+     */
+    private static String managingPortlet(final String type) {
+        if (PusheableAsset.USER.getType().equals(type)) {
+            return PortletID.USERS.toString();
+        } else if (PusheableAsset.OSGI.getType().equals(type)) {
+            return PortletID.DYNAMIC_PLUGINS.toString();
+        } else if (PusheableAsset.CATEGORY.getType().equals(type)) {
+            return PortletID.CATEGORIES.toString();
+        } else if (PusheableAsset.LANGUAGE.getType().equals(type)) {
+            return PortletID.LOCALES.toString();
+        } else if (PusheableAsset.WORKFLOW.getType().equals(type)) {
+            return PortletID.WORKFLOW_SCHEMES.toString();
+        }
+        return null;
     }
 
     /**
@@ -718,9 +977,11 @@ public class PublisherAPIImpl extends PublisherAPI{
 			// One row per bundle. asset_count = queue rows (one per asset); environment_count is a
 			// correlated subquery, NOT a join, so it does not multiply the asset count.
 			final StringBuilder sql = new StringBuilder(
-					"SELECT pq.bundle_id AS bundle_id, " +
+					"SELECT pq.bundle_id AS bundle_id, " + // nosemgrep: gitlab.find_sec_bugs.CUSTOM_INJECTION-2 -- only constants are concatenated; the filter and tier are bound via addParam
 					"MAX(pb.name) AS bundle_name, " +
 					"MAX(pb.filter_key) AS filter_key, " +
+					"MAX(pb.owner) AS owner, " +
+					"MAX(pb.pushed_by) AS pushed_by, " +
 					// publishing_queue.publish_date is the authoritative scheduled time: it is what
 					// publishBundleAssets() sets and what PublisherQueueJob reads. publishing_bundle's
 					// publish_date can be stale/null, so the queue value must win.
@@ -813,6 +1074,40 @@ public class PublisherAPIImpl extends PublisherAPI{
 		}catch(Exception e){
 			Logger.error(PublisherUtil.class,e.getMessage(),e);
 			throw new DotPublisherException("Unable to get list of elements with error:"+e.getMessage(), e);
+		}
+	}
+
+	/** Upper bound of bind parameters per {@link #countQueueElementsByBundleIds} query. */
+	private static final int COUNT_BY_BUNDLE_IDS_BATCH_SIZE = 500;
+
+	@Override
+	@CloseDBIfOpened
+	public Map<String, Integer> countQueueElementsByBundleIds(final Collection<String> bundleIds)
+			throws DotPublisherException {
+		final Map<String, Integer> counts = new HashMap<>();
+		if (bundleIds == null || bundleIds.isEmpty()) {
+			return counts;
+		}
+		try {
+			final List<String> ids = new ArrayList<>(bundleIds);
+			for (int from = 0; from < ids.size(); from += COUNT_BY_BUNDLE_IDS_BATCH_SIZE) {
+				final List<String> batch =
+						ids.subList(from, Math.min(from + COUNT_BY_BUNDLE_IDS_BATCH_SIZE, ids.size()));
+				final DotConnect dc = new DotConnect();
+				// nosemgrep: gitlab.find_sec_bugs.CUSTOM_INJECTION-2 -- only "?" placeholders are concatenated; every bundle id is bound via addParam
+				dc.setSQL("SELECT bundle_id, COUNT(*) AS asset_count FROM publishing_queue"
+						+ " WHERE bundle_id IN (" + DotConnect.createParametersPlaceholder(batch.size())
+						+ ") GROUP BY bundle_id");
+				batch.forEach(dc::addParam);
+				for (final Map<String, Object> row : dc.loadObjectResults()) {
+					counts.put(String.valueOf(row.get("bundle_id")),
+							Integer.parseInt(String.valueOf(row.get("asset_count"))));
+				}
+			}
+			return counts;
+		} catch (final Exception e) {
+			Logger.error(PublisherAPIImpl.class, e.getMessage(), e);
+			throw new DotPublisherException("Unable to count queue elements by bundle: " + e.getMessage(), e);
 		}
 	}
 
@@ -1133,6 +1428,20 @@ public class PublisherAPIImpl extends PublisherAPI{
 		}
 	}
 
+	/**
+	 * Schedules the bundle's assets to be published on the publish date and, in a new bundle sent
+	 * to the same environments, to be removed on the expire date. The assets are added to the
+	 * expiry bundle as the given user, all of them or none: when the user may not add any one of
+	 * them, or one has been deleted since it was added to the bundle, nothing of the operation is
+	 * kept. Both bundles are recorded as pushed by that user.
+	 *
+	 * @param bundleId    the bundle to publish
+	 * @param publishDate when the assets are published
+	 * @param expireDate  when the assets are removed again
+	 * @param user        the user sending the bundle
+	 * @throws DotPublisherException when the assets could not be scheduled, the user may not add
+	 *                               one of them to the expiry bundle, or one no longer exists
+	 */
 	@WrapInTransaction
 	@Override
 	public void publishAndExpireBundleAssets(final String bundleId, final Date publishDate,
@@ -1158,9 +1467,27 @@ public class PublisherAPIImpl extends PublisherAPI{
 			List<Environment> envsToSendTo = APILocator.getEnvironmentAPI().findEnvironmentsByBundleId(bundleId);
 
 			Bundle deleteBundle = new Bundle(publishBundle.getName(), publishDate, expireDate, user.getUserId(), publishBundle.isForcePush(),publishBundle.getFilterKey());
+			// The expiry half is pushed by the same user as the publish half.
+			deleteBundle.setPushedBy(user.getUserId());
 	    	APILocator.getBundleAPI().saveBundle(deleteBundle, envsToSendTo);
 
-	        addContentsToUnpublish( ids, deleteBundle.getId(), expireDate, user );
+	        // every asset is scheduled for expiration or none is: a refused one fails the whole
+	        // operation, and the transaction rolls back the publish update and the expiry bundle
+	        final Map<String, Object> expireResult = addContentsToUnpublish(ids, deleteBundle.getId(),
+	                expireDate, user, DeliveryStrategy.ALL_ENDPOINTS, true);
+	        final Object errors = expireResult != null ? expireResult.get("errors") : null;
+	        if (errors instanceof Integer && (Integer) errors > 0) {
+	            throw new DotPublisherException(String.format(
+	                    "Bundle '%s' was not sent: %d of its assets could not be scheduled for expiration",
+	                    bundleId, (Integer) errors));
+	        }
+	        // all-or-nothing skips an asset deleted since it was added; it would still be published,
+	        // and with no expiry if it came back, so the operation is refused instead
+	        final int skipped = ids.size() - getQueueElementsByBundleId(deleteBundle.getId()).size();
+	        if (skipped > 0) {
+	            throw new DotPublisherException(String.format(
+	                    "Bundle '%s' was not sent: %d of its assets no longer exist", bundleId, skipped));
+	        }
 		} catch (DotDataException e) {
 			throw new DotPublisherException(e);
 		}

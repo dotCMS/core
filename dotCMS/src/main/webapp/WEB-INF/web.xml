@@ -47,6 +47,16 @@
 		<filter-class>com.dotcms.filters.RequestTrackingFilter</filter-class>
 		<async-supported>true</async-supported>
 	</filter>
+    <filter>
+        <filter-name>AdminSiteRequestFilter</filter-name>
+        <filter-class>com.dotcms.adminsite.AdminSiteRequestFilter</filter-class>
+        <async-supported>true</async-supported>
+    </filter>
+	<filter>
+		<filter-name>InteractiveIdentityFilter</filter-name>
+		<filter-class>com.dotcms.auth.InteractiveIdentityFilter</filter-class>
+		<async-supported>true</async-supported>
+	</filter>
 	<filter>
 		<filter-name>InterceptorFilter</filter-name>
 		<filter-class>com.dotmarketing.filters.InterceptorFilter</filter-class>
@@ -54,12 +64,8 @@
 	</filter>
     <filter>
         <filter-name>HttpHeaderSecurityFilter</filter-name>
-        <filter-class>org.apache.catalina.filters.HttpHeaderSecurityFilter</filter-class>
+        <filter-class>com.dotcms.filters.DotHttpHeaderSecurityFilter</filter-class>
         <async-supported>true</async-supported>
-        <init-param>
-            <param-name>hstsMaxAgeSeconds</param-name>
-            <param-value>3600</param-value>
-        </init-param>
         <init-param>
             <param-name>hstsIncludeSubDomains</param-name>
             <param-value>true</param-value>
@@ -207,15 +213,23 @@
 		<url-pattern>/dotmgt/*</url-pattern>
 	</filter-mapping>
 
+    <filter-mapping>
+        <filter-name>AdminSiteRequestFilter</filter-name>
+        <url-pattern>/*</url-pattern>
+    </filter-mapping>
+
 	<filter-mapping>
 		<filter-name>CharsetEncodingFilter</filter-name>
 		<url-pattern>/*</url-pattern>
 	</filter-mapping>
-	
 
-	
 	<filter-mapping>
 		<filter-name>ThreadNameFilter</filter-name>
+		<url-pattern>/*</url-pattern>
+	</filter-mapping>
+
+	<filter-mapping>
+		<filter-name>InteractiveIdentityFilter</filter-name>
 		<url-pattern>/*</url-pattern>
 	</filter-mapping>
 
@@ -270,6 +284,10 @@
 	<listener>
 		<listener-class>org.jboss.weld.environment.servlet.Listener</listener-class>
 	</listener>
+	<!-- Log viewer capture: straight after CDI, so start-up output is held -->
+	<listener>
+		<listener-class>com.dotcms.observability.logviewer.LogCaptureListener</listener-class>
+	</listener>
 	<listener>
 		<listener-class>com.dotmarketing.listeners.ContextLifecycleListener</listener-class>
 	</listener>
@@ -294,6 +312,9 @@
 	</listener>
     <listener>
         <listener-class>com.dotcms.cost.RequestCostRequestListener</listener-class>
+    </listener>
+    <listener>
+        <listener-class>com.dotcms.ai.ratelimit.AiPermitRequestListener</listener-class>
     </listener>
 
 
@@ -348,10 +369,6 @@
 		<servlet-name>ShortyServlet</servlet-name>
 		<servlet-class>com.dotmarketing.servlets.ShortyServlet</servlet-class>
 	</servlet>    
-	<servlet>
-		<servlet-name>CategoriesServlet</servlet-name>
-		<servlet-class>com.dotmarketing.servlets.JSONCategoriesServlet</servlet-class>
-	</servlet>
     
     <servlet>
         <servlet-name>login_edit_mode</servlet-name>
@@ -434,11 +451,6 @@
 		<servlet-class>com.dotmarketing.servlets.ajax.AjaxDirectorServlet</servlet-class>
 	</servlet>
 	
-	 <servlet>
-		<servlet-name>JSONTagsServlet</servlet-name>
-		<servlet-class>com.dotmarketing.servlets.JSONTagsServlet</servlet-class>
-	</servlet>
-    
     <servlet>
     	<servlet-name>CSSPreProcessServlet</servlet-name>
     	<servlet-class>com.dotcms.csspreproc.CSSPreProcessServlet</servlet-class>
@@ -468,6 +480,11 @@
 		<servlet-name>HealthProbeServlet</servlet-name>
 		<servlet-class>com.dotcms.health.servlet.HealthProbeServlet</servlet-class>
 		<load-on-startup>1</load-on-startup>
+	</servlet>
+
+	<servlet>
+		<servlet-name>ManagementMetricsServlet</servlet-name>
+		<servlet-class>com.dotcms.metrics.servlet.ManagementMetricsServlet</servlet-class>
 	</servlet>
 
     
@@ -588,15 +605,6 @@
 	</servlet-mapping>
 	
 	<servlet-mapping>
-		<servlet-name>CategoriesServlet</servlet-name>
-		<url-pattern>/categoriesServlet</url-pattern>
-	</servlet-mapping>
-	
-	<servlet-mapping>
-		<servlet-name>JSONTagsServlet</servlet-name>
-		<url-pattern>/JSONTags/*</url-pattern>
-	</servlet-mapping>
-	<servlet-mapping>
 		<servlet-name>DotGraphQLHttpServlet</servlet-name>
 		<url-pattern>/api/v1/graphql</url-pattern>
 	</servlet-mapping>
@@ -621,6 +629,11 @@
 	<servlet-mapping>
 		<servlet-name>HealthProbeServlet</servlet-name>
 		<url-pattern>/dotmgt/health</url-pattern>
+	</servlet-mapping>
+
+	<servlet-mapping>
+		<servlet-name>ManagementMetricsServlet</servlet-name>
+		<url-pattern>/dotmgt/metrics</url-pattern>
 	</servlet-mapping>
 
 

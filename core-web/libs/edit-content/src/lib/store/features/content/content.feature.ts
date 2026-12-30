@@ -27,9 +27,21 @@ import {
 import { EDIT_CONTENT_NAVIGATION_OVERRIDE } from '../../../models/edit-content-navigation-override';
 import { DotEditContentService } from '../../../services/dot-edit-content.service';
 import { EDIT_CONTENT_HOST } from '../../../services/host/edit-content-host.model';
-import { transformFormDataFn } from '../../../utils/functions.util';
-import { parseCurrentActions, parseWorkflows } from '../../../utils/workflows.utils';
+import { contentHeading } from '../../../utils/content-heading.util';
+import {
+    EditorSection,
+    getContentTypeOverrides,
+    isSectionHidden
+} from '../../../utils/content-type-overrides.util';
+import { resolveSidebarOpen, transformFormDataFn } from '../../../utils/functions.util';
+import {
+    getContentletStateFromStatus,
+    getRememberedWorkflowScheme,
+    parseCurrentActions,
+    parseWorkflowsWithDefault
+} from '../../../utils/workflows.utils';
 import { EditContentState } from '../../edit-content.store';
+import { resolveTabOnLoad } from '../ui/remembered-tab';
 
 export function withContent() {
     return signalStoreFeature(
@@ -58,26 +70,6 @@ export function withContent() {
             hasError: computed(() => !!store.error()),
 
             /**
-             * Returns computed form data.
-             *
-             * @return {Object} The form data containing `contentlet` and `contentType`.
-             * - contentlet: The current contentlet from the store.
-             * - contentType: The current content type from the store.
-             */
-            formData: computed(() => {
-                return {
-                    contentlet: store.contentlet(),
-                    contentType: store.contentType()
-                };
-            }),
-
-            /**
-             * Computed property that transforms the layout of the current content type
-             * into tabs and returns them.
-             */
-            tabs: computed(() => transformFormDataFn(store.contentType())),
-
-            /**
              * Computed property that determines if the current content type is an HTML Page.
              * Single source of truth shared by the form and sidebar components.
              *
@@ -86,6 +78,25 @@ export function withContent() {
             isPage: computed(
                 () => store.contentType()?.baseType === DotCMSBaseTypesContentTypes.HTMLPAGE
             ),
+
+            /** The sections the editor leaves out for the current content type (#39145). */
+            hiddenSections: computed<readonly EditorSection[]>(
+                () => getContentTypeOverrides(store.contentType())?.hiddenSections ?? []
+            ),
+
+            /**
+             * Whether to offer the rules of the current content: always for pages, and for the
+             * other types that have rules when the user can open the Rules portlet.
+             */
+            canSeeRules: computed(() => {
+                const contentType = store.contentType();
+
+                return (
+                    contentType?.baseType === DotCMSBaseTypesContentTypes.HTMLPAGE ||
+                    (!!getContentTypeOverrides(contentType)?.hasRules &&
+                        store.canAccessRules() === true)
+                );
+            }),
 
             /**
              * Computed property that determines if the new content editor feature is enabled.
@@ -143,22 +154,42 @@ export function withContent() {
              * LOADED — when the sidebar is closed (its data never loads) or the
              * content is new / has no identifier (reference pages and activities only
              * load for existing content). ERROR counts as settled so a failed sidebar
-             * request never hangs the editor behind the loader.
+             * request never hangs the editor behind the loader. A section the content type hides
+             * is never requested, so it is not waited for either.
              */
             isFullyLoaded: computed(() => {
                 if (store.state() !== ComponentStatus.LOADED) {
                     return false;
                 }
 
-                if (!store.uiState().isSidebarOpen || !store.contentlet()?.identifier) {
+                // An existing content is not fully loaded until the backend has said whether
+                // the user may edit it: showing the form earlier renders it enabled and flips
+                // it to read-only when `_canlock` answers (#38724 R4). New content has no lock.
+                if (store.contentlet()?.identifier && store.canLock() === null) {
+                    return false;
+                }
+
+                // A sidebar opened only for this item (content locked by someone else) loads its
+                // sections too, so it is waited for like a saved-open one (#38655).
+                const isSidebarOpen = resolveSidebarOpen(
+                    store.sidebarOpenOverride(),
+                    store.uiState().isSidebarOpen
+                );
+
+                if (!isSidebarOpen || !store.contentlet()?.identifier) {
                     return true;
                 }
 
                 const settled = (status: ComponentStatus) =>
                     status === ComponentStatus.LOADED || status === ComponentStatus.ERROR;
 
+                const contentType = store.contentType();
+
                 return (
-                    settled(store.information().status) && settled(store.activitiesStatus().status)
+                    (isSectionHidden(contentType, 'references') ||
+                        settled(store.information().status)) &&
+                    (isSectionHidden(contentType, 'comments') ||
+                        settled(store.activitiesStatus().status))
                 );
             })
         })),
@@ -209,15 +240,16 @@ export function withContent() {
                             }).pipe(
                                 tapResponse({
                                     next: ({ contentType, schemes }) => {
-                                        // Convert the schemes to an object with the schemeId as the key
-                                        const parsedSchemes = parseWorkflows(schemes);
-                                        const schemeIds = Object.keys(parsedSchemes);
-                                        // If we have only one scheme, we set it as the default one
-                                        const defaultSchemeId =
-                                            schemeIds.length === 1 ? schemeIds[0] : null;
-                                        // Parse the actions as an object with the schemeId as the key
+                                        const {
+                                            schemes: parsedSchemes,
+                                            defaultSchemeId,
+                                            defaultScheme
+                                        } = parseWorkflowsWithDefault(
+                                            schemes,
+                                            getRememberedWorkflowScheme(contentType.id)
+                                        );
                                         const parsedCurrentActions = parseCurrentActions(
-                                            parsedSchemes[defaultSchemeId]?.actions || []
+                                            defaultScheme?.actions ?? []
                                         );
 
                                         const titleString = `${dotMessageService.get('New')} ${contentType.variable}`;
@@ -239,7 +271,14 @@ export function withContent() {
                                             state: ComponentStatus.LOADED,
                                             initialContentletState: 'new',
                                             error: null,
-                                            hiddenFields: {}
+                                            hiddenFields: {},
+                                            // New content has no lock: a sidebar opened only for
+                                            // the previous item goes back to the saved preference.
+                                            sidebarOpenOverride: null,
+                                            // New content opens on the first tab and has no
+                                            // identifier to remember a tab for (#38858).
+                                            activeTab: 0,
+                                            uiState: { ...store.uiState(), lastTab: null }
                                         });
                                     },
                                     error: (error: HttpErrorResponse) => {
@@ -353,26 +392,45 @@ export function withContent() {
                                         contentlet,
                                         workflowStatus
                                     }) => {
-                                        // Convert the schemes to an object with the schemeId as the key
-                                        const parsedSchemes = parseWorkflows(schemes);
+                                        const { step, task, scheme } = workflowStatus;
+                                        // Content already in a step keeps its scheme; otherwise the
+                                        // scheme remembered for the type is pre-selected.
+                                        const {
+                                            schemes: parsedSchemes,
+                                            defaultSchemeId,
+                                            defaultScheme
+                                        } = parseWorkflowsWithDefault(
+                                            schemes,
+                                            scheme
+                                                ? null
+                                                : getRememberedWorkflowScheme(contentType.id)
+                                        );
+                                        const isOnlyScheme =
+                                            Object.keys(parsedSchemes).length === 1;
                                         // Parse the actions as an object with the schemeId as the key
                                         const parsedCurrentActions =
                                             parseCurrentActions(currentContentActions);
 
-                                        const { step, task, scheme } = workflowStatus;
-                                        // If there's only one workflow scheme, use that scheme's ID
-                                        // Otherwise use the ID from the workflow status if available
-                                        const schemeIds = Object.keys(parsedSchemes);
+                                        // The only scheme, otherwise the one from the workflow status
+                                        // or the remembered one
                                         const currentSchemeId =
-                                            schemeIds.length === 1
-                                                ? schemeIds[0]
-                                                : scheme?.id || null;
+                                            defaultSchemeId ?? (scheme?.id || null);
+                                        // A remembered scheme starts on its first step, as picking it does
+                                        const currentStep =
+                                            !isOnlyScheme && defaultScheme
+                                                ? defaultScheme.firstStep
+                                                : step;
 
-                                        // If there's no scheme or step, content is considered in 'reset' state
+                                        // No scheme or no step: the content is in 'reset' state
                                         const initialContentletState =
-                                            !scheme || !step ? 'reset' : 'existing';
+                                            getContentletStateFromStatus(workflowStatus);
 
-                                        const titleString = `${contentlet.title}`;
+                                        // Content with no title of its own is headed by its
+                                        // type's name, not the identifier dotCMS titles it with.
+                                        const titleString = contentHeading(
+                                            contentlet,
+                                            contentType.name
+                                        );
 
                                         // The host decides whether these apply: the full-screen
                                         // host updates the title/breadcrumb, the dialog host
@@ -383,14 +441,46 @@ export function withContent() {
                                             url: `/dotAdmin/#/content/${contentlet.inode}`
                                         });
 
+                                        // A sidebar opened only for one item (content locked
+                                        // by someone else) belongs to that item: a different
+                                        // item goes back to the saved preference. A save or a
+                                        // locale switch keeps the identifier, so a sidebar the
+                                        // user closed stays closed (#38655).
+                                        const isSameItem =
+                                            store.contentlet()?.identifier ===
+                                            contentlet.identifier;
+
+                                        // The same item reloading in place keeps its tab; the
+                                        // contentlet just closed reopens on its remembered tab;
+                                        // anything else opens the first tab (#38858).
+                                        const { activeTab, lastTab } = resolveTabOnLoad(
+                                            transformFormDataFn(contentType),
+                                            contentlet.identifier,
+                                            isSameItem ? store.activeTab() : null,
+                                            store.uiState().lastTab
+                                        );
+
                                         patchState(store, {
+                                            ...(isSameItem ? {} : { sidebarOpenOverride: null }),
+                                            activeTab,
+                                            uiState: { ...store.uiState(), lastTab },
                                             contentType,
                                             currentSchemeId,
                                             schemes: parsedSchemes,
                                             currentContentActions: parsedCurrentActions,
                                             contentlet,
+                                            // Unknown until this content's own `_canlock`
+                                            // answers (the lock feature re-checks when the
+                                            // contentlet swaps); keeping the previous answer
+                                            // would render the new item with the previous
+                                            // item's permission (#38724 R4). Reset here, when
+                                            // the new content lands, not when the load starts:
+                                            // a failed load keeps the previous contentlet,
+                                            // which is never re-checked, so its answer must
+                                            // stay or the loader never settles.
+                                            canLock: null,
                                             state: ComponentStatus.LOADED,
-                                            currentStep: step,
+                                            currentStep,
                                             lastTask: task,
                                             initialContentletState,
                                             hiddenFields: {}

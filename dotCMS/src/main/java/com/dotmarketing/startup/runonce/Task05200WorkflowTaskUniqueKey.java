@@ -45,7 +45,7 @@ public class Task05200WorkflowTaskUniqueKey implements StartupTask {
     @Override
     public void executeUpgrade() throws DotDataException, DotRuntimeException {
         Logger.debug(this,
-                String.format("Upgrading workflow_task table adding `%s` constraint",
+                () -> String.format("Upgrading workflow_task table adding `%s` constraint",
                         CONSTRAINT_NAME));
 
         try {

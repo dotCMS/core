@@ -27,7 +27,7 @@ public class ThreadPoolCleanupShutdownTask implements ShutdownTask {
                     java.util.concurrent.ForkJoinPool.commonPool().shutdownNow();
                 }
             } catch (Exception e) {
-                Logger.debug(this, "ForkJoinPool shutdown attempt failed: " + e.getMessage());
+                Logger.debug(this, () -> "ForkJoinPool shutdown attempt failed: " + e.getMessage());
             }
 
             // Try to find and shutdown any remaining ExecutorServices via JMX (with safety checks)
@@ -62,17 +62,17 @@ public class ThreadPoolCleanupShutdownTask implements ShutdownTask {
                         if (hasShutdownAttribute && hasShutdownOperation) {
                             Object result = server.getAttribute(mbean, "Shutdown");
                             if (result instanceof Boolean && !(Boolean)result) {
-                                Logger.debug(this, "Shutting down ExecutorService MBean: " + mbean);
+                                Logger.debug(this, () -> "Shutting down ExecutorService MBean: " + mbean);
                                 server.invoke(mbean, "shutdown", new Object[0], new String[0]);
                             }
                         }
                     } catch (Exception e) {
                         // Log specific failures for debugging, but continue with other MBeans
-                        Logger.debug(this, "Failed to shutdown MBean " + mbean + ": " + e.getMessage());
+                        Logger.debug(this, () -> "Failed to shutdown MBean " + mbean + ": " + e.getMessage());
                     }
                 }
             } catch (Exception e) {
-                Logger.debug(this, "JMX thread pool cleanup attempt failed: " + e.getMessage());
+                Logger.debug(this, () -> "JMX thread pool cleanup attempt failed: " + e.getMessage());
             }
 
             Logger.debug(this, "Thread pool cleanup completed");

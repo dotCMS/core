@@ -187,7 +187,10 @@ describe('DotFileFieldComponent', () => {
             spectator.detectChanges();
 
             expect(spyGetAssetData).toHaveBeenCalledTimes(1);
-            expect(spyGetAssetData).toHaveBeenCalledWith(mockContentlet.identifier);
+            expect(spyGetAssetData).toHaveBeenCalledWith({
+                identifier: mockContentlet.identifier,
+                languageId: String(spectator.hostComponent['contentlet'].languageId)
+            });
         });
 
         it('should does not call getAssetData when an null value', () => {
@@ -749,7 +752,7 @@ describe('DotFileFieldComponent', () => {
             it('should restrict to the dotAsset and File Asset base types', () => {
                 const config = configOf(openPicker(IMAGE_FIELD_MOCK));
 
-                expect(config.baseTypes).toEqual(['DOTASSET', 'FILEASSET']);
+                expect(config.allowedBaseTypes).toEqual(['DOTASSET', 'FILEASSET']);
             });
 
             it('should apply the image mime restriction', () => {

@@ -99,7 +99,7 @@ public interface ContentTypeBuilder {
 				try {
 					tryMe = Class.forName(immutable);
 				} catch (ClassNotFoundException cnfe) {
-					Logger.debug(ContentTypeBuilder.class, "No immutable class found for field :" + clazz);
+					Logger.debug(ContentTypeBuilder.class, () -> "No immutable class found for field :" + clazz);
 				}
 			}
 

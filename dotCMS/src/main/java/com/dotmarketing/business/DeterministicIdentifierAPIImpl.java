@@ -287,7 +287,7 @@ public class DeterministicIdentifierAPIImpl implements DeterministicIdentifierAP
                 + parentFolder.getPath() + assetName).toLowerCase();
 
         Logger.debug(DeterministicIdentifierAPIImpl.class,
-                String.format(" assetType: %s, assetName: %s,  deterministicId: %s", assetType, assetName,
+                () -> String.format(" assetType: %s, assetName: %s,  deterministicId: %s", assetType, assetName,
                         deterministicId));
 
         return Optional.of(deterministicId);
@@ -334,7 +334,7 @@ public class DeterministicIdentifierAPIImpl implements DeterministicIdentifierAP
         final String name = resolveName(contentType, contentTypeVarName);
         final String seedId = String.format(S_S, assetType, name).toLowerCase();
 
-        Logger.debug(DeterministicIdentifierAPIImpl.class, String.format(" contentType: %s, assetName: %s,  seedId: %s", assetType, name, seedId));
+        Logger.debug(DeterministicIdentifierAPIImpl.class, () -> String.format(" contentType: %s, assetName: %s,  seedId: %s", assetType, name, seedId));
         return seedId;
     }
 
@@ -368,7 +368,7 @@ public class DeterministicIdentifierAPIImpl implements DeterministicIdentifierAP
         final String name = resolveName(field, fieldVarName);
         final String seedId = String.format(S_S, assetType, name).toLowerCase();
 
-        Logger.debug(DeterministicIdentifierAPIImpl.class, String.format(" contentType: %s, assetName: %s,  seedId: %s", assetType, name, seedId));
+        Logger.debug(DeterministicIdentifierAPIImpl.class, () -> String.format(" contentType: %s, assetName: %s,  seedId: %s", assetType, name, seedId));
         return seedId;
     }
 

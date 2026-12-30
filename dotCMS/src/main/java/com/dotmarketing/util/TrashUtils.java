@@ -59,7 +59,7 @@ public class TrashUtils {
 	
 		File trashFolder = getTrashFolder();
 		if(!trashFolder.exists()){
-			Logger.debug(TrashUtils.class,"Trash folder "+ trashFolder.getPath() + " not found exiting job");
+			Logger.debug(TrashUtils.class,() -> "Trash folder "+ trashFolder.getPath() + " not found exiting job");
 			return false;
 		}
 		File[] files = trashFolder.listFiles();

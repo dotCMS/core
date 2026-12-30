@@ -7,7 +7,13 @@ import { Injectable } from '@angular/core';
 
 import { FileSelectEvent, FileUpload } from 'primeng/fileupload';
 
-import { DotHttpErrorManagerService } from '@dotcms/data-access';
+import {
+    DotHttpErrorManagerService,
+    DotMessageDisplayService,
+    DotMessageService
+} from '@dotcms/data-access';
+import { DotMessageSeverity } from '@dotcms/dotcms-models';
+import { MockDotMessageService } from '@dotcms/utils-testing';
 
 import { DotConfigurationAssetService } from './dot-configuration-asset.service';
 import { injectImageUpload } from './dot-configuration-image-upload';
@@ -31,7 +37,14 @@ describe('injectImageUpload', () => {
             mockProvider(DotConfigurationAssetService, {
                 uploadImage: vi.fn().mockReturnValue(of('/dA/new-id/asset/brand.svg'))
             }),
-            mockProvider(DotHttpErrorManagerService, { handle: vi.fn() })
+            mockProvider(DotHttpErrorManagerService, { handle: vi.fn() }),
+            mockProvider(DotMessageDisplayService, { push: vi.fn() }),
+            {
+                provide: DotMessageService,
+                useValue: new MockDotMessageService({
+                    'configuration.upload.not-an-image': '{0} is not a supported image.'
+                })
+            }
         ]
     });
 
@@ -73,6 +86,30 @@ describe('injectImageUpload', () => {
         expect(spectator.inject(DotConfigurationAssetService).uploadImage).not.toHaveBeenCalled();
         expect(picker.clear).toHaveBeenCalled();
         expect(spectator.service.imageUpload.$uploading()).toBe(false);
+    });
+
+    it('tells the user when the picked file is not an image, instead of ignoring it', () => {
+        const notes = new File(['hello'], 'notes.txt', { type: 'text/plain' });
+        // The picker hands over the input's live FileList, which clearing the picker empties.
+        const liveFiles = [notes];
+        const clearingPicker = {
+            clear: vi.fn(() => (liveFiles.length = 0))
+        } as unknown as FileUpload;
+
+        spectator.service.imageUpload.upload(
+            { files: liveFiles, currentFiles: [] } as unknown as FileSelectEvent,
+            clearingPicker,
+            onUploaded
+        );
+
+        expect(spectator.inject(DotConfigurationAssetService).uploadImage).not.toHaveBeenCalled();
+        expect(spectator.inject(DotMessageDisplayService).push).toHaveBeenCalledWith(
+            expect.objectContaining({
+                severity: DotMessageSeverity.ERROR,
+                message: 'notes.txt is not a supported image.'
+            })
+        );
+        expect(onUploaded).not.toHaveBeenCalled();
     });
 
     it('reports a failed upload and does not hand over a path', () => {

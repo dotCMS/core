@@ -103,7 +103,7 @@ export interface AddRelationshipsState {
      * The editor's selection — **accumulated**, not a reading of the rows on screen.
      *
      * Keyed by **identifier** rather than inode: identifiers are stable across saves and inodes are
-     * not, and `RelationshipFieldStore.refreshItem` already depends on exactly that.
+     * not, and `DotRelationshipFieldComponent` refreshes its rows by exactly that.
      *
      * Holding the whole contentlet rather than the id is what lets confirmation return an item that
      * the current page — or any page, or any search — does not contain. With server-side paging
@@ -158,12 +158,13 @@ export interface AddRelationshipsState {
 
     /**
      * Identifiers already related to a *different* parent through a relationship that permits only
-     * one. Listed, never selectable.
+     * one, each with the title of the parent that holds it (empty when it has none). Listed, never
+     * selectable; the title is what the refused row's tooltip names.
      *
      * Empty when the caller supplied no parent context — filter-time has none, and a partial
      * lookup would be worse than no lookup.
      */
-    constrainedIdentifiers: Set<string>;
+    constrainedIdentifiers: Map<string, string>;
 
     /**
      * Whether the claimed-children lookup failed.

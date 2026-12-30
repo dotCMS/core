@@ -1,4 +1,4 @@
-import { SpectatorHost, createHostFactory } from '@openng/spectator/vitest';
+import { SpectatorHost, byTestId, createHostFactory } from '@openng/spectator/vitest';
 
 import { Component } from '@angular/core';
 
@@ -180,6 +180,90 @@ describe('DotCardFieldComponent', () => {
 
             expect(must('textarea').getAttribute('aria-required')).toBe('true');
             expect(must('[role="combobox"]').getAttribute('aria-required')).toBeNull();
+        });
+    });
+    describe('loading state (#38884)', () => {
+        const renderLoading = (loading: boolean, loadingMessage: string | null = null) => {
+            const message = loadingMessage ? `loadingMessage="${loadingMessage}"` : '';
+            spectator = createHost(
+                `<dot-card-field [hasError]="false" [loading]="${loading}" ${message}>
+                    <label dotCardFieldLabel variableName="title">Title</label>
+                    <dot-card-field-content><input id="title" /></dot-card-field-content>
+                </dot-card-field>`
+            );
+            spectator.detectChanges();
+        };
+
+        it('should mark the field busy while it is loading', () => {
+            renderLoading(true);
+
+            expect(must('.field').getAttribute('aria-busy')).toBe('true');
+        });
+
+        it('should not mark the field busy once it is ready', () => {
+            renderLoading(false);
+
+            expect(must('.field').getAttribute('aria-busy')).toBeNull();
+        });
+
+        it('should not mark the field busy when no loading state is given', () => {
+            render();
+
+            expect(must('.field').getAttribute('aria-busy')).toBeNull();
+        });
+
+        it('should announce the loading message while the field loads', () => {
+            renderLoading(true, 'Loading related content…');
+
+            const status = spectator.query(byTestId('field-loading-status'));
+
+            expect(status).toHaveText('Loading related content…');
+            expect(status?.getAttribute('role')).toBe('status');
+            // Inside the busy region, and never between the label and `.field`.
+            expect(status?.closest('.field')).toBe(must('.field'));
+            expect(must('.field > label')).toBeTruthy();
+        });
+
+        it('should announce nothing once the field is ready', () => {
+            renderLoading(false, 'Loading related content…');
+
+            expect(spectator.query(byTestId('field-loading-status'))).toBeNull();
+        });
+
+        it('should announce nothing for a field with no loading message (a glass field)', () => {
+            renderLoading(true);
+
+            expect(spectator.query(byTestId('field-loading-status'))).toBeNull();
+        });
+    });
+
+    describe('a failed first load (#38884 AC7)', () => {
+        const renderWithLoadError = (loadError: string | null) => {
+            const binding = loadError === null ? 'null' : `'${loadError}'`;
+            spectator = createHost(
+                `<dot-card-field [hasError]="false" [loadError]="${binding}">
+                    <label dotCardFieldLabel variableName="title">Title</label>
+                    <dot-card-field-content><input id="title" /></dot-card-field-content>
+                    <dot-card-field-footer><small>Hint</small></dot-card-field-footer>
+                </dot-card-field>`
+            );
+            spectator.detectChanges();
+        };
+
+        it('should show the message under the field content, announced', () => {
+            renderWithLoadError('The custom field did not load.');
+
+            const error = spectator.query(byTestId('field-load-error'));
+
+            expect(error).toHaveText('The custom field did not load.');
+            expect(error?.getAttribute('role')).toBe('status');
+            expect(error?.previousElementSibling?.tagName).toBe('DOT-CARD-FIELD-CONTENT');
+        });
+
+        it('should show no message while the load has not failed', () => {
+            renderWithLoadError(null);
+
+            expect(spectator.query(byTestId('field-load-error'))).toBeNull();
         });
     });
 });

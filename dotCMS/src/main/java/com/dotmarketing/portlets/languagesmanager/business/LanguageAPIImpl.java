@@ -104,7 +104,7 @@ public class LanguageAPIImpl implements LanguageAPI {
 
 	    final int rowsAffected =
                 this.factory.deleteLanguageById(fallbackLanguage);
-        Logger.debug(this, "deleteFallbackLanguage, rowsAffected: " + rowsAffected);
+        Logger.debug(this, () -> "deleteFallbackLanguage, rowsAffected: " + rowsAffected);
 	} // deleteFallbackLanguage.
 
     @CloseDBIfOpened
@@ -257,7 +257,7 @@ public class LanguageAPIImpl implements LanguageAPI {
 	public void createLanguageFiles(final Language lang) {
 
         this.factory.createLanguageFiles(lang);
-        Logger.debug(this, "Created language file for lang: " + lang);
+        Logger.debug(this, () -> "Created language file for lang: " + lang);
 	}
 
 	@WrapInTransaction
@@ -296,7 +296,7 @@ public class LanguageAPIImpl implements LanguageAPI {
         try {
 
             factory.saveLanguageKeys(lang, generalKeys, specificKeys, toDeleteKeys);
-            Logger.debug(this, "Created language file for lang: " + lang);
+            Logger.debug(this, () -> "Created language file for lang: " + lang);
         } catch (DotDataException e) {
           Logger.error(LanguageAPIImpl.class, e.getMessage(), e);
         }

@@ -200,10 +200,11 @@ class GenericRenderableImpl implements Renderable {
             try {
                 if (existFileResult._1()) {
 
-                    final String customTemplate = String.format("#dotParse(\"%s\")", baseTemplatePath + existFileResult._2());
-
+                    final String customPath = baseTemplatePath + existFileResult._2();
+                    final String customTemplate = String.format("#dotParse(\"%s\")", customPath);
                     Logger.debug(this, ()-> "Using the customTemplate: " + customTemplate);
-                    return VelocityUtil.getInstance().parseVelocity(customTemplate, context);
+                    // A .vtl file: it keeps the caller's scope, where parseVelocity would make it read-only
+                    return VelocityUtil.getInstance().parseFileVelocity(customTemplate, customPath, context);
                 }
 
                 // No custom template for this block: render the default one, keeping the helper in

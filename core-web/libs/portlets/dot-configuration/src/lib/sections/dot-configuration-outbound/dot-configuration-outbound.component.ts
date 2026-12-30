@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 
 import { ButtonModule } from 'primeng/button';
 import { InputGroupModule } from 'primeng/inputgroup';
+import { InputGroupAddonModule } from 'primeng/inputgroupaddon';
 import { InputTextModule } from 'primeng/inputtext';
 
 import { DotFieldRequiredDirective, DotMessagePipe } from '@dotcms/ui';
@@ -20,6 +21,7 @@ import { DotConfigurationStore } from '../../store/dot-configuration.store';
         FormsModule,
         ButtonModule,
         InputGroupModule,
+        InputGroupAddonModule,
         InputTextModule,
         DotFieldRequiredDirective,
         DotMessagePipe,

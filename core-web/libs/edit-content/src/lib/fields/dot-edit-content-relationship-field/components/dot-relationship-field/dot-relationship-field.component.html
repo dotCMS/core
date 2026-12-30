@@ -1,14 +1,14 @@
-@let data = store.$visibleItems();
-@let canToggleAll = store.$canToggleAll();
-@let showingAll = store.showingAll();
+@let data = $visibleItems();
+@let canToggleAll = $canToggleAll();
+@let showingAll = $state.showingAll();
 @let isDisabled = $isDisabled();
-@let isEmpty = store.data().length === 0;
-@let showThumbnail = store.showThumbnail();
+@let isAddDisabled = $isAddDisabled();
+@let showThumbnail = $showThumbnail();
 @let canNavigate = $canNavigate();
 
 <p-table
     [value]="data"
-    [columns]="store.columns()"
+    [columns]="$columns()"
     data-testid="relationship-field-table"
     class="dot-relationship-field-table w-full max-w-full overflow-hidden rounded-lg border border-solid [&_tr:last-child_td]:border-b-0!"
     [rowHover]="true"
@@ -24,12 +24,16 @@
 
             @for (column of columns; track $index) {
                 @switch (column.type) {
-                    @case ('title') {
-                        <th scope="col" class="min-w-0 flex-1" [class.text-right!]="$last">
+                    @case (columnType.TITLE) {
+                        <th
+                            scope="col"
+                            class="min-w-0 flex-1"
+                            [class.text-right!]="$last"
+                            data-testid="relationship-title-header">
                             {{ 'dot.file.relationship.field.table.title' | dm }}
                         </th>
                     }
-                    @case ('language') {
+                    @case (columnType.LANGUAGE) {
                         <th
                             scope="col"
                             class="w-32 max-w-32 min-w-32"
@@ -38,7 +42,7 @@
                             {{ 'dot.file.relationship.field.table.language' | dm }}
                         </th>
                     }
-                    @case ('status') {
+                    @case (columnType.STATUS) {
                         <!-- Right-aligned because it is Status, not because it happens to sit
                              last: `$last` alignment is the table's generic rule and would drop the
                              alignment the moment a configured column follows this one. -->
@@ -49,7 +53,7 @@
                             {{ 'dot.file.relationship.field.table.status' | dm }}
                         </th>
                     }
-                    @case ('image') {
+                    @case (columnType.IMAGE) {
                         <th scope="col" class="w-24 max-w-24 min-w-24" [class.text-right!]="$last">
                             <p class="truncate capitalize">{{ column.header }}</p>
                         </th>
@@ -62,14 +66,24 @@
                 }
             }
 
-            <th scope="col" class="w-10 min-w-10" alignFrozen="right" pFrozenColumn [frozen]="true">
+            <th
+                scope="col"
+                class="w-10 min-w-10"
+                alignFrozen="right"
+                pFrozenColumn
+                [frozen]="true"
+                data-testid="relationship-actions-header">
                 <p-button
                     (onClick)="menu.toggle($event)"
-                    size="small"
-                    icon="pi pi-plus"
                     [text]="true"
-                    [disabled]="isDisabled"
-                    data-testid="relationship-add-button" />
+                    [rounded]="true"
+                    [disabled]="isAddDisabled"
+                    [ariaLabel]="'add' | dm"
+                    data-testid="relationship-add-button">
+                    <ng-template #icon>
+                        <span class="material-symbols-outlined" aria-hidden="true">add</span>
+                    </ng-template>
+                </p-button>
             </th>
         </tr>
     </ng-template>
@@ -80,10 +94,10 @@
                 <div
                     class="flex items-center justify-center gap-2 p-2"
                     data-testid="relationship-field-empty">
-                    <i class="pi pi-folder-open"></i>
+                    <span class="material-symbols-outlined" aria-hidden="true">folder_open</span>
                     <span class="text-gray-600">
                         {{ 'dot.file.relationship.field.empty.message' | dm }}
-                        @if (!isDisabled) {
+                        @if (!isAddDisabled) {
                             <button
                                 type="button"
                                 class="cursor-pointer border-0 bg-transparent p-0 text-blue-600 underline hover:text-blue-800 focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:outline-hidden"
@@ -102,7 +116,8 @@
     <ng-template pTemplate="body" let-item let-index="rowIndex" let-columns="columns">
         <tr
             [pReorderableRow]="index"
-            [class.opacity-50]="isDisabled"
+            data-testid="relationship-row"
+            [class.opacity-(--p-disabled-opacity)]="isDisabled"
             [class.cursor-not-allowed]="isDisabled"
             class="group">
             <!-- The handle is revealed by hovering or focusing the row, matching the remove button
@@ -120,15 +135,16 @@
                         tabindex="0"
                         pReorderableRowHandle
                         data-testid="relationship-drag-handle">
-                        <i class="pi pi-ellipsis-v text-[14px]"></i>
-                        <i class="pi pi-ellipsis-v -ml-2 text-[14px]"></i>
+                        <span class="material-symbols-outlined" aria-hidden="true">
+                            drag_indicator
+                        </span>
                     </span>
                 }
             </td>
 
             @for (column of columns; track $index) {
                 @switch (column.type) {
-                    @case ('title') {
+                    @case (columnType.TITLE) {
                         <td
                             class="min-w-0 flex-1"
                             [class.cursor-not-allowed]="isDisabled"
@@ -157,7 +173,7 @@
                             </div>
                         </td>
                     }
-                    @case ('language') {
+                    @case (columnType.LANGUAGE) {
                         <td
                             class="w-32 max-w-32 min-w-32"
                             [class.cursor-not-allowed]="isDisabled"
@@ -171,7 +187,7 @@
                             }
                         </td>
                     }
-                    @case ('status') {
+                    @case (columnType.STATUS) {
                         <td
                             class="w-32 max-w-32 min-w-32 text-right!"
                             [class.cursor-not-allowed]="isDisabled"
@@ -179,7 +195,7 @@
                             <dot-contentlet-status-badge [state]="item" />
                         </td>
                     }
-                    @case ('image') {
+                    @case (columnType.IMAGE) {
                         <td
                             class="w-24 max-w-24 min-w-24"
                             [class.cursor-not-allowed]="isDisabled"
@@ -209,14 +225,18 @@
                 [frozen]="true"
                 [class.cursor-not-allowed]="isDisabled">
                 <p-button
-                    size="small"
-                    icon="pi pi-times"
                     severity="secondary"
                     [text]="true"
+                    [rounded]="true"
                     [disabled]="isDisabled"
+                    [ariaLabel]="'dot.common.remove' | dm"
                     (onClick)="deleteItem(item.inode)"
                     styleClass="opacity-0 group-hover:opacity-100 transition-opacity"
-                    data-testid="relationship-delete-button" />
+                    data-testid="relationship-delete-button">
+                    <ng-template #icon>
+                        <span class="material-symbols-outlined" aria-hidden="true">close</span>
+                    </ng-template>
+                </p-button>
             </td>
         </tr>
     </ng-template>
@@ -246,7 +266,7 @@
                         size="small"
                         [attr.aria-expanded]="showingAll"
                         data-testid="relationship-show-all"
-                        (click)="store.toggleShowAll()">
+                        (click)="toggleShowAll()">
                         <span class="material-symbols-outlined text-base!" aria-hidden="true">
                             {{ showingAll ? 'remove_circle' : 'add_circle' }}
                         </span>
@@ -254,7 +274,7 @@
                             {{ 'dot.file.relationship.field.table.show.less' | dm }}
                         } @else {
                             {{ 'dot.file.relationship.field.table.show.all' | dm }} ({{
-                                store.data().length
+                                $state.data().length
                             }})
                         }
                     </button>

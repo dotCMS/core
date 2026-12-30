@@ -592,4 +592,98 @@ public class ContentIndexMirrorReconcilerTest extends UnitTestBase {
         assertTrue(advice, advice.contains("Elasticsearch: es down"));
         assertTrue(advice, advice.contains("OpenSearch: os down"));
     }
+
+    // ---- Phase 3: a frozen Elasticsearch copy is not drift (issue #38951) ------------------------
+
+    /**
+     * The Phase 3 row after a full reindex: Elasticsearch still names the generation it held at the
+     * cutover, OpenSearch the new one.
+     */
+    private MirrorStatus phase3WorkingRow(final long esCount, final long osCount,
+            final long databaseCount) {
+        Config.setProperty(IndexConfigHelper.MigrationPhase.FLAG_KEY, "3");
+        // Stats maps built first: present() stubs a mock, which cannot nest inside a when().
+        final Map<String, IndexStats> esStats = Map.of("working_OLD", present());
+        final Map<String, IndexStats> osStats = Map.of("working_NEW.os", present());
+        when(es.getIndicesStatsOrThrow()).thenReturn(esStats);
+        when(os.getIndicesStatsOrThrow()).thenReturn(osStats);
+        when(esOps.getIndexDocumentCount(PREFIX + "working_OLD")).thenReturn(esCount);
+        when(osOps.getIndexDocumentCount(PREFIX + "working_NEW.os")).thenReturn(osCount);
+        return new ContentIndexMirrorReconciler(es, os, esOps, osOps,
+                () -> indicies(PREFIX + "working_OLD", null),
+                () -> osStore(PREFIX + "working_NEW.os", null),
+                () -> new DatabaseCounts(databaseCount, null)).statuses().get(0);
+    }
+
+    /**
+     * Phase 3, OpenSearch matching the database and the frozen Elasticsearch copy behind. The verdict
+     * keeps stating the ES↔OS fact, but the advice must not send the operator to rebuild the copy that
+     * is right, nor speak of a phase to promote to.
+     */
+    @Test
+    public void testStatuses_WhenPhase3AndOnlyElasticsearchLags_ShouldNotAdviseRebuildingOpenSearch() {
+        final MirrorStatus working = phase3WorkingRow(9611, 9843, 9843);
+
+        assertEquals(Verdict.COUNT_DRIFT, working.verdict());
+        final String advice = working.recommendation();
+        assertFalse(advice, advice.contains("rebuild the OpenSearch copy"));
+        assertFalse(advice, advice.contains("promoting"));
+        assertTrue(advice, advice.contains("rollback"));
+    }
+
+    /** Phase 3 with OpenSearch materially behind the database still asks for a full reindex. */
+    @Test
+    public void testStatuses_WhenPhase3AndOpenSearchLagsTheDatabase_ShouldStillAdviseAFullReindex() {
+        final MirrorStatus working = phase3WorkingRow(9611, 9000, 9843);
+
+        assertTrue(working.recommendation(),
+                working.recommendation().contains("Run a full reindex"));
+    }
+
+    /** Before Phase 3 the same counts keep today's advice: rebuild the OpenSearch copy. */
+    @Test
+    public void testStatuses_WhenPhase2AndCountsDiffer_ShouldKeepTheRebuildAdvice() {
+        Config.setProperty(IndexConfigHelper.MigrationPhase.FLAG_KEY, "2");
+        final Map<String, IndexStats> esStats = Map.of("working_1", present());
+        final Map<String, IndexStats> osStats = Map.of("working_1.os", present());
+        when(es.getIndicesStatsOrThrow()).thenReturn(esStats);
+        when(os.getIndicesStatsOrThrow()).thenReturn(osStats);
+        count(esOps, "working_1", 9611);
+        count(osOps, "working_1", 9843);
+
+        final MirrorStatus working = reconciler(indicies(PREFIX + "working_1", null),
+                new DatabaseCounts(9843L, null)).statuses().get(0);
+
+        assertEquals(Verdict.COUNT_DRIFT, working.verdict());
+        assertTrue(working.recommendation(),
+                working.recommendation().contains("rebuild the OpenSearch copy"));
+    }
+
+    /**
+     * Phase 3: the frozen Elasticsearch copy falls further behind the database with every new
+     * contentlet. Its shortfall is not a reason to reindex, so the incomplete-copy note must not be
+     * raised for it — only for OpenSearch.
+     */
+    @Test
+    public void testStatuses_WhenPhase3AndElasticsearchFallsFarBehindTheDatabase_ShouldNotAddItsIncompleteNote() {
+        final MirrorStatus working = phase3WorkingRow(7874, 9843, 9843);
+
+        final String advice = working.recommendation();
+        assertFalse(advice, advice.contains("the Elasticsearch copy holds"));
+        assertFalse(advice, advice.contains("Run a full reindex"));
+    }
+
+    /**
+     * Phase 3 with the OpenSearch count failed: nothing is known about the copy Phase 3 reads, so the
+     * advice is to restore access and re-run the check, neither "no action" nor a rebuild.
+     */
+    @Test
+    public void testStatuses_WhenPhase3AndTheOpenSearchCountFails_ShouldAdviseReRunningTheCheck() {
+        final MirrorStatus working = phase3WorkingRow(9611, -1, 9843);
+
+        final String advice = working.recommendation();
+        assertTrue(advice, advice.contains("Re-run this check"));
+        assertFalse(advice, advice.contains("No action needed"));
+        assertFalse(advice, advice.contains("Run a full reindex"));
+    }
 }

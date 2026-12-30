@@ -1,5 +1,6 @@
 package com.dotcms.rest.elasticsearch;
 
+import com.dotcms.content.filter.ContentFieldFilter;
 import com.dotcms.content.index.domain.Aggregation;
 import com.dotcms.content.index.domain.AggregationBucket;
 import com.dotcms.content.index.domain.ContentSearchResponse;
@@ -29,7 +30,11 @@ import com.liferay.portal.model.User;
 import com.liferay.util.Validator;
 import org.apache.commons.io.IOUtils;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import javax.servlet.http.HttpSession;
@@ -113,8 +118,15 @@ public class ESContentResourcePortlet extends BaseRestPortlet {
 		try {
 			esQuery = new JSONObject(esQueryStr);
 		} catch (Exception e1) {
-			Logger.warn(this.getClass(), "Unable to create JSONObject", e1);
+			// the query in the request does not parse, and the caller is answered with 400
+			Logger.debug(this.getClass(), "Unable to create JSONObject", e1);
 			return ExceptionMapperUtil.createResponse(e1, Response.Status.BAD_REQUEST);
+		}
+
+		// Decided for the caller, never for the user a CMS administrator may search as
+		final ContentFieldFilter fieldFilter = ContentFieldFilter.forUser(user);
+		if (!fieldFilter.allowsJsonSearch(esQuery.toString())) {
+			return ExceptionMapperUtil.createResponse(null, fieldFilter.searchRejectedMessage());
 		}
 
 		final User userForSearch;
@@ -131,8 +143,8 @@ public class ESContentResourcePortlet extends BaseRestPortlet {
 			// endpoint observes the engine selected by the current OpenSearch migration phase (ES in
 			// phases 0-1, OS in phases 2-3) instead of always hitting Elasticsearch.
 			final ContentSearchResults<Contentlet> esresult = esapi
-					.search(esQuery.toString(), isAnonymous ? mode.showLive : liveParam, userForSearch,
-							mode.respectAnonPerms);
+					.search(fieldFilter.restrictTopHits(esQuery.toString()), isAnonymous ? mode.showLive : liveParam,
+							userForSearch, mode.respectAnonPerms);
 			
     			final JSONObject json = new JSONObject();
 			final JSONArray jsonCons = new JSONArray();
@@ -156,7 +168,7 @@ public class ESContentResourcePortlet extends BaseRestPortlet {
 
 				} catch (Exception e) {
 					Logger.warn(this.getClass(), "Unable to convert Contentlet to JSON. Identifier: " + c.getIdentifier());
-					Logger.debug(this.getClass(), "Unable to convert Contentlet to JSON. Identifier: " + c.getIdentifier(), e);
+					Logger.debug(this.getClass(), e, () -> "Unable to convert Contentlet to JSON. Identifier: " + c.getIdentifier());
 				}
 			}
 
@@ -164,7 +176,7 @@ public class ESContentResourcePortlet extends BaseRestPortlet {
 				json.put("contentlets", jsonCons);
 			} catch (JSONException e) {
 				Logger.warn(this.getClass(), "Unable to add the contentlets array to the response JSON. Contentlets: " + jsonCons.size());
-				Logger.debug(this.getClass(), "Unable to add the contentlets array to the response JSON. Contentlets: " + jsonCons.size(), e);
+				Logger.debug(this.getClass(), e, () -> "Unable to add the contentlets array to the response JSON. Contentlets: " + jsonCons.size());
 			}
 
 			// Emit the legacy Elasticsearch-wire shape for "esresponse" (took, hits.total,
@@ -282,6 +294,11 @@ public class ESContentResourcePortlet extends BaseRestPortlet {
 		User user = initData.getUser();
 		try {
 			String esQuery = IOUtils.toString(request.getInputStream());
+			final ContentFieldFilter fieldFilter = ContentFieldFilter.forUser(user);
+			if (!fieldFilter.allowsJsonSearch(esQuery)) {
+				return ExceptionMapperUtil.createResponse(null, fieldFilter.searchRejectedMessage());
+			}
+			esQuery = fieldFilter.restrictTopHits(esQuery);
 
 			// Route through the phase-aware ContentletAPI.searchRaw() (delegates to SearchAPI) so the
 			// endpoint observes the engine selected by the current OpenSearch migration phase (ES in
@@ -332,20 +349,82 @@ public class ESContentResourcePortlet extends BaseRestPortlet {
 	// dot-es-search Angular portlet (hits/total/_source, aggregations) and external clients depend on.
 	// Isolated here so the shared neutral DTO stays clean; removable once clients migrate (R7).
 
-	/** Rebuilds the legacy ES {@code SearchResponse}-style JSON from the neutral response. */
+	/**
+	 * Rebuilds the legacy ES {@code SearchResponse}-style JSON from the neutral response.
+	 *
+	 * <p>The neutral response also carries values captured for the Velocity compatibility wrapper
+	 * (#38766): OpenSearch metric aggregations marked wire-hidden, and {@code highlighted} /
+	 * {@code freq} on suggest options. They are left out here so this JSON stays byte-identical to
+	 * what the endpoint returned before.</p>
+	 *
+	 * @param response the neutral search response
+	 * @return the legacy Elasticsearch-wire JSON
+	 * @throws JSONException if the JSON cannot be built
+	 */
 	private static JSONObject toLegacyEsJson(final ContentSearchResponse response) throws JSONException {
 		final JSONObject root = new JSONObject();
 		root.put("took", response.tookMillis());
 		root.put("timed_out", false);
 		root.put("hits", hitsToLegacyJson(response.hits()));
 		if (response.aggregationTree() != null && !response.aggregationTree().isEmpty()) {
-			root.put("aggregations", aggregationsToLegacyJson(response.aggregationTree()));
+			// Only metric aggregations hidden from this endpoint: write no key, as before (#38914).
+			final JSONObject aggregations = aggregationsToLegacyJson(response.aggregationTree());
+			if (aggregations.length() > 0) {
+				root.put("aggregations", aggregations);
+			}
 		}
 		if (response.suggest() != null && !response.suggest().isEmpty()) {
-			root.put("suggest", new JSONObject(response.suggest()));
+			root.put("suggest", new JSONObject(legacySuggest(response.suggest())));
 		}
 		return root;
 	}
+
+	/**
+	 * Copies the neutral suggest map keeping, on each option, only the keys this endpoint has always
+	 * written ({@code text}, {@code score}). Everything else (entries, their text/offset/length, key
+	 * order) is copied as it is.
+	 *
+	 * @param suggest the neutral suggest map
+	 * @return the suggest map to serialize
+	 */
+	@SuppressWarnings("unchecked")
+	private static Map<String, Object> legacySuggest(final Map<String, Object> suggest) {
+		final Map<String, Object> copy = new LinkedHashMap<>();
+		for (final Map.Entry<String, Object> suggestion : suggest.entrySet()) {
+			if (!(suggestion.getValue() instanceof List)) {
+				copy.put(suggestion.getKey(), suggestion.getValue());
+				continue;
+			}
+			final List<Object> entries = new ArrayList<>();
+			for (final Object entry : (List<Object>) suggestion.getValue()) {
+				if (!(entry instanceof Map)) {
+					entries.add(entry);
+					continue;
+				}
+				final Map<String, Object> entryCopy = new LinkedHashMap<>((Map<String, Object>) entry);
+				final Object options = entryCopy.get("options");
+				if (options instanceof List) {
+					final List<Object> optionsCopy = new ArrayList<>();
+					for (final Object option : (List<Object>) options) {
+						if (option instanceof Map) {
+							final Map<String, Object> optionCopy = new LinkedHashMap<>((Map<String, Object>) option);
+							optionCopy.keySet().retainAll(LEGACY_SUGGEST_OPTION_KEYS);
+							optionsCopy.add(optionCopy);
+						} else {
+							optionsCopy.add(option);
+						}
+					}
+					entryCopy.put("options", optionsCopy);
+				}
+				entries.add(entryCopy);
+			}
+			copy.put(suggestion.getKey(), entries);
+		}
+		return copy;
+	}
+
+	/** The suggest option keys the legacy endpoint has always written. */
+	private static final Set<String> LEGACY_SUGGEST_OPTION_KEYS = Set.of("text", "score");
 
 	/** Maps neutral {@link SearchHits} to the ES {@code hits} object (total + hits[] with _id/_index/_score/_source). */
 	private static JSONObject hitsToLegacyJson(final SearchHits hits) throws JSONException {
@@ -417,6 +496,10 @@ public class ESContentResourcePortlet extends BaseRestPortlet {
 		final JSONObject aggs = new JSONObject();
 		for (final Map.Entry<String, Aggregation> entry : tree.entrySet()) {
 			final Aggregation aggregation = entry.getValue();
+			if (aggregation.isWireHidden()) {
+				// Captured for the Velocity wrapper only; never listed by this endpoint (#38766).
+				continue;
+			}
 			// Emit the ES-native "typed key" (e.g. "sterms#content_types") that the dot-es-search
 			// portlet's splitAggKey() parses to label the aggregation type; fall back to the plain
 			// name when the neutral type is absent/unknown (splitAggKey handles both).
@@ -427,6 +510,29 @@ public class ESContentResourcePortlet extends BaseRestPortlet {
 			aggs.put(key, aggregationToLegacyJson(aggregation));
 		}
 		return aggs;
+	}
+
+	/**
+	 * The key this endpoint writes for a numeric histogram bucket. The neutral model keeps the key in
+	 * decimal form ({@code "50.0"}, {@code "50.5"}). A whole-number key is written without decimals
+	 * ({@code "50"}), as this endpoint always did, so clients using an integral interval see no
+	 * change. A fractional key keeps its decimals ({@code "50.5"}): truncating it would give two
+	 * buckets the same key when the interval is fractional (#38980).
+	 *
+	 * @param key the neutral bucket key
+	 * @return the key as this endpoint writes it
+	 */
+	private static String legacyHistogramKey(final String key) {
+		try {
+			final double value = Double.parseDouble(key);
+			// Only whole numbers that a long holds exactly are written without decimals.
+			if (Double.isFinite(value) && value == Math.rint(value) && Math.abs(value) < 1e15) {
+				return String.valueOf((long) value);
+			}
+		} catch (final NumberFormatException | NullPointerException notNumeric) {
+			// Not a number: write it as it is.
+		}
+		return key;
 	}
 
 	/**
@@ -442,14 +548,19 @@ public class ESContentResourcePortlet extends BaseRestPortlet {
 			return obj;
 		}
 		final JSONArray buckets = new JSONArray();
+		final boolean numericHistogram = "histogram".equals(aggregation.getType());
 		for (final AggregationBucket bucket : aggregation.getBuckets()) {
+			final String key = numericHistogram ? legacyHistogramKey(bucket.getKey()) : bucket.getKey();
 			final JSONObject bucketJson = new JSONObject()
-					.put("key", bucket.getKey())
+					.put("key", key)
 					.put("doc_count", bucket.getDocCount());
 			if (bucket.getKeyAsString() != null) {
-				bucketJson.put("key_as_string", bucket.getKeyAsString());
+				bucketJson.put("key_as_string", numericHistogram ? key : bucket.getKeyAsString());
 			}
 			for (final Map.Entry<String, Aggregation> sub : bucket.getAggregations().entrySet()) {
+				if (sub.getValue().isWireHidden()) {
+					continue;
+				}
 				bucketJson.put(sub.getKey(), aggregationToLegacyJson(sub.getValue()));
 			}
 			buckets.put(bucketJson);

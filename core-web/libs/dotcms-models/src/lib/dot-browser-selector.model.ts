@@ -179,3 +179,17 @@ export interface TreeNodeSelectEvent<T> {
     originalEvent: Event;
     node: TreeNode<T>;
 }
+
+/**
+ * Where the AssetPicker was last browsing.
+ *
+ * The site is part of it, not just the path: the picker browses every site, so `/images/` on its
+ * own could name a different folder, or none, on the site the picker opens on next.
+ */
+export interface DotAssetPickerLocation {
+    /** Site identifier, needed to load the site's folders. */
+    siteId: string;
+    hostname: string;
+    /** Folder path within the site. Absent means the site root. */
+    path?: string;
+}

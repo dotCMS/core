@@ -8,6 +8,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 import javax.activation.DataHandler;
+import javax.activation.DataSource;
 import javax.activation.FileDataSource;
 import javax.mail.Message;
 import javax.mail.MessagingException;
@@ -168,13 +169,37 @@ public class Mailer {
 	}
 	public void setHTMLBody(String HTMLBody) {
 		try {
-			MimeBodyPart bp = new MimeBodyPart();
-			String contentEncoding = "text/html;charset=" + this.getEncoding();
-			bp.setContent(HTMLBody, contentEncoding);
-			sendingText.addBodyPart(bp);
+			sendingText.addBodyPart(htmlPart(HTMLBody));
 		} catch (Exception f) {
 			Logger.error(this, "failed to setHTMLBody:" + f, f);
 		}
+	}
+
+	void setHTMLBody(final String html, final String contentId, final DataSource image) {
+		try {
+			// Keep the image related to the HTML instead of treating it as an alternative body.
+			final MimeMultipart related = new MimeMultipart("related");
+			related.addBodyPart(htmlPart(html));
+			final MimeBodyPart imagePart = new MimeBodyPart();
+			imagePart.setDataHandler(new DataHandler(image));
+			imagePart.setContentID("<" + contentId + ">");
+			imagePart.setDisposition(MimeBodyPart.INLINE);
+			related.addBodyPart(imagePart);
+
+			final MimeBodyPart body = new MimeBodyPart();
+			body.setContent(related);
+			body.setHeader("Content-Type", related.getContentType() + "; type=\"text/html\"");
+			sendingText.addBodyPart(body);
+		} catch (MessagingException e) {
+			Logger.error(this, "Unable to embed email image", e);
+			setHTMLBody(html);
+		}
+	}
+
+	private MimeBodyPart htmlPart(final String html) throws MessagingException {
+		final MimeBodyPart part = new MimeBodyPart();
+		part.setContent(html, "text/html;charset=" + getEncoding());
+		return part;
 	}
 	/**
 	 * 
@@ -333,7 +358,7 @@ public class Mailer {
 			 * the container Context
 			 */
 			Session session = APILocator.getMailApi().getMailSession();
-			Logger.debug(this, "Delivering mail using: " + session.getProperty("mail.smtp.host") + " as server.");
+			Logger.debug(this, () -> "Delivering mail using: " + session.getProperty("mail.smtp.host") + " as server.");
 			MimeMessage message = new MimeMessage(session);
 
 			applyHeaders(message);

@@ -1530,6 +1530,8 @@ create index idx_user_clickstream13 on clickstream (first_page_id);
 create index idx_user_clickstream14 on clickstream (operating_system);
 create index idx_user_clickstream17 on clickstream (remote_address);
 create index idx_multitree_1 on multi_tree (relation_type);
+create index idx_multitree_parent1_variant on multi_tree (parent1, variant_id);
+create index idx_multitree_parent2_variant on multi_tree (parent2, variant_id);
 create index idx_workflow_6 on workflow_task (language_id);
 create index idx_workflow_4 on workflow_task (webasset);
 create index idx_workflow_5 on workflow_task (created_by);
@@ -2314,10 +2316,10 @@ create table sitesearch_audit (
     incremental bool not null,
     start_date timestamptz,
     end_date timestamptz,
-    host_list varchar(500) not null,
+    host_list text not null,
     all_hosts bool not null,
-    lang_list varchar(500) not null,
-    path varchar(500) not null,
+    lang_list text not null,
+    path text not null,
     path_include bool not null,
     files_count integer not null,
     pages_count integer not null,
@@ -2333,7 +2335,8 @@ create table publishing_bundle(
   expire_date timestamptz,
   owner varchar(100),
   force_push bool,
-  filter_key varchar(100)
+  filter_key varchar(100),
+  pushed_by varchar(100)
 );
 
 ALTER TABLE publishing_bundle ADD CONSTRAINT FK_publishing_bundle_owner FOREIGN KEY (owner) REFERENCES user_(userid);
@@ -2470,6 +2473,68 @@ CREATE TABLE system_event_cursor (
     last_event_date BIGINT       NOT NULL,
     mod_date        TIMESTAMPTZ  NOT NULL,
     CONSTRAINT pk_system_event_cursor PRIMARY KEY (server_id)
+);
+
+-- Login attempt counts and locks per account and source (client address, 'webdav:' + address, or
+-- '*' for the account-wide count), shared by every node of a cluster.
+CREATE TABLE login_lockout (
+    user_id      VARCHAR(100) NOT NULL,
+    source       VARCHAR(100) NOT NULL,
+    failures     INT          NOT NULL,
+    window_start BIGINT       NOT NULL,
+    locked_until BIGINT       NOT NULL,
+    mod_date     TIMESTAMPTZ  NOT NULL,
+    CONSTRAINT pk_login_lockout PRIMARY KEY (user_id, source)
+);
+CREATE INDEX idx_login_lockout_window ON login_lockout (window_start);
+
+-- Logging changes made in the observability portlet or through PUT /api/v1/logger, shared by every node:
+-- the active and ended changes, the record of changes and the version each node last applied.
+CREATE SEQUENCE logging_change_version_seq;
+CREATE TABLE logging_change (
+    id              varchar(36)  NOT NULL PRIMARY KEY,
+    kind            varchar(16)  NOT NULL,
+    profile_id      varchar(64),
+    logger_names    text         NOT NULL,
+    level           varchar(10)  NOT NULL,
+    status          varchar(20)  NOT NULL,
+    origin          varchar(10)  NOT NULL,
+    created_by      varchar(100) NOT NULL,
+    created_by_name varchar(255),
+    created_at      timestamptz  NOT NULL,
+    ends_at         timestamptz,
+    ended_at        timestamptz,
+    ended_by        varchar(100),
+    ended_by_name   varchar(255),
+    sequence        bigint       NOT NULL,
+    version         bigint       NOT NULL,
+    modified_at     timestamptz  NOT NULL
+);
+CREATE INDEX idx_logging_change_status ON logging_change (status, ends_at);
+CREATE UNIQUE INDEX uq_logging_change_active_profile
+    ON logging_change (profile_id) WHERE kind = 'PROFILE' AND status = 'ACTIVE';
+CREATE TABLE logging_change_record (
+    id           bigserial    PRIMARY KEY,
+    change_id    varchar(36)  NOT NULL,
+    action       varchar(20)  NOT NULL,
+    kind         varchar(16)  NOT NULL,
+    profile_id   varchar(64),
+    logger_names text         NOT NULL,
+    level        varchar(10),
+    actor_id     varchar(100),
+    actor_name   varchar(255),
+    origin       varchar(10)  NOT NULL,
+    occurred_at  timestamptz  NOT NULL,
+    ends_at      timestamptz,
+    old_ends_at  timestamptz,
+    server_id    varchar(36)
+);
+CREATE INDEX idx_logging_change_record_time ON logging_change_record (occurred_at DESC);
+CREATE TABLE logging_node_state (
+    server_id       varchar(36)  NOT NULL PRIMARY KEY,
+    applied_version bigint       NOT NULL,
+    applied_at      timestamptz  NOT NULL,
+    last_error      varchar(1000)
 );
 
 --Content Types improvement

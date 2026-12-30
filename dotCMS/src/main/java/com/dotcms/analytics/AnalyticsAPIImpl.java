@@ -66,7 +66,7 @@ public class AnalyticsAPIImpl implements AnalyticsAPI, EventSubscriber<SystemTab
 
     @Override
     public void notify(final SystemTableUpdatedKeyEvent event) {
-        Logger.info(this, String.format("Received event with key [%s]", event.getKey()));
+        Logger.debug(this, () -> String.format("Received event with key [%s]", event.getKey()));
         if (event.getKey().contains(ANALYTICS_IDP_URL_KEY)) {
             analyticsIdpUrl.set(resolveAnalyticsIdpUrl());
         } else if (event.getKey().contains(ANALYTICS_ACCESS_TOKEN_RENEW_TIMEOUT_KEY)) {
@@ -103,9 +103,9 @@ public class AnalyticsAPIImpl implements AnalyticsAPI, EventSubscriber<SystemTab
     public AccessToken getAccessToken(final AnalyticsApp analyticsApp,
                                       final AccessTokenFetchMode fetchMode) throws AnalyticsException {
         if (fetchMode == AccessTokenFetchMode.FORCE_RENEW) {
-            Logger.info(
+            Logger.debug(
                 this,
-                String.format(
+                () -> String.format(
                     "Forcing ACCESS_TOKEN refresh for clientId %s",
                     analyticsApp.getAnalyticsProperties().clientId()));
             // renew it right away
@@ -123,7 +123,7 @@ public class AnalyticsAPIImpl implements AnalyticsAPI, EventSubscriber<SystemTab
 
             Logger.debug(
                 this,
-                String.format(
+                () -> String.format(
                     "Ignoring to get ACCESS_TOKEN from backend for clientId %s, returning null",
                     analyticsApp.getAnalyticsProperties().clientId()));
             return null;
@@ -249,7 +249,7 @@ public class AnalyticsAPIImpl implements AnalyticsAPI, EventSubscriber<SystemTab
                             return null;
                     }))
                 .orElseThrow(() -> new AnalyticsException("Could not fetch ANALYTICS_KEY"));
-            Logger.debug(this, String.format("Analytics key reset [%s]", analyticsKey.jsKey()));
+            Logger.debug(this, () -> String.format("Analytics key reset [%s]", analyticsKey.jsKey()));
         } catch (ProcessingException | JsonProcessingException e) {
             throw new AnalyticsException("Could not request ANALYTICS_KEY", e);
         }

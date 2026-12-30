@@ -35,14 +35,14 @@
                     [state]="$deviceSelectorState()"
                     [devices]="$devices()"
                     [isTraditionalPage]="isTraditionalPage()"
-                    (stateChange)="deviceSelectorChange.emit($event)"
+                    (stateChange)="applyDeviceSelectorChange($event)"
                     data-testId="uve-toolbar-device-selector" />
             }
 
             @if ($showUrlContentMap()) {
                 @let urlContentMap = $urlContentMap();
                 <p-button
-                    (click)="editUrlContentMap.emit(urlContentMap)"
+                    (click)="editUrlContentMap(urlContentMap)"
                     [pTooltip]="
                         'editpage.toolbar.edit.url.map.content' | dm: [urlContentMap.contentType]
                     "
@@ -99,7 +99,6 @@
                     data-testId="uve-toolbar-running-experiment" />
             }
             <dot-language-selector
-                #languageSelector
                 [value]="$toolbar().currentLanguage"
                 (onLanguageChange)="onLanguageSelected($event)"
                 data-testId="uve-toolbar-language-selector" />

@@ -124,7 +124,7 @@ public class ThemeResource {
         }
 
         Logger.debug(this,
-                "Getting the themes for the hostId: " + hostId);
+                () -> "Getting the themes for the hostId: " + hostId);
 
         final Map<String, Object> params = new HashMap<>(Map.of(ThemePaginator.HOST_ID_PARAMETER_NAME, hostId));
 
@@ -165,7 +165,7 @@ public class ThemeResource {
             @Parameter(description = "Theme folder inode identifier", required = true)
             @PathParam("id") final String themeId) throws DotDataException, DotSecurityException {
 
-        Logger.debug(this, "Getting the theme by identifier: " + themeId);
+        Logger.debug(this, () -> "Getting the theme by identifier: " + themeId);
 
         final InitDataObject initData = new WebResource.InitBuilder(webResource)
                 .requestAndResponse(request, response).rejectWhenNoUser(true).init();

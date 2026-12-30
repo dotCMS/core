@@ -2,8 +2,12 @@
 @let contentlet = $contentlet();
 @let showLabel = $showLabel();
 @let fieldHasError = $hasError();
+@let loadError = $loadError();
 
-<dot-card-field [hasError]="fieldHasError" [isRequired]="isRequired">
+<dot-card-field
+    [hasError]="fieldHasError"
+    [isRequired]="isRequired"
+    [loadError]="loadError ? (loadError | dm) : null">
     @if (showLabel) {
         <label dotCardFieldLabel [variableName]="field.variable" [isRequired]="isRequired">
             {{ field.name }}

@@ -37,7 +37,7 @@ public class DbConnectionUtil {
         Connection connection = null;
 
         try {
-            Logger.debug( DbConnectionUtil.class, "Locking " + tableName + " table." );
+            Logger.debug( DbConnectionUtil.class, () -> "Locking " + tableName + " table." );
 
             //Get a connection
             connection = DbConnectionFactory.getDataSource().getConnection();

@@ -156,7 +156,7 @@ public class ContentTypeDestroyAPIImpl implements ContentTypeDestroyAPI {
         int times = allCount <= limit ?  1 : (int)Math.ceil(allCount / (float)limit);
 
         Logger.debug(this.getClass(),
-                String.format("Relocating (%d) contentlets from (%s) to (%s) in (%d) transactions..", allCount, source.name(), target.name(), times));
+                () -> String.format("Relocating (%d) contentlets from (%s) to (%s) in (%d) transactions..", allCount, source.name(), target.name(), times));
 
         for (int i = 0; i < times; i++) {
 
@@ -259,7 +259,7 @@ public class ContentTypeDestroyAPIImpl implements ContentTypeDestroyAPI {
                     break;
                 }
 
-                Logger.debug(getClass(), String.format(" For (%s) This batch is (%d) Big. ", type.name(), batch.size()));
+                Logger.debug(getClass(), () -> String.format(" For (%s) This batch is (%d) Big. ", type.name(), batch.size()));
 
                 batch.forEach((identifier, versions) -> destroy(identifier, versions, type, user));
 
@@ -340,7 +340,7 @@ public class ContentTypeDestroyAPIImpl implements ContentTypeDestroyAPI {
      * @param type
      */
     void destroy(final String identifier, final List<ContentletVersionInfo> inodeAndLanguages, final ContentType type, final User user) {
-        Logger.info(getClass(), String.format(" For (%s) Destroying (%d) contentlets for identifier (%s) ", type.name(), inodeAndLanguages.size(), identifier));
+        Logger.debug(getClass(), () -> String.format(" For (%s) Destroying (%d) contentlets for identifier (%s) ", type.name(), inodeAndLanguages.size(), identifier));
         final List<Contentlet> contentlets = makeContentlets(identifier, inodeAndLanguages, type);
         delegate.get().destroy(contentlets, user);
     }

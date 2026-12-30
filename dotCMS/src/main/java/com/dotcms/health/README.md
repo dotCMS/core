@@ -1072,7 +1072,7 @@ public class MyHealthCheck extends HealthCheckBase {
 
 ### Step 1: Initial Deployment (Memory/GC tuning focus)
 
-Start with memory and GC checks in MONITOR_MODE for tuning, but database/ES can be PRODUCTION since they're stable and readiness-only:
+Start with memory and GC checks in MONITOR_MODE for tuning. The database check can gate readiness; Search is monitor-only.
 
 ```properties
 # Memory and GC checks in MONITOR_MODE for tuning - can be aggressive during startup
@@ -1080,9 +1080,9 @@ health.check.application.mode=MONITOR_MODE
 health.check.garbage-collection.mode=MONITOR_MODE
 health.check.threads.mode=MONITOR_MODE
 
-# Database and Elasticsearch can use PRODUCTION - they're stable and readiness-only
+# Database failures can fail readiness; Search failures are diagnostic only
 health.check.database.mode=PRODUCTION
-health.check.elasticsearch.mode=PRODUCTION
+health.check.elasticsearch.mode=MONITOR_MODE
 health.check.cache.mode=MONITOR_MODE
 
 # Conservative thresholds for memory checks

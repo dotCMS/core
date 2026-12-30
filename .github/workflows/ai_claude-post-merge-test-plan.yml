@@ -5,7 +5,7 @@ name: Claude AI Post-Merge Test Plan
 #
 # Eligibility (rock spec §4): the event is pull_request.closed, the PR merged,
 # it carries the opt-in label "PR : dotbot review" (the same label that triggers
-# dotbot-review.yml), it carries "Area : Backend" or "Area : Frontend", and at
+# dotReviewer), it carries "Area : Backend" or "Area : Frontend", and at
 # least one valid related issue is found. A manual workflow_dispatch skips the
 # opt-in label check — dispatching by hand is already an explicit request, and
 # it is the way to plan a PR that got the label only after it merged. No related
@@ -101,7 +101,8 @@ jobs:
           LABELS=$(gh pr view "$PR_NUMBER" --repo "$REPO" --json labels -q '.labels[].name')
 
           echo "PR #$PR_NUMBER merged=$MERGED"
-          echo "Labels:"; echo "$LABELS" | sed 's/^/  - /'
+          echo "Labels:"
+          while IFS= read -r label; do echo "  - $label"; done <<< "$LABELS"
 
           if [ "$MERGED" != "true" ]; then
             echo "::notice::PR #$PR_NUMBER is not merged — skipping."
@@ -300,7 +301,8 @@ jobs:
               tail -n 400 /tmp/latest_plan.md
               echo '```'
             } > /tmp/prior_block.md
-            export PRIOR_BLOCK=$(cat /tmp/prior_block.md)
+            PRIOR_BLOCK=$(cat /tmp/prior_block.md)
+            export PRIOR_BLOCK
           fi
 
           python3 - <<'PY' > /tmp/prompt.md

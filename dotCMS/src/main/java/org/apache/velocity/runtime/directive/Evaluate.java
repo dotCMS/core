@@ -36,6 +36,10 @@ import org.apache.velocity.runtime.parser.node.Node;
 import org.apache.velocity.runtime.parser.node.SimpleNode;
 import org.apache.velocity.util.introspection.Info;
 
+import com.dotcms.api.web.HttpServletRequestThreadLocal;
+import com.dotcms.rendering.velocity.util.TemplateEditableObject;
+import com.dotcms.rendering.velocity.viewtools.RestrictedViewToolAccess;
+import javax.servlet.http.HttpServletRequest;
 import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.VelocityUtil;
 
@@ -122,6 +126,12 @@ public class Evaluate extends Directive
     /**
      * Evaluate the argument, convert to a String, and evaluate again 
      * (with the same context).
+     *
+     * <p>The evaluated text runs with no author of its own and with nothing editable: a string
+     * cannot say who wrote it. Inside a workflow action this means code run through
+     * {@code #evaluate} can read the content being processed but can no longer change it; the
+     * script's own code, before and after the directive, still can.</p>
+     *
      * @param context
      * @param writer
      * @param node
@@ -185,6 +195,16 @@ public class Evaluate extends Directive
 
             ica.pushCurrentTemplateName( templateName );
 
+            // The text was assembled by the surrounding code, often out of request input, so it
+            // runs with no author of its own: the view tools that decide by who wrote the code
+            // refuse here instead of letting it borrow the standing of the code that built it.
+            final HttpServletRequest dotRequest = HttpServletRequestThreadLocal.INSTANCE.getRequest();
+            final Object dotPreviousAuthor =
+                    RestrictedViewToolAccess.announceRenderingAuthor(dotRequest, null);
+            // For the same reason the text runs with nothing editable: inside a workflow action it
+            // cannot change the content being processed, which only the script's own code may do.
+            final TemplateEditableObject dotNoneEditable = TemplateEditableObject.open(null);
+
             try
             {
                 try
@@ -226,6 +246,8 @@ public class Evaluate extends Directive
             }
             finally
             {
+                dotNoneEditable.close();
+                RestrictedViewToolAccess.restoreRenderingAuthor(dotRequest, dotPreviousAuthor);
                 ica.popCurrentTemplateName();
                 postRender(ica);
             }

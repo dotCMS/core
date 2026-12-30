@@ -113,38 +113,56 @@ public class CacheTransportTopic implements DotPubSubTopic {
     @Override
     public void notify(final DotPubSubEvent event) {
 
-        Logger.debug(getClass(), () -> "got pub/sub event:" + event);
+        Logger.debug(getClass(), () -> "got pub/sub event:" + event.summary());
 
         functionMap.getOrDefault(event.getType(), doNothing).apply(event, this);
 
     }
 
     final private Function2<DotPubSubEvent, CacheTransportTopic, Boolean> doNothing = (event, topic) -> {
-        Logger.debug(getClass(), () -> "got an non-event:" + event);
+        Logger.debug(getClass(), () -> "got an non-event:" + event.summary());
 
         return true;
     };
 
     final private Function2<DotPubSubEvent, CacheTransportTopic, Boolean> inval = (event, topic) -> {
         if (topic.serverId.equals(event.getOrigin())) {
-            Logger.debug(getClass(), () -> "pub/sub event sent from me, ignoring:" + event);
+            Logger.debug(getClass(), () -> "pub/sub event sent from me, ignoring:" + event.summary());
             return true;
         }
 
-        Logger.debug(getClass(), () -> "got cache invalidation event:" + event);
+        Logger.debug(getClass(), () -> "got cache invalidation event:" + event.summary() + ", "
+                + invalidationTarget(event.getMessage()));
         CacheLocator.getCacheAdministrator().invalidateCacheMesageFromCluster(event.getMessage());
         return true;
     };
 
     final private Function2<DotPubSubEvent, CacheTransportTopic, Boolean> ping = (event, topic) -> {
-        Logger.info(this.getClass(), () -> "Got PING from server:" + event.getOrigin() + ". sending PONG");
+        Logger.debug(this.getClass(), () -> "Got PING from server:" + event.getOrigin() + ". sending PONG");
         topic.provider.publish(
                         new DotPubSubEvent.Builder(event).withTopic(this).withType(CacheEventType.PONG.name()).build());
         return true;
     };
 
+    /**
+     * Describes where an invalidation message goes: its cache group, and whether it flushes the whole group. The
+     * message has the form {@code key:group}, and a key of {@code 0} flushes the group. The key itself is left out.
+     *
+     * @param message the invalidation message; may be {@code null}
+     * @return {@code group=<group>}, followed by {@code (flush)} for a whole-group flush, or {@code group=unknown}
+     */
+    @VisibleForTesting
+    static String invalidationTarget(final String message) {
+        final int separator = message == null ? -1 : message.lastIndexOf(':');
+        if (separator <= 0) {
+            return "group=unknown";
+        }
+        final boolean flush = "0".equals(message.substring(0, separator));
+        return "group=" + message.substring(separator + 1) + (flush ? " (flush)" : "");
+    }
+
     final private Function2<DotPubSubEvent, CacheTransportTopic, Boolean> pong = (event, topic) -> {
-        Logger.info(this.getClass(), () -> "Got PONG from server:" + event + ".");
+        Logger.debug(this.getClass(), () -> "Got PONG from server:" + event.getOrigin() + ".");
         return true;
     };
 
@@ -154,7 +172,7 @@ public class CacheTransportTopic implements DotPubSubTopic {
      * can't be built, the failure is logged and no reply is sent.
      */
     final private Function2<DotPubSubEvent, CacheTransportTopic, Boolean> clusterRequest = (event, topic) -> {
-        Logger.info(this.getClass(), () -> "Got CLUSTER_REQ from server:" + event.getOrigin() + ". sending response");
+        Logger.debug(this.getClass(), () -> "Got CLUSTER_REQ from server:" + event.getOrigin() + ". sending response");
 
         // Built once. If it fails, no reply is sent: the requester then lists this server as not
         // responding, as it always has. A reply without a report would make it look healthy.
@@ -178,13 +196,13 @@ public class CacheTransportTopic implements DotPubSubTopic {
      */
     final private Function2<DotPubSubEvent, CacheTransportTopic, Boolean> clusterResponse = (event, topic) -> {
 
-        Logger.info(this.getClass(),
+        Logger.debug(this.getClass(),
                         () -> "Got CLUSTER_RESPONSE from server:" + event.getOrigin() + ". Saving response");
 
         final Serializable requestId = event.getPayload().get(CLUSTER_REQUEST_ID);
         final String origin = (String) event.getPayload().get("serverId");
         if (requestId == null || origin == null) {
-            Logger.debug(this.getClass(), () -> "Ignoring a cluster response without a request id: " + event);
+            Logger.debug(this.getClass(), () -> "Ignoring a cluster response without a request id: " + event.summary());
             return true;
         }
         // computeIfPresent: replies to requests this server didn't send, or already closed, are dropped

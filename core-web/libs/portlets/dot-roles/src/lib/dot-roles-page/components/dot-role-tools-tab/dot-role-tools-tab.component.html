@@ -22,11 +22,6 @@
                         <th class="w-12"></th>
                         <th>{{ 'roles.tools.column.group' | dm }}</th>
                         <th>{{ 'roles.tools.column.included' | dm }}</th>
-                        <!-- Included Tools is greedy; without a floor here the
-                             chip wraps a two-word role name onto two lines. -->
-                        <th class="w-44 min-w-44">
-                            {{ 'roles.tools.column.granted-from' | dm }}
-                        </th>
                     </tr>
                 </ng-template>
                 <ng-template pTemplate="body">
@@ -34,7 +29,6 @@
                         <td><p-skeleton shape="square" size="1rem" /></td>
                         <td><p-skeleton height="1rem" width="40%" /></td>
                         <td><p-skeleton height="1rem" width="70%" /></td>
-                        <td class="w-44"><p-skeleton height="1.25rem" width="70%" /></td>
                     </tr>
                 </ng-template>
             </p-table>
@@ -60,15 +54,9 @@
                         <th class="w-12"></th>
                         <th>{{ 'roles.tools.column.group' | dm }}</th>
                         <th>{{ 'roles.tools.column.included' | dm }}</th>
-                        <!-- Included Tools is greedy; without a floor here the
-                             chip wraps a two-word role name onto two lines. -->
-                        <th class="w-44 min-w-44">
-                            {{ 'roles.tools.column.granted-from' | dm }}
-                        </th>
                     </tr>
                 </ng-template>
                 <ng-template pTemplate="body" let-group>
-                    @let direct = isDirectGrant(group);
                     <tr [attr.data-testid]="'tool-group-row-' + group.id">
                         <td class="w-12">
                             <p-checkbox
@@ -81,26 +69,6 @@
                         </td>
                         <td class="font-medium">{{ group.name }}</td>
                         <td class="text-sm text-gray-500">{{ includedTools(group) }}</td>
-                        <td>
-                            <!--
-                                Fixed-height slot. The tag renders only on
-                                granted rows, so without a reserved line box
-                                the row grows the instant a checkbox is
-                                ticked. `h-6` is the line box of the tallest
-                                plain-text cell, and the tag is flattened to
-                                the same height so ticking never shifts the
-                                row.
-                            -->
-                            <div class="flex h-6 items-center">
-                                @if (group.granted) {
-                                    <p-tag
-                                        class="whitespace-nowrap"
-                                        styleClass="h-6! py-0! leading-none!"
-                                        [value]="group.grantedFromRoleName"
-                                        [severity]="direct ? 'info' : 'secondary'" />
-                                }
-                            </div>
-                        </td>
                     </tr>
                 </ng-template>
             </p-table>

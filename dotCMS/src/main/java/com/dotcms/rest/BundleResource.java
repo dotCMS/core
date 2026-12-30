@@ -30,6 +30,7 @@ import com.dotcms.publishing.manifest.ManifestUtil;
 import com.dotcms.publishing.output.TarGzipBundleOutput;
 import org.apache.commons.io.IOUtils;
 import com.dotcms.rest.annotation.NoCache;
+import com.dotcms.rest.api.v1.publishing.PublishingJobsHelper;
 import com.dotcms.rest.api.v1.system.permission.AssetPermissionHelper;
 import com.dotcms.rest.exception.BadRequestException;
 import com.dotcms.rest.exception.ForbiddenException;
@@ -44,6 +45,7 @@ import com.dotmarketing.business.PermissionAPI;
 import com.dotmarketing.business.Permissionable;
 import com.dotmarketing.exception.DoesNotExistException;
 import com.dotmarketing.exception.DotDataException;
+import com.dotmarketing.exception.DotSecurityException;
 import com.dotmarketing.util.Config;
 import com.dotmarketing.util.ConfigUtils;
 import com.dotmarketing.util.DateUtil;
@@ -59,6 +61,9 @@ import com.google.common.collect.ImmutableMap;
 import com.liferay.portal.language.LanguageUtil;
 import com.liferay.portal.model.User;
 import com.liferay.util.LocaleUtil;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.parameters.RequestBody;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import io.vavr.CheckedFunction0;
 import io.vavr.Tuple;
@@ -110,6 +115,13 @@ import static com.dotcms.publisher.business.PublishAuditStatus.Status.SUCCESS_WI
 @Path("/bundle")
 @Tag(name = "Bundle")
 public class BundleResource {
+
+    /**
+     * The tools that give access to the bundle file endpoints: the legacy Publishing Queue or
+     * Publishing Queue (Beta), whose screen downloads, generates and uploads bundles too (FR-046).
+     */
+    private static final String[] PUBLISHING_QUEUE_PORTLETS = {
+            PortletID.PUBLISHING_QUEUE.toString(), PortletID.PUBLISHING_QUEUE_BETA.toString()};
 
     public  static final String BUNDLE_THREAD_POOL_SUBMITTER_NAME = "bundlepolling";
     private final WebResource            webResource            = new WebResource();
@@ -184,14 +196,23 @@ public class BundleResource {
     }
 
     /**
-     * Returns a list of un-send bundles (haven't been sent to any Environment) filtered by owner and name
+     * Returns the unsent bundles (not yet sent to any environment) of a user, optionally
+     * filtered by name. A regular user may only list their own; a CMS Administrator may list
+     * anyone's.
      *
-     * @param request
-     * @param params
-     * @return
-     * @throws DotStateException
-     * @throws DotDataException
-     * @throws JSONException
+     * <p>Each item carries {@code id}, {@code name}, {@code assetCount} — the number of
+     * assets queued in the bundle — and {@code createdBy}, the full name of its owner.
+     * {@code assetCount} is left out when the count can't be read, so the list itself still
+     * loads; {@code createdBy} is left out when the owner no longer exists.</p>
+     *
+     * @param request  the HTTP request; reads the {@code name}, {@code start} and {@code count}
+     *                 query parameters
+     * @param response the HTTP response
+     * @param params   path parameters; {@code userid} selects whose bundles to list
+     * @return a JSON object with the bundles under {@code items}
+     * @throws DotStateException if the user can't be resolved
+     * @throws DotDataException  if the bundles can't be read
+     * @throws JSONException     if the response can't be built
      */
     @GET
     @Path ("/getunsendbundles/{params:.*}")
@@ -256,11 +277,30 @@ public class BundleResource {
             //Filter by name
             bundles = APILocator.getBundleAPI().getUnsendBundlesByName( userId, bundleName, offset, start );
         }
+
+        // One grouped COUNT for the whole page instead of one query per bundle. A failure only
+        // costs the counts: the list is still useful without them.
+        final List<String> bundleIds = bundles.stream().map(Bundle::getId).collect(Collectors.toList());
+        final Map<String, Integer> assetCounts = Try.of(() -> PublisherAPIImpl.getInstance()
+                        .countQueueElementsByBundleIds(bundleIds))
+                .onFailure(e -> Logger.warn(this, "Unable to count the assets of the unsent bundles: "
+                        + e.getMessage(), e))
+                .getOrNull();
+
+        // An admin's list names many owners; each is looked up once.
+        final PublishingJobsHelper.UserNames creators = new PublishingJobsHelper.UserNames();
         for ( Bundle b : bundles ) {
 
             JSONObject jsonBundle = new JSONObject();
             jsonBundle.put( "id", b.getId() );
             jsonBundle.put( "name", StringEscapeUtils.unescapeJava(b.getName()));
+            if ( assetCounts != null ) {
+                jsonBundle.put( "assetCount", assetCounts.getOrDefault( b.getId(), 0 ) );
+            }
+            final String createdBy = creators.nameOf( b.getOwner() );
+            if ( createdBy != null ) {
+                jsonBundle.put( "createdBy", createdBy );
+            }
             //Added to the response list
             jsonBundles.add( jsonBundle );
         }
@@ -451,7 +491,10 @@ public class BundleResource {
 
     /**
      * Deletes all bundles by identifier
-     * Note: the response will be notified by socket message
+     * Note: the response will be notified by socket message, which counts the bundles that do not
+     * exist or that the caller may not delete as failed. The synchronous response lists the
+     * bundles being removed, the ones that do not exist and the ones left alone because the
+     * caller is not an admin and does not own them.
      * @param request   {@link HttpServletRequest}
      * @param response  {@link HttpServletResponse}
      * @param deleteBundlesByIdentifierForm {@link DeleteBundlesByIdentifierForm} contains the set of bundle ids to delete.
@@ -477,6 +520,27 @@ public class BundleResource {
         Logger.info(this, "Deleting the bundles: " + deleteBundlesByIdentifierForm.getIdentifiers()
                 + " by the user: " + initData.getUser().getUserId());
 
+        // Must run before the delete is submitted: once the background delete starts, bundles
+        // that existed when the request arrived may already be gone. Only the synchronous response
+        // uses this; the background delete still gets every identifier and refuses the bundles the
+        // caller may not delete, so its notification counts them as failed.
+        final List<String> existingBundles    = new ArrayList<>();
+        final List<String> notExistingBundles = new ArrayList<>();
+        final List<String> notOwnedBundles    = new ArrayList<>();
+        for (final String identifier : deleteBundlesByIdentifierForm.getIdentifiers()) {
+            final Bundle bundle = this.bundleAPI.getBundleById(identifier);
+            if (!UtilMethods.isSet(bundle)) {
+                notExistingBundles.add(identifier);
+                continue;
+            }
+            try {
+                this.bundleAPI.checkCanModifyBundle(bundle, initData.getUser());
+                existingBundles.add(identifier);
+            } catch (final DotSecurityException e) {
+                notOwnedBundles.add(identifier);
+            }
+        }
+
         final DotSubmitter dotSubmitter = DotConcurrentFactory
                 .getInstance().getSubmitter(BUNDLE_THREAD_POOL_SUBMITTER_NAME);
         final Locale locale    = LocaleUtil.getLocale(request);
@@ -485,7 +549,7 @@ public class BundleResource {
 
             try {
 
-                final Tuple2<Integer, Set<String>> result = this.deleteBundleByIdentifier(deleteBundlesByIdentifierForm, initData);
+                final Tuple2<Integer, Set<String>> result = this.deleteBundleByIdentifier(deleteBundlesByIdentifierForm.getIdentifiers(), initData);
                 if (!UtilMethods.isSet(result._2)) { // no errors
 
                     this.sendSuccessDeleteBundleMessage(result._1, initData, locale);
@@ -504,46 +568,46 @@ public class BundleResource {
             }
         });
 
-        return buildResponseToDeleteEndpoint(deleteBundlesByIdentifierForm);
+        return buildResponseToDeleteEndpoint(existingBundles, notExistingBundles, notOwnedBundles);
     } // deleteBundlesByIdentifiers.
 
-    private static Response buildResponseToDeleteEndpoint(final DeleteBundlesByIdentifierForm deleteBundlesByIdentifierForm)
-            throws DotDataException {
+    /**
+     * Builds the synchronous response of the delete-by-identifiers endpoint from the state of the
+     * bundles before the background delete was submitted.
+     *
+     * @param existingBundles    identifiers of the bundles that existed when the request arrived
+     *                           and that the caller may delete
+     * @param notExistingBundles identifiers of the bundles that did not exist when the request arrived
+     * @param notOwnedBundles    identifiers of the bundles that exist but the caller may not delete,
+     *                           because they are not an admin and do not own them
+     * @return a 200 response whose entity message names the bundles being removed, the ones not
+     *         found and the ones the caller does not own
+     */
+    private static Response buildResponseToDeleteEndpoint(final List<String> existingBundles,
+                                                          final List<String> notExistingBundles,
+                                                          final List<String> notOwnedBundles) {
 
-        final List<String> existingBundles = new ArrayList<>();
-        final List<String> notExistingBundles = new ArrayList<>();
-
-        for (String identifier : deleteBundlesByIdentifierForm.getIdentifiers()) {
-            final Bundle bundleById = APILocator.getBundleAPI().getBundleById(identifier);
-
-            if (UtilMethods.isSet(bundleById)) {
-                existingBundles.add(identifier);
-            } else {
-                notExistingBundles.add(identifier);
-            }
-        }
-
-        final StringBuffer message = new StringBuffer();
+        final List<String> parts = new ArrayList<>();
 
         if (!existingBundles.isEmpty()) {
-            message.append(String.format(
+            parts.add(String.format(
                         "Removing the follow bundles in a separated process, the result of the operation will be notified: %s",
-                        existingBundles.stream().collect(Collectors.joining(", ")))
-                    );
-        }
-
-        if (!existingBundles.isEmpty() && !notExistingBundles.isEmpty()) {
-            message.append(", ");
+                        String.join(", ", existingBundles)));
         }
 
         if (!notExistingBundles.isEmpty()) {
-            message.append(String.format(
+            parts.add(String.format(
                     "The following bundles were not deleted because they don't exist: %s",
-                    notExistingBundles.stream().collect(Collectors.joining(", ")))
-            );
+                    String.join(", ", notExistingBundles)));
         }
 
-        return Response.ok(new ResponseEntityView(message)).build();
+        if (!notOwnedBundles.isEmpty()) {
+            parts.add(String.format(
+                    "The following bundles were not deleted because you do not own them: %s",
+                    String.join(", ", notOwnedBundles)));
+        }
+
+        return Response.ok(new ResponseEntityView(new StringBuffer(String.join(", ", parts)))).build();
     }
 
     private void sendErrorDeleteBundleMessage(final InitDataObject initData,
@@ -610,19 +674,26 @@ public class BundleResource {
         );
     }
 
-    // one transaction for each bundle
-    private Tuple2<Integer, Set<String>> deleteBundleByIdentifier(final DeleteBundlesByIdentifierForm deleteBundlesByIdentifierForm, final InitDataObject initData) throws DotDataException {
+    /**
+     * Deletes the given bundles one by one, each in its own transaction, as the request's user.
+     *
+     * @param bundleIds identifiers of the bundles to delete
+     * @param initData  the request data holding the {@link User} who asked for the delete
+     * @return how many bundles were deleted, and the identifiers of the ones that failed, which
+     *         include the bundles that do not exist and the ones the user may not delete
+     */
+    private Tuple2<Integer, Set<String>> deleteBundleByIdentifier(final List<String> bundleIds, final InitDataObject initData) throws DotDataException {
 
 	    int successCount        = 0;
 	    final Set<String> fails = new LinkedHashSet<>();
-        for (final String bundleId : deleteBundlesByIdentifierForm.getIdentifiers()) {
+        for (final String bundleId : bundleIds) {
 
             try {
 
                 this.bundleAPI.deleteBundleAndDependencies(bundleId, initData.getUser());
                 successCount++;
             } catch (Exception e) {
-                Logger.debug(this,"Exception on deleting bundle with id: " + bundleId,e);
+                Logger.debug(this,e, () -> "Exception on deleting bundle with id: " + bundleId);
                 fails.add(bundleId);
             }
         }
@@ -853,7 +924,7 @@ public class BundleResource {
                         .requiredBackendUser(true)
                         .requestAndResponse(request, response)
                         .rejectWhenNoUser(true)
-                        .requiredPortlet("publishing-queue")
+                        .requiredPortlet(PUBLISHING_QUEUE_PORTLETS)
                         .init();
         try {
             final Bundle bundle = APILocator.getBundleAPI().getBundleById(bundleId);
@@ -896,7 +967,7 @@ public class BundleResource {
                         .requiredBackendUser(true)
                         .requestAndResponse(request, response)
                         .rejectWhenNoUser(true)
-                        .requiredPortlet("publishing-queue")
+                        .requiredPortlet(PUBLISHING_QUEUE_PORTLETS)
                         .init();
         final User user = initData.getUser();
         try {
@@ -1013,12 +1084,18 @@ public class BundleResource {
     @Consumes(MediaType.MULTIPART_FORM_DATA)
     public final Response uploadBundleSync(@Context final HttpServletRequest request,
                                        @Context final HttpServletResponse response,
+                                       @RequestBody(
+                                               description = PublishingBundleUploadSchema.DESCRIPTION,
+                                               required = true,
+                                               content = @Content(
+                                                       mediaType = MediaType.MULTIPART_FORM_DATA,
+                                                       schema = @Schema(implementation = PublishingBundleUploadSchema.class)))
                                        FormDataMultiPart multipart) throws DotPublisherException {
 
         final InitDataObject initData = new WebResource.InitBuilder(webResource)
                 .requiredBackendUser(true)
                 .requiredFrontendUser(false)
-                .requiredPortlet("publishing-queue")
+                .requiredPortlet(PUBLISHING_QUEUE_PORTLETS)
                 .requestAndResponse(request, response)
                 .rejectWhenNoUser(true)
                 .requireLicense(true)
@@ -1085,12 +1162,18 @@ public class BundleResource {
     @Consumes(MediaType.MULTIPART_FORM_DATA)
     public final void uploadBundleAsync(@Context final HttpServletRequest request, @Context final HttpServletResponse response,
                                        @Suspended final AsyncResponse asyncResponse,
+                                        @RequestBody(
+                                                description = PublishingBundleUploadSchema.DESCRIPTION,
+                                                required = true,
+                                                content = @Content(
+                                                        mediaType = MediaType.MULTIPART_FORM_DATA,
+                                                        schema = @Schema(implementation = PublishingBundleUploadSchema.class)))
                                         FormDataMultiPart multipart) throws DotPublisherException {
 
         final InitDataObject initData = new WebResource.InitBuilder(webResource)
                 .requiredBackendUser(true)
                 .requiredFrontendUser(false)
-                .requiredPortlet("publishing-queue")
+                .requiredPortlet(PUBLISHING_QUEUE_PORTLETS)
                 .requestAndResponse(request, response)
                 .rejectWhenNoUser(true)
                 .requireLicense(true)

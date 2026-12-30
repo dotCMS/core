@@ -51,13 +51,13 @@ public class FixTask00009CheckContentletsInexistentInodes implements FixTask {
 				int total=0;
 				String query = "select * from contentlet c where not exists (select * from inode i where c.inode = i.inode and type='contentlet')";
 				Logger.debug(CMSMaintenanceFactory.class,
-						"Running query for Contentlets: " + query);
+						() -> "Running query for Contentlets: " + query);
 				db.setSQL(query);
 				List<Map<String, String>> contentletIds = db.getResults();
 				
 				modifiedData=contentletIds;
 				getModifiedData();
-				Logger.debug(CMSMaintenanceFactory.class, "Found "
+				Logger.debug(CMSMaintenanceFactory.class, () -> "Found "
 						+ contentletIds.size() + " Contentlets");
 				total += contentletIds.size();
 
@@ -81,7 +81,7 @@ public class FixTask00009CheckContentletsInexistentInodes implements FixTask {
 
 						inode = identifier.get("inode");
 						Logger.debug(CMSMaintenanceFactory.class,"Non Working Contentlet inode : " + inode);
-						Logger.debug(CMSMaintenanceFactory.class,"Running query: " + fixContentletQuery);
+						Logger.debug(CMSMaintenanceFactory.class,() -> "Running query: " + fixContentletQuery);
 						db.setSQL(fixContentletQuery);
 						db.addParam(inode);
 						db.getResult();

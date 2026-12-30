@@ -10,7 +10,8 @@ import { vi } from 'vitest';
 
 import { ButtonModule } from 'primeng/button';
 
-import { DotNavLogoService } from '@dotcms/data-access';
+import { DotMessageService, DotNavLogoService } from '@dotcms/data-access';
+import { MockDotMessageService } from '@dotcms/utils-testing';
 
 import { DotNavHeaderComponent } from './dot-nav-header.component';
 
@@ -25,7 +26,14 @@ describe('DotNavHeaderComponent', () => {
         providers: [
             mockProvider(DotNavLogoService, {
                 navBarLogo$: new BehaviorSubject<string | null>('')
-            })
+            }),
+            {
+                provide: DotMessageService,
+                useValue: new MockDotMessageService({
+                    'dot.nav.header.collapse-menu': 'Collapse menu',
+                    'dot.nav.header.expand-menu': 'Expand menu'
+                })
+            }
         ]
     });
 
@@ -67,6 +75,21 @@ describe('DotNavHeaderComponent', () => {
 
             expect(toggleButton).toBeTruthy();
             expect(toggleButton.getAttribute('icon')).toBe('pi pi-bars');
+        });
+
+        it('names the icon-only toggle for screen readers while the menu is expanded', () => {
+            const toggleButton = spectator.query(byTestId('dot-nav-header-toggle-button'));
+
+            expect(toggleButton).toHaveAttribute('aria-label', 'Collapse menu');
+        });
+
+        it('names the icon-only toggle for screen readers while the menu is collapsed', () => {
+            spectator.setInput('isCollapsed', true);
+            spectator.detectChanges();
+
+            const toggleButton = spectator.query(byTestId('dot-nav-header-toggle-button'));
+
+            expect(toggleButton).toHaveAttribute('aria-label', 'Expand menu');
         });
 
         it('should emit toggle event when button is clicked', () => {

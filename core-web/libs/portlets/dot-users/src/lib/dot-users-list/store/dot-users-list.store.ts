@@ -5,25 +5,21 @@ import { EMPTY, forkJoin, Observable, of, pipe } from 'rxjs';
 import { HttpErrorResponse } from '@angular/common/http';
 import { inject } from '@angular/core';
 
+import { MessageService } from 'primeng/api';
+
 import { catchError, map, switchMap, take, tap } from 'rxjs/operators';
 
-import {
-    DotHttpErrorManagerService,
-    DotMessageDisplayService,
-    DotMessageService
-} from '@dotcms/data-access';
-import {
-    ComponentStatus,
-    DotCMSAPIResponse,
-    DotMessageSeverity,
-    DotMessageType
-} from '@dotcms/dotcms-models';
+import { DotHttpErrorManagerService, DotMessageService } from '@dotcms/data-access';
+import { ComponentStatus, DotCMSAPIResponse } from '@dotcms/dotcms-models';
 
 import {
     DotUserFormPayload,
     DotUserListItem,
     DotUsersService
 } from '../../services/dot-users.service';
+
+/** How long a success toast stays up, matching Content Drive's `SUCCESS_MESSAGE_LIFE`. */
+const SUCCESS_TOAST_LIFE = 4500;
 
 export type DotUsersListSortDirection = 'ASC' | 'DESC';
 
@@ -37,6 +33,9 @@ export const USERS_FILTER_ALL = '';
 export const USERS_FILTER_BACKEND = 'DOTCMS_BACK_END_USER';
 export const USERS_FILTER_FRONTEND = 'DOTCMS_FRONT_END_USER';
 export const USERS_FILTER_CMS_ADMIN = 'CMS Administrator';
+
+/** Value of the Status chip: `''` is `All` (no status filter). */
+export type DotUsersStatusFilter = '' | 'active' | 'inactive';
 
 export interface DotUsersListState {
     users: DotUserListItem[];
@@ -63,6 +62,12 @@ export interface DotUsersListState {
      * component), as the portlet menu itself only updates on reload.
      */
     canFilterByRole: boolean;
+    /**
+     * Account status that constrains the list: `active`, `inactive`, or
+     * empty string for both (the `All` option of the Status chip, shown to
+     * everyone who can open the list).
+     */
+    statusFilter: DotUsersStatusFilter;
     sortField: string;
     sortOrder: DotUsersListSortDirection;
     status: ComponentStatus;
@@ -85,6 +90,7 @@ const initialState: DotUsersListState = {
     filter: '',
     roleFilter: '',
     canFilterByRole: false,
+    statusFilter: '',
     sortField: 'lastLoginDate',
     sortOrder: 'DESC',
     status: ComponentStatus.INIT,
@@ -100,6 +106,7 @@ const initialState: DotUsersListState = {
 type ListQueryStoreSnapshot = {
     filter: () => string;
     roleFilter: () => string;
+    statusFilter: () => DotUsersStatusFilter;
     page: () => number;
     rows: () => number;
     sortField: () => string;
@@ -110,6 +117,7 @@ function buildFilterParams(store: ListQueryStoreSnapshot, includeRoles = true) {
     return {
         filter: store.filter() || undefined,
         roleKey: store.roleFilter() || undefined,
+        status: store.statusFilter() || undefined,
         page: store.page(),
         perPage: store.rows(),
         orderBy: store.sortField(),
@@ -156,7 +164,8 @@ export const DotUsersListStore = signalStore(
     withMethods((store) => {
         const usersService = inject(DotUsersService);
         const httpErrorManager = inject(DotHttpErrorManagerService);
-        const messageDisplayService = inject(DotMessageDisplayService);
+        // The list's own toast stream, rendered by its `<dot-toast>` (same outlet as Content Drive)
+        const toastService = inject(MessageService);
         const messageService = inject(DotMessageService);
 
         /**
@@ -250,6 +259,16 @@ export const DotUsersListStore = signalStore(
             },
 
             /**
+             * Narrows the list to one account status (`''` for both), back
+             * on page 1 like any other filter change; search, role filter
+             * and sort are kept.
+             */
+            setStatusFilter(statusFilter: DotUsersStatusFilter) {
+                patchState(store, { statusFilter, page: 1 });
+                loadUsers();
+            },
+
+            /**
              * Atomically applies a PrimeNG `onLazyLoad` payload (page + rows +
              * sort). Batching in a single patchState + one `loadUsers()` call
              * prevents the redundant HTTP round-trip that would occur if page
@@ -317,11 +336,11 @@ export const DotUsersListStore = signalStore(
                                 );
                             }),
                             tap(() => {
-                                messageDisplayService.push({
-                                    life: 5000,
-                                    severity: DotMessageSeverity.SUCCESS,
-                                    message: messageService.get('users.create.success'),
-                                    type: DotMessageType.SIMPLE_MESSAGE
+                                toastService.add({
+                                    severity: 'success',
+                                    summary: messageService.get('users.create.success'),
+                                    detail: messageService.get('users.create.success.detail'),
+                                    life: SUCCESS_TOAST_LIFE
                                 });
                                 loadUsers();
                             }),
@@ -370,11 +389,11 @@ export const DotUsersListStore = signalStore(
                                     );
                             }),
                             tap(() => {
-                                messageDisplayService.push({
-                                    life: 5000,
-                                    severity: DotMessageSeverity.SUCCESS,
-                                    message: messageService.get('users.update.success'),
-                                    type: DotMessageType.SIMPLE_MESSAGE
+                                toastService.add({
+                                    severity: 'success',
+                                    summary: messageService.get('users.update.success'),
+                                    detail: messageService.get('users.update.success.detail'),
+                                    life: SUCCESS_TOAST_LIFE
                                 });
                                 loadUsers();
                             }),
@@ -403,11 +422,11 @@ export const DotUsersListStore = signalStore(
                     switchMap(({ userId, replacementUserId }) =>
                         usersService.deleteUser(userId, replacementUserId).pipe(
                             tap(() => {
-                                messageDisplayService.push({
-                                    life: 5000,
-                                    severity: DotMessageSeverity.SUCCESS,
-                                    message: messageService.get('users.delete.success.one'),
-                                    type: DotMessageType.SIMPLE_MESSAGE
+                                toastService.add({
+                                    severity: 'success',
+                                    summary: messageService.get('users.delete.success.one'),
+                                    detail: messageService.get('users.delete.success.one.detail'),
+                                    life: SUCCESS_TOAST_LIFE
                                 });
                                 loadUsers();
                             }),
@@ -449,28 +468,23 @@ export const DotUsersListStore = signalStore(
                         const failureCount = total - successCount;
 
                         if (successCount > 0) {
-                            const successKey =
-                                successCount === 1
-                                    ? 'users.delete.success.one'
-                                    : 'users.delete.success.many';
-                            const message =
-                                failureCount === 0
-                                    ? messageService.get(successKey, `${successCount}`)
-                                    : messageService.get(
-                                          'users.delete.partial-success',
-                                          `${successCount}`,
-                                          `${total}`,
-                                          `${failureCount}`
-                                      );
+                            const key =
+                                failureCount > 0
+                                    ? 'users.delete.partial-success'
+                                    : successCount === 1
+                                      ? 'users.delete.success.one'
+                                      : 'users.delete.success.many';
 
-                            messageDisplayService.push({
-                                life: 5000,
-                                severity:
-                                    failureCount === 0
-                                        ? DotMessageSeverity.SUCCESS
-                                        : DotMessageSeverity.WARNING,
-                                message,
-                                type: DotMessageType.SIMPLE_MESSAGE
+                            toastService.add({
+                                severity: failureCount === 0 ? 'success' : 'warn',
+                                summary: messageService.get(key),
+                                detail: messageService.get(
+                                    `${key}.detail`,
+                                    `${successCount}`,
+                                    `${total}`,
+                                    `${failureCount}`
+                                ),
+                                life: SUCCESS_TOAST_LIFE
                             });
                         }
 

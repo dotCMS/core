@@ -98,7 +98,7 @@ public class KeyValueCacheImpl implements KeyValueCache {
             List<KeyValue> keyValues = List.class.cast(this.cache.get(key, PRIMARY_GROUP));
             return keyValues;
         } catch (DotCacheException e) {
-            Logger.debug(this, String.format("Cache entry with key %s was not found.", key), e);
+            Logger.debug(this, e, () -> String.format("Cache entry with key %s was not found.", key));
         }
         return null;
     }
@@ -112,7 +112,7 @@ public class KeyValueCacheImpl implements KeyValueCache {
                 return cachedValues.get(languageId);
             }
         } catch (DotCacheException e) {
-            Logger.debug(this, String.format("Cache entry with key %s was not found.", key), e);
+            Logger.debug(this, e, () -> String.format("Cache entry with key %s was not found.", key));
         }
         return null;
     }
@@ -126,7 +126,7 @@ public class KeyValueCacheImpl implements KeyValueCache {
                 return cachedValues.get(contentTypeId);
             }
         } catch (DotCacheException e) {
-            Logger.debug(this, String.format("Cache entry with key %s was not found.", key), e);
+            Logger.debug(this, e, () -> String.format("Cache entry with key %s was not found.", key));
         }
         return null;
     }
@@ -143,7 +143,7 @@ public class KeyValueCacheImpl implements KeyValueCache {
             keyValue = (null != cachedValues && cachedValues.containsKey(languageId))?
                             cachedValues.get(languageId).get(contentTypeId):null;
         } catch (DotCacheException e) {
-            Logger.debug(this, String.format("Cache entry with key %s was not found.", key), e);
+            Logger.debug(this, e, () -> String.format("Cache entry with key %s was not found.", key));
         }
 
         return keyValue;
@@ -167,7 +167,7 @@ public class KeyValueCacheImpl implements KeyValueCache {
                             ? cachedValues.get(languageId).get(contentTypeId).get(live):null
                     :null;
         } catch (DotCacheException e) {
-            Logger.debug(this, String.format("Cache entry with key %s was not found.", key), e);
+            Logger.debug(this, e, () -> String.format("Cache entry with key %s was not found.", key));
         }
 
         return keyValue;
@@ -201,7 +201,7 @@ public class KeyValueCacheImpl implements KeyValueCache {
             this.cache.remove(keyValueId, BY_LANGUAGE_CONTENT_TYPE_GROUP);
             this.cache.remove(keyValueId, BY_LANGUAGE_CONTENT_TYPE_LIVE_GROUP);
         } catch (Exception e) {
-            Logger.debug(this, String.format("Cache entry with ID %s could not be removed.", keyValueId), e);
+            Logger.debug(this, e, () -> String.format("Cache entry with ID %s could not be removed.", keyValueId));
         }
     }
 

@@ -8,8 +8,6 @@ import com.dotcms.api.web.HttpServletRequestThreadLocal;
 import com.dotcms.business.CloseDBIfOpened;
 import com.dotcms.business.WrapInTransaction;
 import com.dotcms.cdi.CDIUtils;
-import com.dotcms.content.elasticsearch.business.IndiciesInfo;
-import com.dotcms.content.elasticsearch.util.ESMappingUtilHelper;
 import com.dotcms.contenttype.business.uniquefields.UniqueFieldValidationStrategyResolver;
 import com.dotcms.contenttype.exception.NotFoundInDbException;
 import com.dotcms.contenttype.model.field.BinaryField;
@@ -94,11 +92,13 @@ import org.apache.commons.lang.StringUtils;
 import javax.servlet.http.HttpServletRequest;
 import java.net.ConnectException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 import static com.dotcms.content.elasticsearch.business.ESContentletAPIImpl.UNIQUE_PER_SITE_FIELD_VARIABLE_NAME;
 import static com.dotcms.exception.ExceptionUtil.getErrorMessage;
@@ -107,6 +107,13 @@ import static com.liferay.util.StringPool.BLANK;
 
 
 public class FieldAPIImpl implements FieldAPI {
+
+    /**
+     * Language key of the message shown when a Multi-Select or Checkbox option has a comma in
+     * its stored value. Its only placeholder receives the offending options.
+     */
+    static final String OPTION_VALUE_WITH_COMMA_MESSAGE_KEY =
+            "contenttypes.field.properties.value.error.comma";
 
     private final List<Class<? extends Field>> baseFieldTypes = ImmutableList.of(BinaryField.class, StoryBlockField.class,
             CategoryField.class, ConstantField.class, CheckboxField.class, CustomField.class, DateField.class,
@@ -181,7 +188,7 @@ public class FieldAPIImpl implements FieldAPI {
             final Field newFieldCopy = FieldBuilder.builder(field).
                     modDate(existingField.modDate()).build();
             if (newFieldCopy.equals(existingField)) {
-                Logger.debug(this, "No changes made to field: " + field.variable() + ", returning");
+                Logger.debug(this, () -> "No changes made to field: " + field.variable() + ", returning");
                 return field;
             }
         }
@@ -227,9 +234,25 @@ public class FieldAPIImpl implements FieldAPI {
             );
         } else {
 
-            //If saving a new indexed field, it should try to set an ES mapping for the field
+            // A new indexed field needs its mapping in the search indices. Deferred to commit:
+            // pushing it inside the transaction would leave the index carrying the mapping of a
+            // field that never existed if the transaction then rolls back, and a later field
+            // reusing that variable with another type would collide with the stale mapping. It
+            // also means the push reads committed data instead of the half-written transaction.
+            //
+            // Synchronous on purpose: a plain commit listener is queued asynchronously when
+            // ASYNC_COMMIT_LISTENERS is on (the default), so save() would return before the
+            // mapping is pushed, leaving a wide window in which content of this type indexed by
+            // another request gets dynamically mapped first — and a field dynamic mapping already
+            // created cannot be re-typed, which is the outcome this mapping exists to prevent.
+            // Sync narrows that window to the push itself, on this thread, but does NOT close it:
+            // the field row is committed and visible to other connections before the listener
+            // runs. Closing it entirely would mean teaching the indexing path to tolerate a
+            // committed field whose mapping has not landed yet, which is not part of this change.
             if (result.indexed()) {
-                addESMappingForField(structure, result);
+                final Field indexedField = result;
+                HibernateUtil.addSyncCommitListener(
+                        () -> addSearchMappingForField(structure, indexedField));
             }
             ActivityLogger.logInfo(ActivityLogger.class, "Save Field Action",
                     String.format(
@@ -355,6 +378,136 @@ public class FieldAPIImpl implements FieldAPI {
     }
 
     /**
+     * Rejects a Multi-Select or Checkbox field whose options have a comma in their stored value,
+     * comparing it with the field as currently stored. Not run by {@link #save(Field, User)}: see
+     * {@link FieldAPI#validateOptionValuesHaveNoComma(Field, User)} for where it belongs and why.
+     *
+     * @param field the {@link Field} about to be saved, new or existing
+     * @param user  the {@link User} saving it; needs edit permission on its content type
+     * @throws DotDataValidationException if at least one option value contains a comma
+     * @throws DotDataException           if the content type or the stored field cannot be read
+     * @throws DotSecurityException       if the user cannot edit the field's content type
+     */
+    @CloseDBIfOpened
+    @Override
+    public void validateOptionValuesHaveNoComma(final Field field, final User user)
+            throws DotDataException, DotSecurityException {
+
+        if (!(field instanceof MultiSelectField || field instanceof CheckboxField)) {
+            return;
+        }
+
+        if (!UtilMethods.isSet(field.contentTypeId())) {
+            // The content type is being created with this field: nothing is stored yet, so there
+            // is no old field to compare with and no stored option to protect
+            validateOptionValuesHaveNoComma(field, null, user);
+            return;
+        }
+
+        // Same permission gate as save(), so a user who cannot edit the type learns nothing
+        // about its stored options from the answer
+        final ContentType type = APILocator.getContentTypeAPI(user).find(field.contentTypeId());
+        permissionAPI.checkPermission(type, PermissionLevel.EDIT_PERMISSIONS, user);
+
+        validateOptionValuesHaveNoComma(field,
+                fieldFactory.resolveExistingField(field).orElse(null), user);
+    }
+
+    /**
+     * Rejects Multi-Select and Checkbox options whose stored value contains a comma.
+     *
+     * <p>Both field types store the selected options of a contentlet as a single comma-separated
+     * string, so an option value that holds a comma is split in two when the content is read
+     * back, and the selection gets corrupted on the next save. A comma in the option label is
+     * fine, since only the value is stored.</p>
+     *
+     * <p>Only new fields, and existing fields whose options were edited, are checked. Fields
+     * created before this rule may already have such options; they keep saving as long as their
+     * options are left as they are, so editing another property of the field does not fail.</p>
+     *
+     * @param field    the field about to be saved
+     * @param oldField the field as currently stored, or {@code null} when the field is new
+     * @param user     the {@link User} saving the field, used to translate the error message
+     * @throws DotDataValidationException if at least one option value contains a comma; the
+     *                                    message names every offending option
+     */
+    private void validateOptionValuesHaveNoComma(final Field field, final Field oldField,
+                                                 final User user) throws DotDataValidationException {
+
+        if (!(field instanceof MultiSelectField || field instanceof CheckboxField)) {
+            return;
+        }
+
+        // Line endings are ignored: a CLI push can send back \n for options stored with \r\n
+        if (null != oldField && StringUtils.equals(normalizeLineEndings(oldField.values()),
+                normalizeLineEndings(field.values()))) {
+            return;
+        }
+
+        final List<String> invalidOptions = findOptionsWithCommaInValue(field.values());
+        if (invalidOptions.isEmpty()) {
+            return;
+        }
+
+        final String optionList = invalidOptions.stream()
+                .map(option -> "\"" + option + "\"")
+                .collect(Collectors.joining(", "));
+        final String errorMessage = Try.of(() -> LanguageUtil.get(user,
+                        OPTION_VALUE_WITH_COMMA_MESSAGE_KEY, optionList))
+                .filter(message -> !OPTION_VALUE_WITH_COMMA_MESSAGE_KEY.equals(message))
+                .getOrElse(() -> "Option values cannot contain commas: " + optionList
+                        + ". Commas separate the selected values of Multi-Select and Checkbox"
+                        + " fields. Keep the comma in the label only, using the label|value format.");
+        throw new DotDataValidationException(errorMessage);
+    }
+
+    /**
+     * Returns the options text with every {@code \r\n} and lone {@code \r} turned into
+     * {@code \n}, so two option lists that differ only in line endings compare as equal.
+     *
+     * @param values the raw options of a field, possibly {@code null}
+     * @return the options with {@code \n} line endings, or {@code null} when {@code values} is
+     *         {@code null}
+     */
+    private static String normalizeLineEndings(final String values) {
+        return null == values ? null : values.replaceAll("\\r\\n|\\r", "\n");
+    }
+
+    /**
+     * Returns the options whose stored value contains a comma.
+     *
+     * <p>Options are written one per line as {@code label|value}. Everything after the first
+     * {@code |} is the stored value; a line without {@code |} is a value on its own. When nothing
+     * but blanks follows the {@code |} ({@code Science, Math|}), every reader (Edit Content, the
+     * legacy editor and Velocity) stores the label, so the label is the value checked. A bare
+     * {@code |} has neither and passes.</p>
+     *
+     * @param values the raw options of the field, as returned by {@link Field#values()}
+     * @return the offending option lines, trimmed and in their original order; empty when there
+     *         are none
+     */
+    private static List<String> findOptionsWithCommaInValue(final String values) {
+
+        if (!UtilMethods.isSet(values)) {
+            return List.of();
+        }
+
+        return Arrays.stream(values.split("\\r\\n|\\n|\\r"))
+                .map(String::trim)
+                .filter(line -> !line.isEmpty())
+                .filter(line -> {
+                    final int separator = line.indexOf('|');
+                    if (separator < 0) {
+                        return line.indexOf(',') >= 0;
+                    }
+                    final String suffix = line.substring(separator + 1);
+                    final String storedValue = suffix.isBlank() ? line.substring(0, separator) : suffix;
+                    return storedValue.indexOf(',') >= 0;
+                })
+                .collect(Collectors.toList());
+    }
+
+    /**
      * Validates the variable name of a new field. The variable name must follow specific naming
      * conventions.
      *
@@ -403,34 +556,30 @@ public class FieldAPIImpl implements FieldAPI {
     }
 
     /**
-     * This method tries to set an ES mapping for the field.
-     * In case of failure, we just log a warning and continue with the transaction
-     * @param field
+     * Tries to set the search-index mapping for a newly created field.
+     *
+     * <p>Which indices receive it is decided by the indexing API, which asks each search provider
+     * for the names it owns — resolving them here from the Elasticsearch pointer store would send
+     * an Elasticsearch name to OpenSearch as well, and would stop setting the mapping altogether
+     * once Elasticsearch is decommissioned.</p>
+     *
+     * <p>Runs after the field's transaction commits, so it never maps a field that a rollback
+     * then discards. On failure we only log a warning: a missing mapping must not surface as a
+     * failed save, and the next full reindex rebuilds it from the database.</p>
+     *
+     * @param structure the content type the field belongs to, used for logging
+     * @param field     the {@link Field} that was just created
      */
-    private void addESMappingForField(final Structure structure, final Field field) {
+    private void addSearchMappingForField(final Structure structure, final Field field) {
         try {
-            final IndiciesInfo indiciesInfo = APILocator.getIndiciesAPI().loadIndicies();
-            if (indiciesInfo != null){
-                if (UtilMethods.isSet(indiciesInfo.getLive())) {
-                    ESMappingUtilHelper.getInstance().addCustomMapping(field, indiciesInfo.getLive());
-                    Logger.debug(this.getClass(), () -> String.format(
-                            "Elasticsearch mapping set for Field: %s. Content type: %s on Index: %s",
-                            field.name(), structure.getName(), APILocator.getESIndexAPI()
-                                    .removeClusterIdFromName(indiciesInfo.getLive())));
-                }
-
-                if (UtilMethods.isSet(indiciesInfo.getWorking())) {
-                    ESMappingUtilHelper.getInstance().addCustomMapping(field, indiciesInfo.getWorking());
-                    Logger.debug(this.getClass(), () -> String.format(
-                            "Elasticsearch mapping set for Field: %s. Content type: %s on Index: %s",
-                            field.name(), structure.getName(), APILocator.getESIndexAPI()
-                                    .removeClusterIdFromName(indiciesInfo.getWorking())));
-                }
-            }
-
+            APILocator.getContentletIndexAPI().addCustomMappingForNewField(field);
+            Logger.debug(this.getClass(), () -> String.format(
+                    "Search mapping applied for Field: %s. Content type: %s — see the indexing log"
+                            + " for the per-provider outcome",
+                    field.name(), structure.getName()));
         } catch (Exception e) {
             Logger.warnAndDebug(this.getClass(), String.format(
-                    "Error trying to set Elasticsearch mapping for Field: %s. Content type: %s",
+                    "Error trying to set the search mapping for Field: %s. Content type: %s",
                     field.name(), structure.getName()), e);
         }
     }
@@ -518,7 +667,7 @@ public class FieldAPIImpl implements FieldAPI {
             }
 
         } catch (DotSecurityException e) {
-            Logger.error(this, "Error saving relationship for field: " + field.variable(), e);
+            Logger.warnAndDebug(this.getClass(), "Error saving relationship for field: " + field.variable(), e);
             throw e;
         } catch (Exception e) {
             //we need to capture any error found during relationship creation
@@ -1014,6 +1163,16 @@ public class FieldAPIImpl implements FieldAPI {
   @Override
   public void deRegisterFieldType(Field type) {
     throw new DotStateException("Not implemented");
+  }
+
+  @WrapInTransaction
+  @Override
+  public void delete(final FieldVariable fieldVar, final User user)
+          throws DotDataException, DotSecurityException, UniqueFieldValueDuplicatedException {
+    final Field field = fieldFactory.byId(fieldVar.fieldId());
+    final ContentType type = APILocator.getContentTypeAPI(user).find(field.contentTypeId());
+    APILocator.getPermissionAPI().checkPermission(type, PermissionLevel.EDIT_PERMISSIONS, user);
+    delete(fieldVar);
   }
 
   @WrapInTransaction

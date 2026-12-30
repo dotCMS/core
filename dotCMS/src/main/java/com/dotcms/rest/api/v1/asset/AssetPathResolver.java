@@ -70,7 +70,7 @@ public class AssetPathResolver {
             throws DotDataException, DotSecurityException {
 
         try {
-            Logger.debug(this, String.format("Resolving url: [%s] " , url));
+            Logger.debug(this, () -> String.format("Resolving url: [%s] " , url));
             final URI uri = new URI(url);
             final Optional<Host> siteByName = resolveHostByName(uri.getHost(), user);
             if(siteByName.isEmpty()){

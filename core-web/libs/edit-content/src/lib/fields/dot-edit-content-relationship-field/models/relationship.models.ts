@@ -1,3 +1,5 @@
+import { DotCMSContentlet } from '@dotcms/dotcms-models';
+
 /**
  * Constants defining the different types of relationships that can exist between content types.
  * These represent the cardinality of relationships in dotCMS.
@@ -70,27 +72,73 @@ export interface InitLoadParams {
 }
 
 /**
+ * The kinds of column the relationship field table renders; each gets its own cell and skeleton.
+ */
+export const TableColumnType = {
+    TEXT: 'text',
+    TITLE: 'title',
+    LANGUAGE: 'language',
+    STATUS: 'status',
+    IMAGE: 'image'
+} as const;
+
+export type TableColumnType = (typeof TableColumnType)[keyof typeof TableColumnType];
+
+/**
  * Interface representing a table column configuration for the relationship field table.
  *
  * @property nameField - The name of the field to display in the column.
  * @property header - The display header for the column.
- * @property type - The type of data in the column ('text', 'title', 'language', 'status', 'image').
+ * @property type - The kind of data in the column, one of {@link TableColumnType}.
  */
 export interface TableColumn {
     nameField: string;
     header: string;
-    type: 'text' | 'title' | 'language' | 'status' | 'image';
+    type: TableColumnType;
 }
 
 /**
- * The relationship settings the editor actually runs on, established once at the service edge.
+ * The relationship settings the editor actually runs on, established once when the field loads.
  *
  * `ContentTypeRelationshipField.relationships` is required by the type but arrives as raw HTTP
- * JSON, so `RelationshipFieldService.prepareField` validates it and publishes this instead.
- * Consumers read it from the store rather than reaching back into the field, which is what makes
- * the non-optional access safe: a field without a usable descriptor never reaches a loaded store.
+ * JSON, so `getRelationshipSettings` validates it and returns this instead.
+ * Consumers read it from the component's state rather than reaching back into the field, which is
+ * what makes the non-optional access safe: without a usable descriptor nothing can be added to the
+ * field.
  */
 export interface RelationshipDescriptor {
     cardinality: number;
     isParentField: boolean;
+}
+
+/**
+ * What a relationship field's own definition says about it, without any request.
+ */
+export interface RelationshipFieldSettings {
+    /** The related content type, by the variable the field names it with. */
+    contentTypeId: string;
+    relationships: RelationshipDescriptor;
+    selectionMode: SelectionMode;
+}
+
+/**
+ * The state of the relationship field component.
+ */
+export interface RelationshipFieldState {
+    /** Every related item, in order. What is saved comes from here, never from the rows on screen. */
+    data: DotCMSContentlet[];
+    /** The field's validated settings. Null until they are read, or when they are not usable. */
+    settings: RelationshipFieldSettings | null;
+    /**
+     * Whether the settings were read and are not usable. Not the same as `settings` being null: the
+     * wrapper reads the field's error before the field has its inputs.
+     */
+    isInvalid: boolean;
+    /**
+     * Whether the list shows every related item or only the first `RELATED_PAGE_SIZE`.
+     *
+     * Kept as state on purpose: derived from `data`, the table would collapse back to the first page
+     * whenever an item is added, removed or reordered.
+     */
+    showingAll: boolean;
 }

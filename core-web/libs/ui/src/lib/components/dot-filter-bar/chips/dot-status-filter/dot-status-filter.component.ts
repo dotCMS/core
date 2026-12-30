@@ -26,6 +26,7 @@ import {
 } from '../../../dot-chip-filter/constants';
 import { DotChipFilterComponent } from '../../../dot-chip-filter/dot-chip-filter.component';
 import { DotFilterListItemComponent } from '../../../dot-filter-list-item/dot-filter-list-item.component';
+import { DotCloseOnFilterRequestDirective } from '../../close-on-filter-request.directive';
 import { DOT_FILTER_FACADE } from '../../filter-facade.token';
 
 /**
@@ -47,6 +48,7 @@ import { DOT_FILTER_FACADE } from '../../filter-facade.token';
 @Component({
     selector: 'dot-status-filter',
     imports: [
+        DotCloseOnFilterRequestDirective,
         FormsModule,
         CheckboxModule,
         ListboxModule,

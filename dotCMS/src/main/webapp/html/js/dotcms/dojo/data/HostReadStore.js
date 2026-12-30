@@ -82,7 +82,26 @@ dojo.declare("dotcms.dojo.data.HostReadStore", null, {
 	},
 	
 	fetchItemByIdentity: function (request) {
-		HostAjax.fetchByIdentity(request.identity, dojo.hitch(this, this.fetchItemByIdentityCallback, request));
+		var callback = dojo.hitch(this, this.fetchItemByIdentityCallback, request);
+		fetch('/api/v1/site/' + encodeURIComponent(request.identity), { credentials: 'same-origin' })
+			.then(function (response) {
+				return response.ok ? response.json() : null;
+			})
+			.then(function (responseEntity) {
+				var site = responseEntity && responseEntity.entity;
+				// The site selects label and identify items by 'hostname' and 'identifier'
+				return site ? {
+					identifier: site.identifier,
+					hostname: site.siteName,
+					inode: site.inode,
+					aliases: site.aliases,
+					archived: site.archived,
+					live: site.live
+				} : null;
+			}, function () {
+				return null;
+			})
+			.then(callback);
 	},
 	
 	fetchItemByIdentityCallback: function (request, host) {

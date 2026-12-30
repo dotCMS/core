@@ -35,8 +35,9 @@ import com.dotcms.rest.PushPublisherJob;
 import com.dotmarketing.beans.Identifier;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.DotStateException;
+import com.dotmarketing.business.LayoutAPI;
 import com.dotmarketing.business.PermissionAPI;
-import com.dotmarketing.cms.login.factories.LoginFactory;
+import com.dotmarketing.db.LocalTransaction;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotRuntimeException;
 import com.dotmarketing.exception.DotSecurityException;
@@ -56,6 +57,7 @@ import com.dotmarketing.util.json.JSONException;
 import com.dotmarketing.util.json.JSONObject;
 import com.liferay.portal.language.LanguageException;
 import com.liferay.portal.language.LanguageUtil;
+import com.dotmarketing.util.PortletID;
 import com.liferay.portal.model.User;
 import com.liferay.util.StringPool;
 import io.vavr.control.Try;
@@ -112,11 +114,24 @@ public class RemotePublishAjaxAction extends AjaxAction {
     public static final String ADD_ALL_CATEGORIES_TO_BUNDLE_KEY = "CAT";
     public static final String STANDARD_DATE_FORMAT = "yyyy-MM-dd-H-m";
 
+    /** Tools that give access to the publishing queue: {@code publishing-queue} or {@code publishing-queue-beta}. */
+    private static final List<String> PUBLISHING_QUEUE_PORTLETS =
+            List.of(PortletID.PUBLISHING_QUEUE.toString(), PortletID.PUBLISHING_QUEUE_BETA.toString());
+
     @Override
 	public void action(HttpServletRequest request, HttpServletResponse response) throws ServletException, IOException {
 		return;
 	}
 
+	/**
+	 * Runs the command named in the URI. Only a back-end user or a CMS Administrator may run any
+	 * command; anyone else gets a 401. Each command then checks what it needs on its own.
+	 *
+	 * @param request  the HTTP request
+	 * @param response the HTTP response
+	 * @throws ServletException if the command cannot be dispatched
+	 * @throws IOException      if the response cannot be written
+	 */
 	@Override
 	public void service(HttpServletRequest request, HttpServletResponse response) throws ServletException, IOException {
 		Map<String, String> map = getURIParams();
@@ -128,19 +143,6 @@ public class RemotePublishAjaxAction extends AjaxAction {
 		try{
 			// Check permissions if the user has access to the CMS Maintenance Portlet
 			if (user == null) {
-				String userName = map.get("u") !=null
-					? map.get("u")
-						: map.get("user") !=null
-							? map.get("user")
-								: null;
-
-				String password = map.get("p") !=null
-					? map.get("p")
-							: map.get("passwd") !=null
-								? map.get("passwd")
-									: null;
-
-				LoginFactory.doLogin(userName, password, false, request, response);
 				user = (User) request.getSession().getAttribute(WebKeys.CMS_USER);
                 //Set the logged user in order to make it available from this action using the getUser() method
                 if ( user != null ) {
@@ -155,6 +157,11 @@ public class RemotePublishAjaxAction extends AjaxAction {
 					response.sendError(401);
 					return;
 				}
+			}
+			if (!isBackEndUserOrAdmin(user)) {
+				Logger.debug(this.getClass(), () -> "Remote publishing command refused: the user is not a back-end user");
+				response.sendError(HttpServletResponse.SC_UNAUTHORIZED);
+				return;
 			}
 		}
 		catch(Exception e){
@@ -219,14 +226,21 @@ public class RemotePublishAjaxAction extends AjaxAction {
 
 
 
-            // Lists of Environments to push to
+            // Lists of Environments to push to: only the ones the user may use
+            final PermissionAPI permissionAPI = APILocator.getPermissionAPI();
             for (String envId : whereToSend) {
             	Environment e = APILocator.getEnvironmentAPI().findEnvironmentById(envId);
 
-            	if(e!=null) {
+            	if (e != null && permissionAPI.doesUserHavePermission(e, PermissionAPI.PERMISSION_USE, getUser())) {
             		envsToSendTo.add(e);
             	}
 			}
+
+            if (envsToSendTo.isEmpty()) {
+                Logger.debug(this.getClass(), () -> "Publish refused: no environment the user may use");
+                response.sendError(HttpServletResponse.SC_FORBIDDEN);
+                return;
+            }
 
             //Put the selected environments in session in order to have the list of the last selected environments
             request.getSession().setAttribute( WebKeys.SELECTED_ENVIRONMENTS + getUser().getUserId(), envsToSendTo );
@@ -260,6 +274,7 @@ public class RemotePublishAjaxAction extends AjaxAction {
 
             if ( _iWantTo.equals( RemotePublishAjaxAction.DIALOG_ACTION_PUBLISH ) || _iWantTo.equals( RemotePublishAjaxAction.DIALOG_ACTION_PUBLISH_AND_EXPIRE ) ) {
             	Bundle bundle = new Bundle(null, publishDate, null, getUser().getUserId(), forcePush,filterKey);
+            	bundle.setPushedBy(getUser().getUserId());
             	APILocator.getBundleAPI().saveBundle(bundle, envsToSendTo);
 
                 responseMap = publisherAPI.addContentsToPublish( ids, bundle.getId(), publishDate, getUser() );
@@ -271,6 +286,7 @@ public class RemotePublishAjaxAction extends AjaxAction {
                                     currentTimeZone, STANDARD_DATE_FORMAT);
 
                     Bundle bundle = new Bundle(null, publishDate, expireDate, getUser().getUserId(), forcePush,filterKey);
+                    bundle.setPushedBy(getUser().getUserId());
                 	APILocator.getBundleAPI().saveBundle(bundle, envsToSendTo);
 
                     responseMap = publisherAPI.addContentsToUnpublish( ids, bundle.getId(), expireDate, getUser() );
@@ -303,7 +319,9 @@ public class RemotePublishAjaxAction extends AjaxAction {
 	 * Allows users to re-send either failed or successful bundles to the
 	 * specified publishing environments. In order to do this, the bundle is
 	 * sent once again to the publisher queue job which will try to remote
-	 * publish it.
+	 * publish it. Every asset the user included in the bundle is queued again,
+	 * or none of them: a bundle with any asset the user may not add is reported
+	 * as not retried.
 	 * 
 	 * @param request
 	 *            - The {@link HttpServletRequest} object.
@@ -318,6 +336,10 @@ public class RemotePublishAjaxAction extends AjaxAction {
 	 *             An error occurred when internationalizing error messages.
 	 */
     public void retry ( HttpServletRequest request, HttpServletResponse response ) throws IOException, DotPublisherException, LanguageException {
+        if (!hasPublishingQueueAccess(getUser())) {
+            response.sendError(HttpServletResponse.SC_UNAUTHORIZED);
+            return;
+        }
         PublisherAPI publisherAPI = PublisherAPI.getInstance();
         PublishAuditAPI publishAuditAPI = PublishAuditAPI.getInstance();
 
@@ -371,6 +393,17 @@ public class RemotePublishAjaxAction extends AjaxAction {
                 PublisherConfig configStatic = new PublisherConfig();
                 configStatic.setId(bundleId);
                 configStatic.setOperation(readConfig.getOperation());
+
+                //Whoever retries the bundle is now who pushed it
+                final String retryingUserId = getUser().getUserId();
+                Try.run(() -> {
+                    final Bundle staticBundle = APILocator.getBundleAPI().getBundleById(bundleId);
+                    if (staticBundle != null) {
+                        staticBundle.setPushedBy(retryingUserId);
+                        APILocator.getBundleAPI().updateBundle(staticBundle);
+                    }
+                }).onFailure(e -> Logger.warnAndDebug(this.getClass(),
+                        "Could not record who retried bundle " + bundleId, e));
 
                 //Clean the number of tries, we want to try it again
                 auditHistory.setNumTries( 0 );
@@ -453,17 +486,8 @@ public class RemotePublishAjaxAction extends AjaxAction {
 					appendMessage(responseMessage, "publisher_retry.error.not.found", bundleId, true);
 					continue;
 				}
-                if (status.getStatus().equals(Status.SUCCESS) || status.getStatus()
-                        .equals(Status.SUCCESS_WITH_WARNINGS)) {
-					bundle.setForcePush(Boolean.TRUE);
-				} else {
-					bundle.setForcePush(isForcePush);
-				}
-                APILocator.getBundleAPI().updateBundle( bundle );
-
-                //Clean the number of tries, we want to try it again
-                auditHistory.setNumTries( 0 );
-                publishAuditAPI.updatePublishAuditStatus( bundle.getId(), status.getStatus(), auditHistory, true );
+                final boolean forcePushOnRetry = status.getStatus().equals(Status.SUCCESS)
+                        || status.getStatus().equals(Status.SUCCESS_WITH_WARNINGS) || isForcePush;
 
                 //Get the identifiers on this bundle
                 HashSet<String> identifiers = new HashSet<>();
@@ -472,18 +496,23 @@ public class RemotePublishAjaxAction extends AjaxAction {
 
                 if ( assets != null && !assets.isEmpty() ) {
                     for ( ManifestInfo asset : assets ) {
-                        identifiers.add( asset.id() );
+                        identifiers.add( asset.queueAssetId() );
                     }
                 }
-                
-                //Now depending of the operation lets add it to the queue job
-                if ( config.getOperation().equals( PushPublisherConfig.Operation.PUBLISH ) ) {
-					publisherAPI.addContentsToPublish(new ArrayList<>(identifiers), bundleId, new Date(),
-							getUser(), deliveryStrategy);
-				} else {
-					publisherAPI.addContentsToUnpublish(new ArrayList<>(identifiers), bundleId, new Date(),
-							getUser(), deliveryStrategy);
-				}
+
+                //Every asset of the bundle or none, so the bundle is never re-sent in part. The
+                //bundle and its audit record are updated only once every asset was added, in the
+                //same transaction, so a refused retry changes nothing
+                final Map<String, Object> queueResult = queueAndResetBundle( bundle, forcePushOnRetry,
+                        new ArrayList<>( identifiers ), config.getOperation(), deliveryStrategy,
+                        auditHistory, status );
+                final Object queueErrors = queueResult != null ? queueResult.get( "errors" ) : null;
+                if ( queueErrors instanceof Integer && (Integer) queueErrors > 0 ) {
+                    Logger.debug( this.getClass(), () -> "Bundle " + bundleId + " was not retried: "
+                            + queueErrors + " of its assets could not be added to the Publishing Queue" );
+                    appendMessage( responseMessage, "publisher_retry.error.adding.to.queue", bundleId, true );
+                    continue;
+                }
                 //Success...
                 appendMessage( responseMessage, "publisher_retry.success", bundleId, false );
             } catch ( Exception e ) {
@@ -495,7 +524,9 @@ public class RemotePublishAjaxAction extends AjaxAction {
     }
 
     /**
-     * Downloads a Bundle file for a given bundle id.
+     * Downloads the compressed file of the bundle named by the {@code bid} URI parameter. The id
+     * must be a plain bundle id; when it is not, or there is no archive for it in the bundles
+     * directory, the response is a 404.
      *
      * @param request  HttpRequest
      * @param response HttpResponse
@@ -512,43 +543,23 @@ public class RemotePublishAjaxAction extends AjaxAction {
 			response.sendError(401);
 			return;
 		}
-        Map<String, String> map = getURIParams();
-        response.setContentType( "application/x-tgz" );
+        final Map<String, String> map = getURIParams();
+        final String bid = map.get( "bid" );
 
-        String bid = map.get( "bid" );
-
-        PublisherConfig config = new PublisherConfig();
-        config.setId( bid );
-        File bundleRoot = BundlerUtil.getBundleRoot( config );
-
-        ArrayList<File> list = new ArrayList<>( 1 );
-        list.add( bundleRoot );
-        File bundle = new File( bundleRoot + File.separator + ".." + File.separator + config.getId() + ".tar.gz" );
-        if ( !bundle.exists() ) {
-            response.sendError( 500, "No Bundle Found" );
+        final Optional<File> bundle = BundlerUtil.findBundleArchive( bid );
+        if ( bundle.isEmpty() ) {
+            response.sendError( HttpServletResponse.SC_NOT_FOUND, "No Bundle Found" );
             return;
         }
 
-        response.setHeader( "Content-Disposition", "attachment; filename=" + config.getId() + ".tar.gz" );
-        BufferedInputStream in = null;
+        response.setContentType( "application/x-tgz" );
+        response.setHeader( "Content-Disposition", "attachment; filename=" + bundle.get().getName().replaceAll( "[^\\w.-]", "_" ) );
+        response.setContentLengthLong( bundle.get().length() );
         try {
-            in = new BufferedInputStream( Files.newInputStream(bundle.toPath()) );
-            byte[] buf = new byte[4096];
-            int len;
-
-            while ( (len = in.read( buf, 0, buf.length )) != -1 ) {
-                response.getOutputStream().write( buf, 0, len );
-            }
+            Files.copy( bundle.get().toPath(), response.getOutputStream() );
         } catch ( Exception e ) {
             Logger.warn( this.getClass(), "Error Downloading Bundle.", e );
-        } finally {
-            try {
-                in.close();
-            } catch ( Exception ex ) {
-                Logger.warn( this.getClass(), "Error Closing Stream.", ex );
-            }
         }
-        return;
     }
 
     /**
@@ -740,6 +751,49 @@ public class RemotePublishAjaxAction extends AjaxAction {
     }
 
     /**
+     * Adds every asset of the bundle again, or none of them, and only when all of them were added
+     * sets the bundle's force flag and resets its number of tries, all in one transaction, so a
+     * refused retry leaves the bundle and its audit record as they were.
+     *
+     * @param bundle           the bundle being retried
+     * @param forcePush        the force flag the bundle is sent with
+     * @param identifiers      the assets the user included in the bundle
+     * @param operation        publish or unpublish
+     * @param deliveryStrategy which endpoints the bundle is sent to
+     * @param auditHistory     the bundle's audit history
+     * @param status           the bundle's audit status
+     * @return the summary of adding the assets; its {@code errors} count is above zero when none
+     *         was added
+     * @throws Exception when the assets could not be added or the bundle could not be updated
+     */
+    private Map<String, Object> queueAndResetBundle(final Bundle bundle, final boolean forcePush,
+            final List<String> identifiers, final PublisherConfig.Operation operation,
+            final DeliveryStrategy deliveryStrategy, final PublishAuditHistory auditHistory,
+            final PublishAuditStatus status) throws Exception {
+        final User user = getUser();
+        return LocalTransaction.wrapReturn(() -> {
+            final PublisherAPI publisherAPI = PublisherAPI.getInstance();
+            final Map<String, Object> queueResult =
+                    operation.equals(PublisherConfig.Operation.PUBLISH)
+                            ? publisherAPI.addContentsToPublish(identifiers, bundle.getId(),
+                                    new Date(), user, deliveryStrategy, true)
+                            : publisherAPI.addContentsToUnpublish(identifiers, bundle.getId(),
+                                    new Date(), user, deliveryStrategy, true);
+            final Object errors = queueResult != null ? queueResult.get("errors") : null;
+            if (!(errors instanceof Integer && (Integer) errors > 0)) {
+                // Whoever retries the bundle is now who pushed it
+                bundle.setForcePush(forcePush);
+                bundle.setPushedBy(user.getUserId());
+                APILocator.getBundleAPI().updateBundle(bundle);
+                auditHistory.setNumTries(0);
+                PublishAuditAPI.getInstance().updatePublishAuditStatus(bundle.getId(),
+                        status.getStatus(), auditHistory, true);
+            }
+            return queueResult;
+        });
+    }
+
+    /**
      * Verifies what we were doing to the current bundle, it was received for this server?, or this server is trying to send it....,
      * we don't want to retry bundles we received.
      *
@@ -784,10 +838,13 @@ public class RemotePublishAjaxAction extends AjaxAction {
 
     /**
      * Adds to an specific given bundle a given asset.
-     * <br/>If the given bundle does not exist a new onw will be created with that name
+     * <br/>If the given bundle does not exist a new onw will be created with that name.
+     * <br/>A bundle found by id must belong to the caller, unless the caller is a CMS
+     * Administrator; otherwise the request is answered with 403 and nothing is added.
      *
      * @param request  HttpRequest
      * @param response HttpResponse
+     * @throws IOException when the response cannot be written
      */
     public void addToBundle ( HttpServletRequest request, HttpServletResponse response ) throws IOException {
 
@@ -802,6 +859,14 @@ public class RemotePublishAjaxAction extends AjaxAction {
           
           // try by ID
           Bundle bundle=APILocator.getBundleAPI().getBundleById( bundleId );
+          if (bundle != null) {
+              try {
+                  APILocator.getBundleAPI().checkCanModifyBundle(bundle, getUser());
+              } catch (final DotSecurityException e) {
+                  response.sendError(HttpStatus.SC_FORBIDDEN);
+                  return;
+              }
+          }
           
           // if nothing, try by name
           if(bundle==null) {
@@ -946,30 +1011,41 @@ public class RemotePublishAjaxAction extends AjaxAction {
             request.getSession().removeAttribute( WebKeys.SELECTED_BUNDLE + getUser().getUserId() );
 
             final Bundle bundle = bundleAPI.getBundleById(bundleId);
-            bundle.setForcePush(forcePush);
-            bundle.setFilterKey(filterKey);
-            bundleAPI.saveBundleEnvironments(bundle, envsToSendTo);
-
-            if ( iWantTo.equals( RemotePublishAjaxAction.DIALOG_ACTION_PUBLISH )) {
-            	bundle.setPublishDate(publishDate);
-                bundleAPI.updateBundle(bundle);
-             	publisherAPI.publishBundleAssets(bundle.getId(), publishDate);
-            } else if (iWantTo.equals(RemotePublishAjaxAction.DIALOG_ACTION_EXPIRE) && UtilMethods.isSet(contentPushExpireDate) && UtilMethods.isSet(contentPushExpireTime)) {
-                final Date expireDate = DateUtil
-                        .convertDate(contentPushExpireDate + "-" + contentPushExpireTime,
-                                currentTimeZone, STANDARD_DATE_FORMAT);
-                bundle.setExpireDate(expireDate);
-                bundleAPI.updateBundle(bundle);
-                publisherAPI.unpublishBundleAssets(bundle.getId(), expireDate);
-            } else if (iWantTo.equals(RemotePublishAjaxAction.DIALOG_ACTION_PUBLISH_AND_EXPIRE) && UtilMethods.isSet(contentPushExpireDate) && UtilMethods.isSet(contentPushExpireTime)) {
-                final Date expireDate = DateUtil
-                        .convertDate(contentPushExpireDate + "-" + contentPushExpireTime,
-                                currentTimeZone, STANDARD_DATE_FORMAT);
-                bundle.setPublishDate(publishDate);
-                bundle.setExpireDate(expireDate);
-                bundleAPI.updateBundle(bundle);
-                publisherAPI.publishAndExpireBundleAssets(bundle.getId(), publishDate, expireDate, getUser());
+            if (!canPushBundle(bundle, getUser())) {
+                Logger.debug(this.getClass(), () -> "Push of bundle refused for user " + getUser().getUserId());
+                response.sendError(HttpServletResponse.SC_FORBIDDEN);
+                return;
             }
+            // the bundle's environments, dates and scheduled assets are saved together: a refused
+            // asset leaves none of them changed
+            LocalTransaction.wrapReturn(() -> {
+                bundle.setForcePush(forcePush);
+                bundle.setFilterKey(filterKey);
+                bundle.setPushedBy(getUser().getUserId());
+                bundleAPI.saveBundleEnvironments(bundle, envsToSendTo);
+
+                if ( iWantTo.equals( RemotePublishAjaxAction.DIALOG_ACTION_PUBLISH )) {
+                	bundle.setPublishDate(publishDate);
+                    bundleAPI.updateBundle(bundle);
+                 	publisherAPI.publishBundleAssets(bundle.getId(), publishDate);
+                } else if (iWantTo.equals(RemotePublishAjaxAction.DIALOG_ACTION_EXPIRE) && UtilMethods.isSet(contentPushExpireDate) && UtilMethods.isSet(contentPushExpireTime)) {
+                    final Date expireDate = DateUtil
+                            .convertDate(contentPushExpireDate + "-" + contentPushExpireTime,
+                                    currentTimeZone, STANDARD_DATE_FORMAT);
+                    bundle.setExpireDate(expireDate);
+                    bundleAPI.updateBundle(bundle);
+                    publisherAPI.unpublishBundleAssets(bundle.getId(), expireDate);
+                } else if (iWantTo.equals(RemotePublishAjaxAction.DIALOG_ACTION_PUBLISH_AND_EXPIRE) && UtilMethods.isSet(contentPushExpireDate) && UtilMethods.isSet(contentPushExpireTime)) {
+                    final Date expireDate = DateUtil
+                            .convertDate(contentPushExpireDate + "-" + contentPushExpireTime,
+                                    currentTimeZone, STANDARD_DATE_FORMAT);
+                    bundle.setPublishDate(publishDate);
+                    bundle.setExpireDate(expireDate);
+                    bundleAPI.updateBundle(bundle);
+                    publisherAPI.publishAndExpireBundleAssets(bundle.getId(), publishDate, expireDate, getUser());
+                }
+                return null;
+            });
             final Map<String, Object> dataMap = Map.of("deliveryStrategy", DeliveryStrategy.ALL_ENDPOINTS);
             publisherAPI.firePublisherQueueNow(dataMap);
         } catch (final Exception e) {
@@ -1073,7 +1149,7 @@ public class RemotePublishAjaxAction extends AjaxAction {
                             } catch ( DotSecurityException e ) {
                                 Logger.error( getClass(), "User: " + getUser() + " does not have permission to access folder. Folder identifier: " + assetId );
                             } catch ( DotDataException e ) {
-                                Logger.info( getClass(), "FolderAPI.find(): Identifier is null" );
+                                Logger.debug( getClass(), "FolderAPI.find(): Identifier is null" );
                             }
 
                             if ( folder != null && UtilMethods.isSet( folder.getInode() ) ) {
@@ -1128,4 +1204,55 @@ public class RemotePublishAjaxAction extends AjaxAction {
     	return false;
     }
 
+
+    /**
+     * Tells whether the user may run the remote-publishing commands at all: a back-end user or a
+     * CMS Administrator.
+     *
+     * @param user the user sending the command
+     * @return {@code true} for a back-end user or a CMS Administrator
+     * @throws DotDataException if the user's roles cannot be read
+     */
+    private boolean isBackEndUserOrAdmin(final User user) throws DotDataException {
+        return user.isBackendUser() || APILocator.getUserAPI().isCMSAdmin(user);
+    }
+
+    /**
+     * Tells whether the user holds one of the tools that give access to the publishing queue
+     * (a CMS Administrator always does).
+     *
+     * @param user the user sending the command
+     * @return {@code true} when the user may work on the publishing queue
+     */
+    private boolean hasPublishingQueueAccess(final User user) {
+        final LayoutAPI layoutAPI = APILocator.getLayoutAPI();
+        try {
+            if (APILocator.getUserAPI().isCMSAdmin(user)) {
+                return true;
+            }
+            for (final String portletId : PUBLISHING_QUEUE_PORTLETS) {
+                if (layoutAPI.doesUserHaveAccessToPortlet(portletId, user)) {
+                    return true;
+                }
+            }
+        } catch (final DotDataException e) {
+            Logger.error(this.getClass(), "Unable to read the user's tools: " + e.getMessage(), e);
+        }
+        return false;
+    }
+
+    /**
+     * Tells whether the user may send an existing bundle: its owner, a CMS Administrator or a user
+     * with access to the publishing queue.
+     *
+     * @param bundle the bundle to send, {@code null} when it does not exist
+     * @param user   the user sending the command
+     * @return {@code true} when the bundle exists and the user may send it
+     */
+    private boolean canPushBundle(final Bundle bundle, final User user) {
+        if (bundle == null) {
+            return false;
+        }
+        return user.getUserId().equals(bundle.getOwner()) || hasPublishingQueueAccess(user);
+    }
 }

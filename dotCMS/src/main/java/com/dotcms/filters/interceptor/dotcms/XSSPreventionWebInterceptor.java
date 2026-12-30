@@ -27,13 +27,12 @@ public class XSSPreventionWebInterceptor implements WebInterceptor {
   // All paths needs to be in lower case as the URI is lowercase before to be evaluated
   private static final String[] XSS_PROTECTED_PATHS_DEFAULT ={
           "\\A/html/", 
-          "\\A/c/", 
+          "\\A/c(/|$)", 
           "\\A/servlets", 
           "\\A/servlet/",
-          "\\A/dwr/",
+          "\\A/dwr(/|$)",
           "\\A/dotajaxdirector", 
           "\\A/dotscheduledjobs", 
-          "\\A/jsontags/", 
           "\\A/edit/"
       };
 
@@ -58,13 +57,26 @@ public class XSSPreventionWebInterceptor implements WebInterceptor {
     protectedPaths = Config.getStringArrayProperty(XSS_PROTECTED_PATHS, XSS_PROTECTED_PATHS_DEFAULT);
   }
 
+  /**
+   * Lets the request through when its referer check passes. When it fails, a logged-in user
+   * requesting the back-end entry point, {@code /c} itself or any path under {@code /c/}, gets a
+   * page that sends the browser to {@code /dotAdmin/}; this covers a user who types or bookmarks
+   * {@code /c}, which sends no Referer. Every other request that fails the check gets the 401 page.
+   *
+   * @param request the incoming request
+   * @param response the response, written to when the referer check fails
+   * @return {@link Result#NEXT} when the referer check passes, otherwise
+   *         {@link Result#SKIP_NO_CHAIN}
+   * @throws IOException if the response cannot be written
+   */
   @Override
   public Result intercept(final HttpServletRequest request, HttpServletResponse response) throws IOException {
 
     Result result = Result.NEXT;
     if(!securityUtils.validateReferer(request)) {
-      
-      if(PortalUtil.getUser(request)!=null && request.getRequestURI().startsWith("/c/")) {
+
+      final String uri = request.getRequestURI();
+      if(PortalUtil.getUser(request)!=null && ("/c".equals(uri) || uri.startsWith("/c/"))) {
         try(PrintWriter writer = response.getWriter()){
           response.setContentType("text/html");
           writer.append("<html><head>");

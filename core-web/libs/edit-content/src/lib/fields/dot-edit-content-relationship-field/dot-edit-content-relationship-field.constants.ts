@@ -1,4 +1,4 @@
-import { RelationshipTypes, TableColumn } from './models/relationship.models';
+import { RelationshipTypes, TableColumn, TableColumnType } from './models/relationship.models';
 
 /**
  * Maps cardinality numbers to RelationshipTypes enum values.
@@ -25,15 +25,24 @@ export const RELATIONSHIP_OPTIONS = {
 export const SHOW_FIELDS_VARIABLE_KEY = 'showFields';
 
 export const DEFAULT_RELATIONSHIP_COLUMNS: TableColumn[] = [
-    { nameField: 'title', header: 'Title', type: 'title' },
-    { nameField: 'language', header: 'Language', type: 'language' },
-    { nameField: 'status', header: 'Status', type: 'status' }
+    { nameField: 'title', header: 'Title', type: TableColumnType.TITLE },
+    { nameField: 'language', header: 'Language', type: TableColumnType.LANGUAGE },
+    { nameField: 'status', header: 'Status', type: TableColumnType.STATUS }
 ];
 
-export const SPECIAL_FIELDS = {
-    title: 'title',
-    language: 'language',
-    status: 'status'
+export const SPECIAL_FIELDS: Record<string, TableColumnType | undefined> = {
+    title: TableColumnType.TITLE,
+    language: TableColumnType.LANGUAGE,
+    status: TableColumnType.STATUS
 };
 
 export const STATIC_COLUMNS = 2;
+
+/**
+ * Related items shown before the author asks for all of them. The Key/Value field and the
+ * site/folder selector use the same number.
+ */
+export const RELATED_PAGE_SIZE = 40;
+
+/** Shown under the field when its definition does not say what it relates. */
+export const RELATIONSHIP_FIELD_INVALID = 'dot.edit.content.field.relationship.invalid';

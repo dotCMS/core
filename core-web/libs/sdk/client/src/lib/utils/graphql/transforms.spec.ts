@@ -316,4 +316,44 @@ describe('GraphQL Parser', () => {
 
         expect(pageEntity?.page.styleEditorSchemas).toEqual(schemas);
     });
+
+    it('skips null contentlets so one unresolved contentlet does not fail the page', () => {
+        const graphqlResponse = {
+            page: {
+                title: 'partial',
+                url: '/partial',
+                identifier: 'id',
+                containers: [
+                    {
+                        path: '//demo.dotcms.com/application/containers/default/',
+                        identifier: 'container-id',
+                        containerStructures: [],
+                        containerContentlets: [
+                            {
+                                uuid: 'uuid-1',
+                                contentlets: [
+                                    { identifier: 'a', _map: { title: 'A' } },
+                                    null,
+                                    { identifier: 'c', _map: { title: 'C' } }
+                                ]
+                            },
+                            { uuid: 'uuid-2', contentlets: null }
+                        ]
+                    }
+                ]
+            }
+        };
+
+        const pageEntity = graphqlToPageEntity(
+            graphqlResponse.page as unknown as DotCMSGraphQLPage
+        );
+        const contentlets =
+            pageEntity?.containers['//demo.dotcms.com/application/containers/default/'].contentlets;
+
+        expect(contentlets?.['uuid-1']).toEqual([
+            { identifier: 'a', title: 'A' },
+            { identifier: 'c', title: 'C' }
+        ]);
+        expect(contentlets?.['uuid-2']).toEqual([]);
+    });
 });

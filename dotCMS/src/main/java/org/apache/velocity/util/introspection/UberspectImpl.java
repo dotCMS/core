@@ -96,7 +96,7 @@ public class UberspectImpl implements Uberspect
         {
             if (Logger.isDebugEnabled(this.getClass()))
             {
-                Logger.debug(this,"The iterative object in the #foreach() loop at " +
+                Logger.debug(this,() -> "The iterative object in the #foreach() loop at " +
                            i + " is of type java.util.Iterator.  Because " +
                            "it is not resettable, if used in more than once it " +
                            "may lead to unexpected results.");
@@ -107,7 +107,7 @@ public class UberspectImpl implements Uberspect
         {
             if (Logger.isDebugEnabled(this.getClass()))
             {
-                Logger.debug(this,"The iterative object in the #foreach() loop at " +
+                Logger.debug(this,() -> "The iterative object in the #foreach() loop at " +
                            i + " is of type java.util.Enumeration.  Because " +
                            "it is not resettable, if used in more than once it " +
                            "may lead to unexpected results.");
@@ -142,7 +142,7 @@ public class UberspectImpl implements Uberspect
                 }
                 else
                 {
-                    Logger.debug(this,"iterator() method of reference in #foreach loop at "
+                    Logger.debug(this,() -> "iterator() method of reference in #foreach loop at "
                               + i + " does not return a true Iterator.");
                 }
             }
@@ -153,7 +153,7 @@ public class UberspectImpl implements Uberspect
         }
 
         /*  we have no clue what this is  */
-        Logger.debug(this,"Could not determine type of iterator in #foreach loop at " + i);
+        Logger.debug(this,() -> "Could not determine type of iterator in #foreach loop at " + i);
 
         return null;
     }

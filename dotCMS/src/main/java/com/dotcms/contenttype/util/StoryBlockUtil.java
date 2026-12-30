@@ -111,7 +111,7 @@ public class StoryBlockUtil {
             return OptionalInt.empty();
         } catch (Exception e) {
             Logger.debug(StoryBlockUtil.class,
-                    "Unable to extract charCount from Story Block JSON: " + e.getMessage());
+                    () -> "Unable to extract charCount from Story Block JSON: " + e.getMessage());
             return OptionalInt.empty();
         }
     }

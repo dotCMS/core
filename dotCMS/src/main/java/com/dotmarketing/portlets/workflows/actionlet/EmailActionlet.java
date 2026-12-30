@@ -124,11 +124,11 @@ public class EmailActionlet extends WorkFlowActionlet {
             ctx.put("nextStepName", processor.getNextStep().getName());
             if(UtilMethods.isSet(processor.getTask())) {
                 ctx.put("workflowTaskTitle", UtilMethods.isSet(processor.getTask().getTitle()) ? processor.getTask().getTitle() : processor.getContentlet().getTitle());
-                ctx.put("modDate", processor.getTask().getModDate());
+                ctx.put("modDate", UtilMethods.detached(processor.getTask().getModDate()));
             }
             else {
                 ctx.put("workflowTaskTitle",  processor.getContentlet().getTitle());
-                ctx.put("modDate",  processor.getContentlet().getModDate());
+                ctx.put("modDate", UtilMethods.detached(processor.getContentlet().getModDate()));
             }
             ctx.put("contentType", processor.getContentlet().getContentType());
 
@@ -140,7 +140,7 @@ public class EmailActionlet extends WorkFlowActionlet {
             if(UtilMethods.isSet(condition)){
                 condition = VelocityUtil.eval(condition, ctx);
                 if(UtilMethods.isSet(condition) && condition.indexOf("false")>-1){
-                    Logger.info(this.getClass(), processor.getAction().getName()  + " email condition contains false, skipping email send");
+                    Logger.debug(this.getClass(), () -> processor.getAction().getName()  + " email condition contains false, skipping email send");
                     return;
                 }
             }

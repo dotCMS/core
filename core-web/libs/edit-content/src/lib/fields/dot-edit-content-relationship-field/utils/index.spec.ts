@@ -3,6 +3,7 @@ import { createFakeRelationshipField } from '@dotcms/utils-testing';
 import {
     getSelectionModeByCardinality,
     getContentTypeIdFromRelationship,
+    getRelationshipSettings,
     needsCardinalityConstraintCheck
 } from './index';
 
@@ -132,6 +133,83 @@ describe('Relationship Field Utils', () => {
 
             const result = getContentTypeIdFromRelationship(field);
             expect(result).toBeNull();
+        });
+    });
+
+    describe('getRelationshipSettings', () => {
+        it('publishes the cardinality and parent role the field carries', () => {
+            const field = createFakeRelationshipField({
+                variable: 'relationship_field',
+                relationships: {
+                    cardinality: 0,
+                    isParentField: false,
+                    velocityVar: 'child-ct.relationship_field'
+                }
+            });
+
+            const result = getRelationshipSettings(field);
+
+            expect(result.relationships).toEqual({ cardinality: 0, isParentField: false });
+        });
+
+        it('defaults isParentField to true when the server omits it', () => {
+            const field = createFakeRelationshipField({
+                variable: 'relationship_field',
+                relationships: {
+                    cardinality: 1,
+                    velocityVar: 'child-ct.relationship_field'
+                } as never
+            });
+
+            const result = getRelationshipSettings(field);
+
+            // The parent side is what the editor assumed before the descriptor existed, so a
+            // payload without the flag keeps behaving exactly as it always has.
+            expect(result.relationships).toEqual({ cardinality: 1, isParentField: true });
+        });
+
+        it('rejects a field whose relationships the server left out', () => {
+            const field = createFakeRelationshipField({
+                variable: 'relationship_field',
+                relationships: undefined
+            });
+
+            // The field shows this as an error, and nothing can be added to it.
+            expect(() => getRelationshipSettings(field)).toThrow(
+                'Invalid field: missing cardinality'
+            );
+        });
+
+        it('derives the selection mode from the descriptor', () => {
+            // Cardinality 1 is MANY_TO_MANY, the only relationship a child side may multi-select.
+            const field = createFakeRelationshipField({
+                variable: 'relationship_field',
+                relationships: {
+                    cardinality: 1,
+                    isParentField: false,
+                    velocityVar: 'child-ct.relationship_field'
+                }
+            });
+
+            const result = getRelationshipSettings(field);
+
+            expect(result.selectionMode).toBe('multiple');
+        });
+
+        it('keeps the child side single for anything other than many-to-many', () => {
+            // Cardinality 0 is ONE_TO_MANY: one parent, many children, so a child picks one.
+            const field = createFakeRelationshipField({
+                variable: 'relationship_field',
+                relationships: {
+                    cardinality: 0,
+                    isParentField: false,
+                    velocityVar: 'child-ct.relationship_field'
+                }
+            });
+
+            const result = getRelationshipSettings(field);
+
+            expect(result.selectionMode).toBe('single');
         });
     });
 

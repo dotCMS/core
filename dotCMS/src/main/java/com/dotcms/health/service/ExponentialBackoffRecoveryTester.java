@@ -40,7 +40,7 @@ public class ExponentialBackoffRecoveryTester {
      */
     public void startRecoveryTesting(String checkName, Supplier<Boolean> recoveryTest, Consumer<String> onRecovery) {
         if (activeTests.containsKey(checkName)) {
-            Logger.debug(this, "Recovery testing already active for: " + checkName);
+            Logger.debug(this, () -> "Recovery testing already active for: " + checkName);
             return;
         }
         
@@ -98,7 +98,7 @@ public class ExponentialBackoffRecoveryTester {
             }
             
             try {
-                Logger.debug(this, String.format(
+                Logger.debug(this, () -> String.format(
                     "Recovery test attempt #%d for '%s'",
                     session.attempts + 1, session.checkName
                 ));
@@ -152,11 +152,11 @@ public class ExponentialBackoffRecoveryTester {
         Logger.info(this, "Shutting down exponential backoff recovery tester");
         
         // Cancel all scheduled recovery tests
-        Logger.debug(this, String.format("Cancelling %d active recovery tests", activeTests.size()));
+        Logger.debug(this, () -> String.format("Cancelling %d active recovery tests", activeTests.size()));
         for (RecoveryTestSession session : activeTests.values()) {
             if (session.currentTask != null && !session.currentTask.isDone()) {
                 session.currentTask.cancel(true);
-                Logger.debug(this, String.format("Cancelled recovery test for: %s", session.checkName));
+                Logger.debug(this, () -> String.format("Cancelled recovery test for: %s", session.checkName));
             }
         }
         activeTests.clear();
@@ -250,7 +250,7 @@ public class ExponentialBackoffRecoveryTester {
                 );
                 currentBackoff = Duration.ofMillis(nextDelayMs);
                 
-                Logger.debug(this, String.format(
+                Logger.debug(this, () -> String.format(
                     "Recovery attempt #%d failed for '%s', next attempt in %s",
                     attempts, checkName, currentBackoff
                 ));

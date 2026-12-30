@@ -147,6 +147,15 @@ export interface DotFilterFacade {
      * counting keys would answer yes on a surface nobody has filtered.
      */
     readonly $hasNonDefaultFilters: Signal<boolean>;
+
+    /**
+     * Optional. Changes each time the surface wants every open filter overlay closed, because what
+     * the overlays were opened for is gone: Content Drive bumps it on a site switch. Each overlay
+     * closes the way the user closing it would, through `DotCloseOnFilterRequestDirective`.
+     *
+     * A surface that never needs it leaves it out, and its overlays close only as they always have.
+     */
+    readonly $closeOverlays?: Signal<number>;
 }
 
 export const DOT_FILTER_FACADE = new InjectionToken<DotFilterFacade>('DOT_FILTER_FACADE');

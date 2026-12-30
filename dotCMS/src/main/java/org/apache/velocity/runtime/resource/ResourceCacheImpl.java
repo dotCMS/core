@@ -72,7 +72,7 @@ public class ResourceCacheImpl implements ResourceCache
             lruCache.putAll(cache);
             cache = lruCache;
         }
-        Logger.debug(this,"ResourceCache: initialized ("+this.getClass()+") with "+
+        Logger.debug(this,() -> "ResourceCache: initialized ("+this.getClass()+") with "+
                cache.getClass()+" cache map.");
     }
 

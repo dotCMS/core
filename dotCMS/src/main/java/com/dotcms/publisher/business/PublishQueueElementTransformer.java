@@ -100,7 +100,7 @@ public class PublishQueueElementTransformer {
                         "Unable to find Asset of type: [" + type + "] with identifier: [" + id + "]" );
 
                 try{
-                    Logger.info( PublishQueueElementTransformer.class, "Cleaning Publishing Queue, identifier [" + id + "] no longer exists");
+                    Logger.debug( PublishQueueElementTransformer.class, () -> "Cleaning Publishing Queue, identifier [" + id + "] no longer exists");
                     PublisherAPIImpl.getInstance().deleteElementFromPublishQueueTable(type);
                 } catch (DotPublisherException dpe){
                     Logger.warn(PublishQueueElementTransformer.class,

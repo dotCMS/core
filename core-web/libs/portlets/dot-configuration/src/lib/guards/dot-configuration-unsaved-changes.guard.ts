@@ -19,7 +19,7 @@ export interface DotConfigurationUnsavedWork {
 
 /**
  * Asks before leaving the Configuration page with edits that were never saved. Nothing on the
- * page persists until Save Changes, so leaving loses every edit.
+ * page persists until Save is clicked, so leaving loses every edit.
  *
  * Only the Discard button lets the navigation through. Closing the dialog with the X, Escape or
  * a click on the mask keeps the user on the page.

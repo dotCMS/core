@@ -132,7 +132,7 @@ public class EventForm extends ValidatorForm
 		try {
 			this.recurrenceStarts = new SimpleDateFormat("MM/dd/yyyy").parse(recurrenceStarts);
 		} catch (ParseException e) {
-			Logger.error(this, "Error parsing recurrence end date", e);
+			Logger.warnAndDebug(this.getClass(), "Error parsing recurrence start date '" + recurrenceStarts + "'", e);
 		}
 	}
 
@@ -152,7 +152,7 @@ public class EventForm extends ValidatorForm
 		try {
 			this.recurrenceEnds = new SimpleDateFormat("MM/dd/yyyy").parse(recurrenceEnds);
 		} catch (ParseException e) {
-			Logger.error(this, "Error parsing recurrence end date", e);
+			Logger.warnAndDebug(this.getClass(), "Error parsing recurrence end date '" + recurrenceEnds + "'", e);
 		}
 	}
 

@@ -1,3 +1,4 @@
+export { ConfigurationPage } from './configuration.page';
 export { ContentDrivePage } from './contentDrive.page';
 export { ContentTypeBuilderPage } from './contentTypeBuilder.page';
 export { LegacyEditContentFormPage } from './legacyEditContentForm.page';
@@ -5,6 +6,10 @@ export { ListingContentPage } from './listingContent.page';
 export { ListingContentTypesPage } from './listingContentTypes.page';
 export { LoginPage } from './login.page';
 export { NewEditContentFormPage } from './newEditContentForm.page';
+export { ObservabilityPage } from './observability.page';
 export { PagesListPage } from './pagesList.page';
+export { SiteSelectorPage } from './siteSelector.page';
 export { TemplateBuilderPage } from './templateBuilder.page';
+export { UsersDialogPage } from './usersDialog.page';
+export { UsersListPage } from './usersList.page';
 export { UveEditorPage } from './uveEditor.page';

@@ -60,7 +60,7 @@ public class AnalyticsQueryParser {
             return DotObjectMapperProvider.getInstance().getDefaultObjectMapper()
                     .readValue(json, AnalyticsQuery.class);
         } catch (final JsonProcessingException e) {
-            Logger.error(this, e.getMessage(), e);
+            Logger.warnAndDebug(this.getClass(), "Could not parse the analytics query JSON", e);
             throw new DotRuntimeException(e);
         }
     }

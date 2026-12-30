@@ -31,6 +31,7 @@ import {
     DotContentReference,
     DotPushPublishHistoryItem
 } from '../models/dot-edit-content.model';
+import { attachContentPermissions } from '../utils/content-permissions.util';
 import { attachOrderedFields, parsePreservingKeyOrder } from '../utils/key-value-order.util';
 
 @Injectable()
@@ -43,7 +44,8 @@ export class DotEditContentService {
     readonly #http = inject(HttpClient);
 
     /**
-     * Retrieves the content by its ID.
+     * Retrieves the content by its ID. What the current user can do with it is kept on the
+     * content and read with `getContentPermissions`.
      *
      * @param {string} id - The ID of the content to retrieve.
      * @param {number} [languageId] - Optional language ID to filter the content.
@@ -77,15 +79,19 @@ export class DotEditContentService {
             .get(`/api/v1/content/${id}`, { params: httpParams, responseType: 'text' })
             .pipe(
                 map((raw) => {
-                    const { entity } = JSON.parse(raw) as DotCMSAPIResponse<DotCMSContentlet>;
+                    const { entity, permissions } = JSON.parse(
+                        raw
+                    ) as DotCMSAPIResponse<DotCMSContentlet>;
                     const ordered = parsePreservingKeyOrder(raw) as {
                         entity?: Record<string, unknown>;
                     };
 
-                    return attachOrderedFields(
+                    const contentlet = attachOrderedFields(
                         entity as unknown as Record<string, unknown>,
                         ordered?.entity
                     ) as unknown as DotCMSContentlet;
+
+                    return attachContentPermissions(contentlet, permissions);
                 })
             );
     }

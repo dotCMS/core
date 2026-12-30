@@ -53,7 +53,6 @@ public class CMSMaintenanceFactory {
      * @return The total number of versions that were deleted.
      */
     public static int deleteOldAssetVersions(final Date assetsOlderThan) {
-        Logger.info(CMSMaintenanceFactory.class, "------------------------------------------------------------");
         Logger.info(CMSMaintenanceFactory.class, " Executing the Drop Old Assets Versions tool");
 
         int totalRecords = new DropOldContentletRunner(assetsOlderThan).deleteOldContent();
@@ -74,7 +73,6 @@ public class CMSMaintenanceFactory {
         startDate = null != oldestInodeDate ? oldestInodeDate : startDate;
         Logger.info(CMSMaintenanceFactory.class, String.format("- Deleting versions older than '%s'",
                 UtilMethods.dateToHTMLDate(assetsOlderThan, "yyyy-MM-dd")));
-        Logger.info(CMSMaintenanceFactory.class, " ");
 
         while (startDate.getTime().before(assetsOlderThan) || startDate.getTime().equals(assetsOlderThan)) {
             try {
@@ -187,7 +185,6 @@ public class CMSMaintenanceFactory {
         } else {
             Logger.info(CMSMaintenanceFactory.class, "-> No records were found!");
         }
-        Logger.info(CMSMaintenanceFactory.class, " ");
         return totalRecords;
     }
 

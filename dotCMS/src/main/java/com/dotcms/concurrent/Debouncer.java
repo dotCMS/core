@@ -53,9 +53,9 @@ public class Debouncer {
                 try {
                     if (null != runCount) {
                         ++runCount;
-                        Logger.info(Debouncer.class, () -> "Debouncer has run : " + runCount + " times");
+                        Logger.debug(Debouncer.class, () -> "Debouncer has run : " + runCount + " times");
                     }
-                    Logger.info(Debouncer.class, () -> "Debouncing : " + key + " after " + delay + " " + unit);
+                    Logger.debug(Debouncer.class, () -> "Debouncing : " + key + " after " + delay + " " + unit);
 
                     runnable.run();
                 } finally {

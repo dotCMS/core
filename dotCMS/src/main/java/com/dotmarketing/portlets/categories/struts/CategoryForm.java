@@ -129,12 +129,12 @@ public class CategoryForm extends ValidatorForm {
 			Logger.error(this, e1.getMessage(), e1);
 		}
     	
-		Logger.debug(this, "validating CategoryForm: " + request.getParameter("cmd"));
+		Logger.debug(this, () -> "validating CategoryForm: " + request.getParameter("cmd"));
 
         if ((request.getParameter("cmd") != null) && request.getParameter("cmd").equals(Constants.ADD)) {
             ActionErrors ae = super.validate(mapping, request);
 
-            Logger.debug(this, "action errors: " + ae);
+            Logger.debug(this, () -> "action errors: " + ae);
 
             if (UtilMethods.isSet(getKey())) {
                 Category cat = null;

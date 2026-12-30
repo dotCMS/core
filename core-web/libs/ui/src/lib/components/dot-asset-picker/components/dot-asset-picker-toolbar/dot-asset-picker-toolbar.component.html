@@ -27,7 +27,11 @@
          that pin — neither Archived nor Unpublished has a published version, and offering them
          would force the whole query onto the working version. -->
     <dot-status-filter [allowedOptions]="$allowedStatuses()" />
-    <dot-language-filter-chip />
+    <!-- Only without a content language: an asset in another language would be saved but not
+         resolved when the content is read (#36514). -->
+    @if ($showLanguageFilter()) {
+        <dot-language-filter-chip />
+    }
     @for (field of $activeFieldFilters(); track field.variable) {
         <dot-field-filter [field]="field" />
     }

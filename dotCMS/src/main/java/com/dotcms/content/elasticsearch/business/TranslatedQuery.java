@@ -16,6 +16,7 @@ import com.dotmarketing.util.RegEX;
 import com.dotmarketing.util.RegExMatch;
 import com.dotmarketing.util.UtilMethods;
 import java.io.Serializable;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -106,7 +107,8 @@ public class TranslatedQuery implements Serializable {
             int index = query.indexOf(stInodestr) + stInodestr.length() + 1;
             String inode = null;
             try {
-                inode = query.substring(index, query.indexOf(" ", index));
+                final int end = query.indexOf(" ", index);
+                inode = end < 0 ? query.substring(index) : query.substring(index, end);
             } catch (StringIndexOutOfBoundsException e) {
                 Logger.debug(TranslatedQuery.class, e.toString());
                 inode = query.substring(index);
@@ -130,7 +132,10 @@ public class TranslatedQuery implements Serializable {
             List<Field> fields = FieldsCache.getFieldsByStructureVariableName(st.getVelocityVarName());
             Map<String, Field> fieldsMap;
             try {
-                fieldsMap = UtilMethods.convertListToHashMap(fields, "getFieldContentlet", String.class);
+                fieldsMap = new HashMap<>();
+                for (final Field field : fields) {
+                    fieldsMap.put(field.getFieldContentlet(), field);
+                }
             } catch (Exception e) {
                 Logger.error(TranslatedQuery.class, e.getMessage(), e);
                 result.setQuery(query);
@@ -270,7 +275,10 @@ public class TranslatedQuery implements Serializable {
 
         Map<String, Field> fieldsMap;
         try {
-            fieldsMap = UtilMethods.convertListToHashMap(fields, "getFieldContentlet", String.class);
+            fieldsMap = new HashMap<>();
+            for (final Field field : fields) {
+                fieldsMap.put(field.getFieldContentlet(), field);
+            }
         } catch (Exception e) {
             Logger.error(TranslatedQuery.class, e.getMessage(), e);
             return sortBy;
@@ -298,15 +306,21 @@ public class TranslatedQuery implements Serializable {
 
     /**
      * This method filters out some content types depending on the license level
+     * <p>
+     * A copy of this method lives in
+     * {@code ESContentFactoryImpl.getQueryWithValidContentTypes(String)}; keep the two in sync.
+     *
      * @param query String with the lucene query where the filter will be applied
      * @return String Query excluding non allowed content types
      */
     private static String getQueryWithValidContentTypes(final String query){
         if (!LicenseManager.getInstance().isEnterprise()) {
-            final StringBuilder queryBuilder = new StringBuilder(query);
-            queryBuilder.append(" -baseType:" + BaseContentType.PERSONA.getType() + " ");
-            queryBuilder.append(" -basetype:" + BaseContentType.FORM.getType() + " ");
-            return queryBuilder.toString();
+            // The exclusions go before the caller's query: appended after it, a query ending in
+            // an unbalanced escape would consume the space that separates the two.
+            final StringBuilder queryBuilder = new StringBuilder();
+            queryBuilder.append("-baseType:" + BaseContentType.PERSONA.getType() + " ");
+            queryBuilder.append("-basetype:" + BaseContentType.FORM.getType() + " ");
+            return queryBuilder.append(query).toString();
         }
 
         return query;

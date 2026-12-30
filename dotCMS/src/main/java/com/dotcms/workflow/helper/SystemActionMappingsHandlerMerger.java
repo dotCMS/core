@@ -84,7 +84,7 @@ public class SystemActionMappingsHandlerMerger {
                                 remoteSystemMappingIdentifiers.add(null != localSavedMapping ?
                                         localSavedMapping.getIdentifier()
                                         : remoteMapping.getIdentifier());
-                                Logger.info(this, "The mapping for systemAction: " + systemAction
+                                Logger.debug(this, () -> "The mapping for systemAction: " + systemAction
                                         + ", workflowAction: " + workflowAction
                                         + ", and content type: " + localContentType.variable()
                                         + " has been saved");
@@ -104,18 +104,18 @@ public class SystemActionMappingsHandlerMerger {
                         }
                     } else {
 
-                        Logger.info(this, "The workflow on the " + remoteContentType
+                        Logger.debug(this, () -> "The workflow on the " + remoteContentType
                                 + " is null or the id is null");
                     }
                 } else {
 
-                    Logger.info(this, "The remote mapping: " + remoteMapping.getIdentifier() +
+                    Logger.debug(this, () -> "The remote mapping: " + remoteMapping.getIdentifier() +
                             ", is own by different content type: " + localContentType.variable() + ", instead of: " +
                             remoteContentType.variable());
                 }
             } else {
 
-                Logger.info(this, "The remote mapping: " + remoteMapping.getIdentifier() +
+                Logger.debug(this, () -> "The remote mapping: " + remoteMapping.getIdentifier() +
                         ", the owner is not an scheme");
             }
         }
@@ -178,7 +178,7 @@ public class SystemActionMappingsHandlerMerger {
                                 remoteSystemMappingIdentifiers.add(null != localSavedMapping ?
                                         localSavedMapping.getIdentifier()
                                         : remoteMapping.getIdentifier());
-                                Logger.info(this, "The mapping for systemAction: " + systemAction
+                                Logger.debug(this, () -> "The mapping for systemAction: " + systemAction
                                         + ", workflowAction: " + workflowAction
                                         + ", and scheme: " + mappingScheme.getId()
                                         + " has been saved");
@@ -198,18 +198,18 @@ public class SystemActionMappingsHandlerMerger {
                         }
                     } else {
 
-                        Logger.info(this, "The workflow on the " + remoteMapping
+                        Logger.debug(this, () -> "The workflow on the " + remoteMapping
                                 + " is null or the id is null");
                     }
                 } else {
 
-                    Logger.info(this, "The remote mapping: " + remoteMapping.getIdentifier() +
+                    Logger.debug(this, () -> "The remote mapping: " + remoteMapping.getIdentifier() +
                             ", is own by different scheme: " + localScheme.getId() + ", instead of: " +
                             mappingScheme.getId());
                 }
             } else {
 
-                Logger.info(this, "The remote mapping: " + remoteMapping.getIdentifier() +
+                Logger.debug(this, () -> "The remote mapping: " + remoteMapping.getIdentifier() +
                         ", the owner is not an scheme");
             }
         }

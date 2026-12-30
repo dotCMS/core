@@ -31,8 +31,8 @@ public class CategoryImporter {
             while (csvreader.readRecord()) {
                 csvLine = csvreader.getValues();
                 try {
-                    result.add(new CategoryDTO(csvLine[0].trim(), csvLine[2].trim(),
-                            csvLine[1].trim(), null, csvLine[3].trim()));
+                    result.add(new CategoryDTO(readCell(csvLine[0]), readCell(csvLine[2]),
+                            readCell(csvLine[1]), null, csvLine[3].trim()));
 
                 } catch (Exception e) {
                     Logger.error(CategoryImporter.class,
@@ -49,6 +49,19 @@ public class CategoryImporter {
         }
 
         return result;
+    }
+
+    /**
+     * Reads a text cell of the file. A cell the export wrote with a leading apostrophe (see
+     * {@link CategoryCsvCells#fromCell(String)}) gives back the exported value exactly, whitespace
+     * included; any other cell is returned with surrounding whitespace removed, as before.
+     *
+     * @param cell the cell as the CSV reader returns it
+     * @return the value to store
+     */
+    private static String readCell(final String cell) {
+        final String value = CategoryCsvCells.fromCell(cell);
+        return value.length() < cell.length() ? value : cell.trim();
     }
 
     private static boolean hasRequiredHeaders(final CsvReader csvreader) throws IOException {

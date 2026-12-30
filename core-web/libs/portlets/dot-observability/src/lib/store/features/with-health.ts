@@ -1,0 +1,169 @@
+import { tapResponse } from '@ngrx/operators';
+import { patchState, signalStoreFeature, withMethods, withState } from '@ngrx/signals';
+import { rxMethod } from '@ngrx/signals/rxjs-interop';
+import { pipe } from 'rxjs';
+
+import { HttpErrorResponse } from '@angular/common/http';
+import { inject } from '@angular/core';
+
+import { exhaustMap } from 'rxjs/operators';
+
+import { DotHttpErrorManagerService } from '@dotcms/data-access';
+import { ComponentStatus } from '@dotcms/dotcms-models';
+
+import { ObservabilityHealth } from '../../models/observability.models';
+import { DotObservabilityService } from '../../services/dot-observability.service';
+
+export interface HealthState {
+    health: ObservabilityHealth | null;
+    /** LOADING until the first answer, then LOADED; ERROR only when there is nothing to show. */
+    healthStatus: ComponentStatus;
+    /** True when the last load failed and the data on screen is from before. */
+    healthStale: boolean;
+    /** When the data on screen arrived, in epoch milliseconds. */
+    healthLastGoodAt: number | null;
+    healthRerunning: boolean;
+    /**
+     * True when the last re-run answered before every check had finished. Kept apart from the
+     * health answer, which only a re-run carries, so later reads do not clear it; the next re-run
+     * does.
+     */
+    healthRerunIncomplete: boolean;
+    /**
+     * True when the last re-run request failed, for example because it did not reach the server.
+     * Kept until the next re-run starts.
+     */
+    healthRerunFailed: boolean;
+    /** Message key for the live region once a re-run has finished, or null. */
+    healthAnnouncement: string | null;
+}
+
+const initialState: HealthState = {
+    health: null,
+    healthStatus: ComponentStatus.LOADING,
+    healthStale: false,
+    healthLastGoodAt: null,
+    healthRerunning: false,
+    healthRerunIncomplete: false,
+    healthRerunFailed: false,
+    healthAnnouncement: null
+};
+
+/**
+ * The health area: the node's checks and overall status. A failed load keeps what is on screen
+ * and marks it stale instead of clearing it. Only a 401 goes to the shared error handler, which
+ * sends an expired session to sign in; other failures show as stale data or the error state.
+ */
+export function withHealth() {
+    return signalStoreFeature(
+        withState<HealthState>(initialState),
+        withMethods((store) => {
+            const service = inject(DotObservabilityService);
+            const httpErrorManager = inject(DotHttpErrorManagerService);
+
+            const received = (health: ObservabilityHealth): Partial<HealthState> => ({
+                health,
+                healthStatus: ComponentStatus.LOADED,
+                healthStale: false,
+                healthLastGoodAt: Date.now()
+            });
+
+            // Moves on when a re-run answers, so a read that was in flight across that answer can
+            // tell that its own is older. A failed re-run leaves it alone, so the read still lands.
+            let rerunGeneration = 0;
+
+            const reportUnauthorized = (error: HttpErrorResponse): void => {
+                if (error.status === 401) {
+                    httpErrorManager.handle(error);
+                }
+            };
+
+            return {
+                /**
+                 * Reads the node's health. A call while a read is in flight is ignored, an
+                 * answer or failure of a read that a re-run overtook is dropped, and an answer
+                 * that arrives while a re-run is running does not replace results on screen.
+                 */
+                loadHealth: rxMethod<void>(
+                    pipe(
+                        exhaustMap(() => {
+                            const generation = rerunGeneration;
+
+                            return service.getHealth().pipe(
+                                tapResponse({
+                                    next: (health) => {
+                                        // During a re-run the server holds a mix of new and old
+                                        // results; keep what is on screen, as the progress
+                                        // message says, until the re-run answers.
+                                        const rerunHidesIt =
+                                            store.healthRerunning() && store.health() !== null;
+                                        if (generation === rerunGeneration && !rerunHidesIt) {
+                                            patchState(store, received(health));
+                                        }
+                                    },
+                                    error: (error: HttpErrorResponse) => {
+                                        reportUnauthorized(error);
+                                        if (generation !== rerunGeneration) {
+                                            return;
+                                        }
+
+                                        patchState(
+                                            store,
+                                            store.health()
+                                                ? { healthStale: true }
+                                                : { healthStatus: ComponentStatus.ERROR }
+                                        );
+                                    }
+                                })
+                            );
+                        })
+                    )
+                ),
+                /**
+                 * Runs every check once. The results on screen stay until the new ones arrive; a
+                 * call while a re-run is in flight is ignored. Whether the re-run finished every
+                 * check is kept until the next re-run starts.
+                 */
+                rerunHealth: rxMethod<void>(
+                    pipe(
+                        exhaustMap(() => {
+                            patchState(store, {
+                                healthRerunning: true,
+                                healthRerunIncomplete: false,
+                                healthRerunFailed: false,
+                                healthAnnouncement: null
+                            });
+
+                            return service.rerunHealth().pipe(
+                                tapResponse({
+                                    next: (health) => {
+                                        rerunGeneration++;
+                                        const incomplete = health.rerun?.completed === false;
+                                        patchState(store, {
+                                            ...received(health),
+                                            healthRerunIncomplete: incomplete,
+                                            healthAnnouncement: incomplete
+                                                ? 'observability.health.rerun.incomplete'
+                                                : 'observability.health.rerun.done'
+                                        });
+                                    },
+                                    // A re-run is a chosen action, so any failure is reported: on
+                                    // screen here, because the shared handler shows nothing for
+                                    // some failures, such as a request that never reached the server.
+                                    error: (error: HttpErrorResponse) => {
+                                        patchState(store, {
+                                            healthRerunFailed: true,
+                                            healthAnnouncement: 'observability.health.rerun.error'
+                                        });
+                                        httpErrorManager.handle(error);
+                                    },
+                                    finalize: () => patchState(store, { healthRerunning: false })
+                                })
+                            );
+                        })
+                    )
+                )
+            };
+        })
+    );
+}

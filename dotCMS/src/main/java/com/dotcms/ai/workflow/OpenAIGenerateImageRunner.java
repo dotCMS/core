@@ -1,5 +1,6 @@
 package com.dotcms.ai.workflow;
 
+import com.dotcms.auth.SystemUserScope;
 import com.dotcms.ai.api.ImageAPI;
 import com.dotcms.ai.app.ConfigService;
 import com.dotcms.ai.util.VelocityContextFactory;
@@ -85,7 +86,7 @@ public class OpenAIGenerateImageRunner implements Runnable {
             return;
         }
 
-        Logger.info(this.getClass(), "Running OpenAI Generate Image Content for : " + workingContentlet.getTitle());
+        Logger.debug(this.getClass(), "Running OpenAI Generate Image Content for : " + workingContentlet.getTitle());
 
         if (fieldToTry.isEmpty()) {
             Logger.info(this.getClass(), "no binary field found, returning");
@@ -96,16 +97,18 @@ public class OpenAIGenerateImageRunner implements Runnable {
                         () -> APILocator.getContentletAPI().getFieldValue(workingContentlet, fieldToTry.get()))
                 .toJavaOptional();
         if (fieldVal.isPresent() && UtilMethods.isSet(fieldVal.get()) && !overwriteField) {
-            Logger.info(OpenAIContentPromptActionlet.class,
-                    "field:" + fieldToTry.get().variable() + "  already set:" + fieldVal.get() + ", returning");
+            Logger.debug(OpenAIContentPromptActionlet.class,
+                    () -> "field:" + fieldToTry.get().variable() + "  already set:" + fieldVal.get() + ", returning");
             return;
         }
 
-        boolean setRequest = false;
-        try {
+        final HttpServletRequest previousRequest = HttpServletRequestThreadLocal.INSTANCE.getRequest();
+        try (SystemUserScope ignored = SystemUserScope.openIfSystemUser(user)) {
             final Context ctx = VelocityContextFactory.getMockContext(workingContentlet, user);
-            if (HttpServletRequestThreadLocal.INSTANCE.getRequest() == null) {
-                setRequest = true;
+            // Building the context may render an HTML page, which leaves its own server-built request bound to
+            // the thread; put back what was there so that request is not taken for the caller's.
+            HttpServletRequestThreadLocal.INSTANCE.setRequest(previousRequest);
+            if (previousRequest == null) {
                 HttpServletRequestThreadLocal.INSTANCE.setRequest((HttpServletRequest) ctx.get("request"));
             }
 
@@ -131,10 +134,8 @@ public class OpenAIGenerateImageRunner implements Runnable {
             contentlet.setProperty(fieldToTry.get().variable(), new File(tempFile));
         } catch (Exception e) {
             handleError(e, user);
-        } finally{
-            if (setRequest) {
-                HttpServletRequestThreadLocal.INSTANCE.setRequest(null);
-            }
+        } finally {
+            HttpServletRequestThreadLocal.INSTANCE.setRequest(previousRequest);
         }
     }
 

@@ -1,6 +1,8 @@
+import { Observable } from 'rxjs';
+
 import { InjectionToken, Signal } from '@angular/core';
 
-import { DotCMSContentTypeField } from '@dotcms/dotcms-models';
+import { DotCMSContentType, DotCMSContentTypeField } from '@dotcms/dotcms-models';
 
 /**
  * The field-filter chips' lifecycle, owned by the surface rendering them.
@@ -57,6 +59,16 @@ export interface DotFieldFilterHost {
      * new one, so a surviving `us.*` value would filter on a field the editor can no longer see.
      */
     clearFields(): void;
+
+    /**
+     * Optional: the content type, from a surface that already holds it, so the menu asks the server
+     * nothing again. Without it, the menu fetches the type itself. A failed answer errors, as the
+     * menu's own fetch would.
+     *
+     * @param variable The content type's variable.
+     * @returns The content type, with its fields.
+     */
+    getContentType?(variable: string): Observable<DotCMSContentType>;
 }
 
 export const DOT_FIELD_FILTER_HOST = new InjectionToken<DotFieldFilterHost>(

@@ -21,6 +21,7 @@ import {
     CHIP_FILTER_LISTBOX_PT,
     CHIP_FILTER_POPOVER_PT,
     CHIP_FILTER_SCROLL_HEIGHT,
+    DotCloseOnFilterRequestDirective,
     DotKeyboardShortcutService,
     DotKeyboardShortcutUnregister,
     DotMessagePipe,
@@ -45,6 +46,7 @@ import { DotContentDriveStore } from '../../../../store/dot-content-drive.store'
     templateUrl: './dot-content-drive-search-input.component.html',
     changeDetection: ChangeDetectionStrategy.OnPush,
     imports: [
+        DotCloseOnFilterRequestDirective,
         DotSearchInputComponent,
         ButtonModule,
         InputGroupModule,

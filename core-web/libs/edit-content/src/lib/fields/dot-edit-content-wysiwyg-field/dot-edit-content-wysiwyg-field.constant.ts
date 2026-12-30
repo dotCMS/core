@@ -85,6 +85,12 @@ export const DEFAULT_WYSIWYG_FIELD_MONACO_CONFIG: MonacoEditorConstructionOption
 };
 
 /**
+ * TinyMCE's default height (px) for the whole editor, set explicitly so the loading preview
+ * reads the same value the editor is built with.
+ */
+export const TINYMCE_DEFAULT_HEIGHT = 400;
+
+/**
  * The default configuration object for initializing TinyMCE.
  *
  * Properties:
@@ -95,9 +101,11 @@ export const DEFAULT_WYSIWYG_FIELD_MONACO_CONFIG: MonacoEditorConstructionOption
  * - `toolbar1` (string): Defines the toolbar layout and the buttons included.
  * - `plugins` (string): A comma-separated list of plugins to include in TinyMCE.
  * - `theme` (string): Sets the theme of the TinyMCE editor.
+ * - `height` (number): The height of the whole editor, in px (see {@link TINYMCE_DEFAULT_HEIGHT}).
  */
 export const DEFAULT_TINYMCE_CONFIG: Partial<RawEditorOptions> = {
     menubar: false,
+    height: TINYMCE_DEFAULT_HEIGHT,
     contextmenu: 'align link image',
     toolbar1:
         'undo redo | bold italic | alignleft aligncenter alignright alignjustify | bullist numlist outdent indent dotAddImage hr',

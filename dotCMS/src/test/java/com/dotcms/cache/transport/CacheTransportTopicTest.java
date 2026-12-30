@@ -144,4 +144,18 @@ public class CacheTransportTopicTest {
         topic.notify(reply(topic, "r1", "server-late"));
         assertEquals("a closed request collects nothing", 0, topic.readResponses("r1").size());
     }
+
+    /**
+     * Given: invalidation messages in the key:group format, a whole-group flush (key 0), a message without a group and
+     *        none at all.
+     * When:  they are described for a DEBUG line.
+     * Then:  the description names the group and a flush, and never contains the key.
+     */
+    @Test
+    public void invalidationTarget_namesTheGroupAndAFlushButNotTheKey() {
+        assertEquals("group=pagecache", CacheTransportTopic.invalidationTarget("page-123:pagecache"));
+        assertEquals("group=contentletcache (flush)", CacheTransportTopic.invalidationTarget("0:contentletcache"));
+        assertEquals("group=unknown", CacheTransportTopic.invalidationTarget("nogroup"));
+        assertEquals("group=unknown", CacheTransportTopic.invalidationTarget(null));
+    }
 }

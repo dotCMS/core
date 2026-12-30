@@ -18,7 +18,6 @@ import com.liferay.portal.SystemException;
 import com.liferay.portal.UserEmailAddressException;
 import com.liferay.portal.ejb.CompanyUtil;
 import com.liferay.portal.ejb.UserUtil;
-import com.liferay.portal.language.LanguageUtil;
 import com.liferay.portal.model.Company;
 import com.liferay.portal.model.User;
 import com.liferay.util.Validator;
@@ -325,7 +324,7 @@ public class UserServiceFactory implements Serializable {
 
 				if (Logger.isDebugEnabled(this.getClass())) {
 
-					Logger.debug(this, "Finding an user by companyId: " + companyId +
+					Logger.debug(this, () -> "Finding an user by companyId: " + companyId +
 							", emailAddress: " + emailAddress);
 				}
 
@@ -353,7 +352,7 @@ public class UserServiceFactory implements Serializable {
 
 				if (Logger.isDebugEnabled(this.getClass())) {
 
-					Logger.debug(this, "Updating the user: " + user.getUserId());
+					Logger.debug(this, () -> "Updating the user: " + user.getUserId());
 				}
 
 				userUpdated = UserUtil.update(user);
@@ -385,8 +384,6 @@ public class UserServiceFactory implements Serializable {
 			final String token;
 			final Company company;
 			final String url;
-			final String body;
-			final String subject;
 
 			if (!UtilMethods.isSet(emailAddressParam)) {
 
@@ -423,9 +420,7 @@ public class UserServiceFactory implements Serializable {
 				url = UrlStrategyUtil.getURL(company,
 						Map.of(UrlStrategy.USER, user, UrlStrategy.TOKEN, token, UrlStrategy.LOCALE, locale),
 						resetPasswordUrlStrategy);
-				body    = LanguageUtil.format(locale, "reset-password-email-body", url, false);
-				subject = LanguageUtil.get(locale, "reset-password-email-subject");
-				this.messageService.sendMail(user, company, subject, body);
+				this.messageService.sendResetPassword(user, company, locale, url);
 			} catch(UserException e){
 				throw new NoSuchUserException(e);
 			}catch (Exception ioe) {

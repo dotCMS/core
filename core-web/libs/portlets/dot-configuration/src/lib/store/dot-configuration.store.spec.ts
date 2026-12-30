@@ -5,6 +5,8 @@ import { Mocked } from 'vitest';
 import { HttpErrorResponse } from '@angular/common/http';
 import { signal } from '@angular/core';
 
+import { MessageService } from 'primeng/api';
+
 import {
     DotCompanyConfigurationService,
     DotHttpErrorManagerService,
@@ -14,7 +16,12 @@ import {
     DotNavLogoService,
     DotUiColorsService
 } from '@dotcms/data-access';
-import { ComponentStatus, DotCompanyAuthType, DotMessageSeverity } from '@dotcms/dotcms-models';
+import {
+    ComponentStatus,
+    DotCompanyAuthType,
+    DotCurrentUser,
+    DotMessageSeverity
+} from '@dotcms/dotcms-models';
 import { GlobalStore } from '@dotcms/store';
 import { MockDotMessageService } from '@dotcms/utils-testing';
 
@@ -33,6 +40,7 @@ describe('DotConfigurationStore', () => {
     let httpErrorManager: Mocked<DotHttpErrorManagerService>;
 
     const configuration = createFakeCompanyConfiguration();
+    const loggedUser = signal<DotCurrentUser | null>(null);
 
     const createService = createServiceFactory({
         service: DotConfigurationStore,
@@ -48,16 +56,20 @@ describe('DotConfigurationStore', () => {
             }),
             mockProvider(DotHttpErrorManagerService, { handle: vi.fn() }),
             mockProvider(DotMessageDisplayService, { push: vi.fn() }),
+            mockProvider(MessageService, { add: vi.fn() }),
             mockProvider(DotNavLogoService, { setLogo: vi.fn() }),
             mockProvider(DotUiColorsService, { setColors: vi.fn() }),
             mockProvider(DotIframeService, { reloadColors: vi.fn() }),
             {
                 provide: DotMessageService,
                 useValue: new MockDotMessageService({
-                    'configuration.regenerate-key.success': 'The company key was regenerated.'
+                    'configuration.regenerate-key.success': 'The company key was regenerated.',
+                    'configuration.save.success': 'Configuration saved',
+                    'configuration.save.success.detail': 'Your changes were saved.'
                 })
             },
             mockProvider(GlobalStore, {
+                loggedUser: loggedUser,
                 systemTimezones: signal([{ id: 'UTC', label: 'UTC', offset: 0 }]),
                 systemTimezone: signal({ id: 'UTC', label: 'UTC', offset: 0 }),
                 loadSystemConfig: vi.fn()
@@ -66,6 +78,7 @@ describe('DotConfigurationStore', () => {
     });
 
     beforeEach(() => {
+        loggedUser.set(null);
         spectator = createService();
         store = spectator.service;
         service = spectator.inject(
@@ -106,6 +119,67 @@ describe('DotConfigurationStore', () => {
 
             expect(httpErrorManager.handle).toHaveBeenCalledWith(error);
             expect(store.status()).toBe(ComponentStatus.ERROR);
+            expect(store.accessDenied()).toBe(false);
+        });
+
+        it.each([401, 403])(
+            'shows the page as off limits, without ending the session, when the server answers %i',
+            (status) => {
+                service.getConfiguration.mockReturnValueOnce(
+                    throwError(() => new HttpErrorResponse({ status }))
+                );
+
+                store.load();
+
+                expect(httpErrorManager.handle).not.toHaveBeenCalled();
+                expect(store.status()).toBe(ComponentStatus.ERROR);
+                expect(store.accessDenied()).toBe(true);
+            }
+        );
+
+        it('shows the page as off limits without asking the server when the user is not an admin', () => {
+            loggedUser.set({ admin: false } as DotCurrentUser);
+            service.getConfiguration.mockClear();
+
+            store.load();
+
+            expect(service.getConfiguration).not.toHaveBeenCalled();
+            expect(store.status()).toBe(ComponentStatus.ERROR);
+            expect(store.accessDenied()).toBe(true);
+        });
+
+        it('loads the configuration when the user is an admin', () => {
+            loggedUser.set({ admin: true } as DotCurrentUser);
+            service.getConfiguration.mockClear();
+
+            store.load();
+
+            expect(service.getConfiguration).toHaveBeenCalled();
+            expect(store.accessDenied()).toBe(false);
+        });
+
+        it('treats a 401 for a known admin as an expired session, not as a denial', () => {
+            loggedUser.set({ admin: true } as DotCurrentUser);
+            const error = new HttpErrorResponse({ status: 401 });
+            service.getConfiguration.mockReturnValueOnce(throwError(() => error));
+
+            store.load();
+
+            expect(httpErrorManager.handle).toHaveBeenCalledWith(error);
+            expect(store.status()).toBe(ComponentStatus.ERROR);
+            expect(store.accessDenied()).toBe(false);
+        });
+
+        it('clears the access denial when a later load succeeds', () => {
+            service.getConfiguration.mockReturnValueOnce(
+                throwError(() => new HttpErrorResponse({ status: 403 }))
+            );
+            store.load();
+
+            store.load();
+
+            expect(store.accessDenied()).toBe(false);
+            expect(store.status()).toBe(ComponentStatus.LOADED);
         });
     });
 
@@ -158,6 +232,51 @@ describe('DotConfigurationStore', () => {
             expect(store.draft()?.branding.navBarLogo).toBe('');
         });
 
+        it('ticking the override again brings back the logo it cleared', () => {
+            store.patchBranding({ navBarLogo: '/dA/nav-id/asset/nav.png' });
+            store.setNavBarLogoOverride(true);
+            store.setNavBarLogoOverride(false);
+
+            store.setNavBarLogoOverride(true);
+
+            expect(store.draft()?.branding.navBarLogo).toBe('/dA/nav-id/asset/nav.png');
+            expect(store.dirtyBySection().branding).toBe(true);
+        });
+
+        it('a logo picked after unticking wins over the one the untick cleared', () => {
+            store.patchBranding({ navBarLogo: '/dA/old-id/asset/old.png' });
+            store.setNavBarLogoOverride(false);
+            store.setNavBarLogoOverride(true);
+            store.patchBranding({ navBarLogo: '/dA/new-id/asset/new.png' });
+
+            store.setNavBarLogoOverride(false);
+            store.setNavBarLogoOverride(true);
+
+            expect(store.draft()?.branding.navBarLogo).toBe('/dA/new-id/asset/new.png');
+        });
+
+        it('discard forgets the logo an untick cleared', () => {
+            store.patchBranding({ navBarLogo: '/dA/nav-id/asset/nav.png' });
+            store.setNavBarLogoOverride(false);
+
+            store.discard();
+            store.setNavBarLogoOverride(true);
+
+            expect(store.draft()?.branding.navBarLogo).toBe('');
+            expect(store.dirty()).toBe(false);
+        });
+
+        it('restore defaults forgets the logo an untick cleared', () => {
+            service.getDotcmsLogo.mockReturnValue(of('/dA/stock-id/asset/dotcms-logo.png'));
+            store.patchBranding({ navBarLogo: '/dA/nav-id/asset/nav.png' });
+            store.setNavBarLogoOverride(false);
+
+            store.restoreDefaults();
+            store.setNavBarLogoOverride(true);
+
+            expect(store.draft()?.branding.navBarLogo).toBe('');
+        });
+
         it('discard also unticks a navbar logo override with no logo chosen', () => {
             store.setNavBarLogoOverride(true);
             store.patchBranding({ primaryColor: '#111111' });
@@ -179,6 +298,35 @@ describe('DotConfigurationStore', () => {
 
         describe('restore defaults', () => {
             const STOCK_LOGO = '/dA/stock-id/asset/dotcms-logo.png';
+
+            it('puts the default language, time zone and authentication type in the form', () => {
+                service.getDotcmsLogo.mockReturnValue(of(STOCK_LOGO));
+                store.patchLocale({ languageId: 'es_ES', timeZoneId: 'Europe/Madrid' });
+                store.setAuthType(DotCompanyAuthType.USER_ID);
+
+                store.restoreDefaults();
+
+                expect(store.draft()?.locale).toEqual({ languageId: 'en_US', timeZoneId: 'UTC' });
+                expect(store.draft()?.authType).toBe(DotCompanyAuthType.EMAIL_ADDRESS);
+                expect(service.saveLocale).not.toHaveBeenCalled();
+            });
+
+            it('puts the starter portal URL and system email address in the form', () => {
+                service.getDotcmsLogo.mockReturnValue(of(STOCK_LOGO));
+                store.patchBranding({
+                    portalURL: 'https://cms.example.com',
+                    emailAddress: 'CMS <cms@example.com>'
+                });
+
+                store.restoreDefaults();
+
+                expect(store.draft()?.branding).toEqual(
+                    expect.objectContaining({
+                        portalURL: 'localhost',
+                        emailAddress: 'dotCMS Website <website@dotcms.com>'
+                    })
+                );
+            });
 
             it('puts the default colors, background and both logos in the form', () => {
                 service.getDotcmsLogo.mockReturnValue(of(STOCK_LOGO));
@@ -264,6 +412,47 @@ describe('DotConfigurationStore', () => {
             expect(store.dirty()).toBe(false);
             expect(store.saveState()).toBe(DotConfigurationSaveState.SAVED);
             expect(store.status()).toBe(ComponentStatus.LOADED);
+        });
+
+        it('confirms with a toast once every modified section is saved', () => {
+            service.saveBranding.mockReturnValue(
+                of(createFakeCompanyConfiguration({ primaryColor: '#111111' }))
+            );
+            service.saveLocale.mockReturnValue(
+                of(
+                    createFakeCompanyConfiguration({
+                        primaryColor: '#111111',
+                        timeZoneId: 'Europe/Madrid'
+                    })
+                )
+            );
+            store.patchBranding({ primaryColor: '#111111' });
+            store.patchLocale({ timeZoneId: 'Europe/Madrid' });
+
+            store.save();
+
+            const add = spectator.inject(MessageService).add;
+            expect(add).toHaveBeenCalledTimes(1);
+            expect(add).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    severity: 'success',
+                    summary: 'Configuration saved',
+                    detail: 'Your changes were saved.'
+                })
+            );
+        });
+
+        it('shows no success toast when a section fails to save', () => {
+            service.saveBranding.mockReturnValue(
+                of(createFakeCompanyConfiguration({ primaryColor: '#111111' }))
+            );
+            service.saveLocale.mockReturnValue(throwError(() => new Error('rejected')));
+            store.patchBranding({ primaryColor: '#111111' });
+            store.patchLocale({ timeZoneId: 'Mars/Olympus' });
+
+            store.save();
+
+            expect(spectator.inject(MessageService).add).not.toHaveBeenCalled();
         });
 
         it('sends the hidden background color back unchanged', () => {

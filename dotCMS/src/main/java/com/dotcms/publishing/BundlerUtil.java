@@ -13,9 +13,14 @@ import com.dotcms.publishing.manifest.ManifestUtil;
 import com.dotcms.publishing.output.BundleOutput;
 import com.dotcms.publishing.output.TarGzipBundleOutput;
 import com.dotcms.rest.api.v1.DotObjectMapperProvider;
+import com.dotcms.util.PathContainmentUtil;
 import com.dotmarketing.beans.Host;
 import com.dotmarketing.business.DotStateException;
 import com.dotmarketing.exception.DotRuntimeException;
+import com.dotcms.rendering.velocity.viewtools.util.UserCopies;
+import com.liferay.portal.model.User;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import com.dotmarketing.util.ConfigUtils;
 import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.UtilMethods;
@@ -34,6 +39,7 @@ import com.fasterxml.jackson.datatype.jdk8.Jdk8Module;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.thoughtworks.xstream.XStream;
 import com.thoughtworks.xstream.io.HierarchicalStreamWriter;
+import com.thoughtworks.xstream.security.ForbiddenClassException;
 
 import java.io.BufferedInputStream;
 import java.io.File;
@@ -47,6 +53,7 @@ import java.time.Instant;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.List;
+import java.util.Optional;
 
 public class BundlerUtil {
 
@@ -91,6 +98,39 @@ public class BundlerUtil {
         }
 		return dir;
 	}
+
+    /**
+     * Finds the compressed archive of a bundle in the configured bundles directory, following the
+     * rules of {@link #findBundleArchive(File, String)}. Resolving the configured directory creates
+     * it when it does not exist yet.
+     *
+     * @param bundleId the id of the bundle
+     * @return the bundle's {@code .tar.gz} file, or empty when there is none
+     */
+    public static Optional<File> findBundleArchive(final String bundleId) {
+        return findBundleArchive(new File(ConfigUtils.getBundlePath()), bundleId);
+    }
+
+    /**
+     * Finds the compressed archive of a bundle in the given bundles directory. The id must be a
+     * single plain path segment, and the archive must be a regular file located directly inside
+     * {@code bundleDir} once links are resolved. Nothing is created on disk.
+     *
+     * @param bundleDir the directory that holds the bundle archives
+     * @param bundleId  the id of the bundle
+     * @return the bundle's {@code .tar.gz} file, or empty when the id is not a plain segment or
+     * there is no such archive in the directory
+     */
+    public static Optional<File> findBundleArchive(final File bundleDir, final String bundleId) {
+        if (!PathContainmentUtil.isPlainSegment(bundleId)) {
+            return Optional.empty();
+        }
+        final File archive = new File(bundleDir, bundleId + ".tar.gz");
+        if (!archive.isFile() || !PathContainmentUtil.isContainedIn(bundleDir, archive)) {
+            return Optional.empty();
+        }
+        return Optional.of(archive);
+    }
 
     public static File getStaticBundleRoot(String name) {
         return getStaticBundleRoot(name, true);
@@ -200,18 +240,44 @@ public class BundlerUtil {
     }
 
 	/**
-	 * write bundle down
-     * @param config
-     * @param output
-     */
+	 * Writes the bundle's configuration to the bundle as {@code bundle.xml}. The user in the
+	 * written copy has no password, password-reset token or remember-me token; the given
+	 * configuration is not changed.
+	 *
+	 * @param config the bundle's configuration
+	 * @param output the bundle the file is written to
+	 */
 	public static void writeBundleXML(final PublisherConfig config, final BundleOutput output){
 		final String bundleXmlFilePath = File.separator + "bundle.xml";
 
 		try (final OutputStream outputStream = output.addFile(bundleXmlFilePath)) {
-            objectToXML(config, outputStream);
+            objectToXML(withoutUserCredentials(config), outputStream);
         } catch ( IOException e ) {
             Logger.error( BundlerUtil.class, e.getMessage(), e );
         }
+	}
+
+	/**
+	 * Returns the configuration to write to {@code bundle.xml}: a copy whose user has no
+	 * credential fields, or the configuration itself when it has no user. The copy has its own
+	 * parameters, so the given configuration keeps its user.
+	 *
+	 * @param config the bundle's configuration
+	 * @return the configuration to write
+	 */
+	private static PublisherConfig withoutUserCredentials(final PublisherConfig config) {
+		final User user = config.getUser();
+		if (null == user) {
+			return config;
+		}
+		try {
+			final PublisherConfig copy = (PublisherConfig) config.clone();
+			copy.params = Collections.synchronizedMap(new LinkedHashMap<>(config.params));
+			copy.setUser(UserCopies.withoutCredentials(user));
+			return copy;
+		} catch (final CloneNotSupportedException e) {
+			throw new DotRuntimeException(e);
+		}
 	}
 
     /**
@@ -353,10 +419,17 @@ public class BundlerUtil {
      *
      * @param f file to deserialize
      * @return A deserialized object
+     * @throws ForbiddenClassException if the document names a type outside the trusted list
      */
     public static Object xmlToObject(File f){
         try (InputStream input = Files.newInputStream(f.toPath())) {
             return xmlToObject(input);
+        } catch (final ForbiddenClassException e) {
+            //Not a parse failure, so the retry below has nothing to offer: no prologue changes
+            //whether a type is trusted. Letting it fall through would rewrite the received file
+            //on disk to read it a second time, fail the same way, and replace a message naming
+            //the refused type with a generic deserialization error.
+            throw e;
 		} catch (Exception e) {
 			Logger.warnAndDebug(BundlerUtil.class,e.getMessage(),e);
 			return xmlToObjectWithPrologue(f);

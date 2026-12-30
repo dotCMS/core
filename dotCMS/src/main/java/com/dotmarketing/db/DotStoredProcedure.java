@@ -54,7 +54,7 @@ public class DotStoredProcedure {
 		try {
 			return Integer.parseInt((String) ((HashMap) results.get(cursor)).get(x));
 		} catch (Exception e) {
-			Logger.debug(this, "getInt: " + e);
+			Logger.debug(this, () -> "getInt: " + e);
 			throw new DotRuntimeException(e.toString());
 		}
 	}
@@ -95,7 +95,7 @@ public class DotStoredProcedure {
 
 	@Deprecated
 	public Object getObject(Object x) {
-		Logger.debug(this, "getObject(Object " + x.toString() + ")");
+		Logger.debug(this, () -> "getObject(Object " + x.toString() + ")");
 
 		//if we don't have a result set, get one
 		if (gotResult == false) {
@@ -210,7 +210,7 @@ public class DotStoredProcedure {
 		paramList = new ArrayList<>();
 		SQL = x;
 
-		Logger.debug(this, "setSQL: " + x);
+		Logger.debug(this, () -> "setSQL: " + x);
 	}
 	
 	/*
@@ -232,7 +232,7 @@ public class DotStoredProcedure {
 		
 		SQL = "{call " + procedureName + " (" + params.substring(1) + ")}";
 
-		Logger.debug(this, "setSQL: " + SQL);
+		Logger.debug(this, () -> "setSQL: " + SQL);
 	}
 	
 	/*
@@ -256,7 +256,7 @@ public class DotStoredProcedure {
 		
 		SQL = "{? = call " + functionName + " (" + params.substring(1) + ")}";
 
-		Logger.debug(this, "setSQL: " + SQL);
+		Logger.debug(this, () -> "setSQL: " + SQL);
 	}
 
 	public String getSQL() {
@@ -374,14 +374,14 @@ public class DotStoredProcedure {
 	}
 
 	public void addObject(Object x) {
-		Logger.debug(this, "db.addParam " + paramList.size() + " (Object): " + x);
+		Logger.debug(this, () -> "db.addParam " + paramList.size() + " (Object): " + x);
 		HashMap<String, Object> param = new HashMap<>();
 		param.put(inputValueKey, x);
 		paramList.add(paramList.size(), param);
 	}
 
 	public void addParam(Object x) {
-		Logger.debug(this, "db.addParam " + paramList.size() + " (Object): " + x);
+		Logger.debug(this, () -> "db.addParam " + paramList.size() + " (Object): " + x);
 		HashMap<String, Object> param = new HashMap<>();
 		param.put(inputValueKey, x);
 		paramList.add(paramList.size(), param);
@@ -394,7 +394,7 @@ public class DotStoredProcedure {
 	 *            The feature to be added to the Param attribute
 	 */
 	public void addParam(boolean x) {
-		Logger.debug(this, "db.addParam " + paramList.size() + " (boolean): " + x);
+		Logger.debug(this, () -> "db.addParam " + paramList.size() + " (boolean): " + x);
 		HashMap<String, Object> param = new HashMap<>();
 		param.put(inputValueKey, x + "");
 		paramList.add(paramList.size(), param);
@@ -408,7 +408,7 @@ public class DotStoredProcedure {
 	 *            The feature to be added to the Param attribute
 	 */
 	public void addParam(int x) {
-		Logger.debug(this, "db.addParam " + paramList.size() + " (int): " + x);
+		Logger.debug(this, () -> "db.addParam " + paramList.size() + " (int): " + x);
 		HashMap<String, Object> param = new HashMap<>();
 		param.put(inputValueKey, x + "");
 		paramList.add(paramList.size(), param);
@@ -422,7 +422,7 @@ public class DotStoredProcedure {
 	 *            The feature to be added to the Param attribute
 	 */
 	public void addParam(String x) {
-		Logger.debug(this, "db.addParam " + paramList.size() + " (String): " + x);
+		Logger.debug(this, () -> "db.addParam " + paramList.size() + " (String): " + x);
 		HashMap<String, Object> param = new HashMap<>();
 		param.put(inputValueKey, x);
 		paramList.add(paramList.size(), param);
@@ -435,7 +435,7 @@ public class DotStoredProcedure {
 	 *            The feature to be added to the Param attribute
 	 */
 	public void addParam(long x) {
-		Logger.debug(this, "db.addParam " + paramList.size() + " (long): " + x);
+		Logger.debug(this, () -> "db.addParam " + paramList.size() + " (long): " + x);
 		HashMap<String, Object> param = new HashMap<>();
 		param.put(inputValueKey, x + "");
 		paramList.add(paramList.size(), param);
@@ -448,7 +448,7 @@ public class DotStoredProcedure {
 	 *            The feature to be added to the Param attribute
 	 */
 	public void addParam(double x) {
-		Logger.debug(this, "db.addParam " + paramList.size() + " (double): " + x);
+		Logger.debug(this, () -> "db.addParam " + paramList.size() + " (double): " + x);
 		HashMap<String, Object> param = new HashMap<>();
 		param.put(inputValueKey, x + "");
 		paramList.add(paramList.size(), param);
@@ -461,21 +461,21 @@ public class DotStoredProcedure {
 	 *            The feature to be added to the Param attribute
 	 */
 	public void addParam(java.util.Date x) {
-		Logger.debug(this, "db.addParam " + paramList.size() + " (date): " + x);
+		Logger.debug(this, () -> "db.addParam " + paramList.size() + " (date): " + x);
 		HashMap<String, Object> param = new HashMap<>();
 		param.put(inputValueKey, new Timestamp(x.getTime()));
 		paramList.add(paramList.size(), param);
 	}
 	
 	public void registerOutParameter(int paramType) {
-		Logger.debug(this, "db.registerOutParameter " + paramList.size() + " (type): " + paramType);
+		Logger.debug(this, () -> "db.registerOutParameter " + paramList.size() + " (type): " + paramType);
 		HashMap<String, Object> param = new HashMap<>();
 		param.put(outputTypeKey, paramType);
 		paramList.add(paramList.size(), param);
 	}
 	
 	public void addInOutObject(Object x, int paramType) {
-		Logger.debug(this, "db.addParam " + paramList.size() + " (Object): " + x);
+		Logger.debug(this, () -> "db.addParam " + paramList.size() + " (Object): " + x);
 		HashMap<String, Object> param = new HashMap<>();
 		param.put(inputValueKey, x);
 		param.put(outputTypeKey, paramType);
@@ -483,7 +483,7 @@ public class DotStoredProcedure {
 	}
 
 	public void addInOutParam(Object x, int paramType) {
-		Logger.debug(this, "db.addParam " + paramList.size() + " (Object): " + x);
+		Logger.debug(this, () -> "db.addParam " + paramList.size() + " (Object): " + x);
 		HashMap<String, Object> param = new HashMap<>();
 		param.put(inputValueKey, x);
 		param.put(outputTypeKey, paramType);
@@ -497,7 +497,7 @@ public class DotStoredProcedure {
 	 * @param paramType Output parameter type
 	 */
 	public void addInOutParam(boolean x, int paramType) {
-		Logger.debug(this, "db.addParam " + paramList.size() + " (boolean): " + x);
+		Logger.debug(this, () -> "db.addParam " + paramList.size() + " (boolean): " + x);
 		HashMap<String, Object> param = new HashMap<>();
 		param.put(inputValueKey, x + "");
 		param.put(outputTypeKey, paramType);
@@ -511,7 +511,7 @@ public class DotStoredProcedure {
 	 * @param paramType Output parameter type
 	 */
 	public void addInOutParam(int x, int paramType) {
-		Logger.debug(this, "db.addParam " + paramList.size() + " (int): " + x);
+		Logger.debug(this, () -> "db.addParam " + paramList.size() + " (int): " + x);
 		HashMap<String, Object> param = new HashMap<>();
 		param.put(inputValueKey, x + "");
 		param.put(outputTypeKey, paramType);
@@ -525,7 +525,7 @@ public class DotStoredProcedure {
 	 * @param paramType Output parameter type
 	 */
 	public void addInOutParam(String x, int paramType) {
-		Logger.debug(this, "db.addParam " + paramList.size() + " (String): " + x);
+		Logger.debug(this, () -> "db.addParam " + paramList.size() + " (String): " + x);
 		HashMap<String, Object> param = new HashMap<>();
 		param.put(inputValueKey, x);
 		param.put(outputTypeKey, paramType);
@@ -539,7 +539,7 @@ public class DotStoredProcedure {
 	 * @param paramType Output parameter type
 	 */
 	public void addParam(long x, int paramType) {
-		Logger.debug(this, "db.addParam " + paramList.size() + " (long): " + x);
+		Logger.debug(this, () -> "db.addParam " + paramList.size() + " (long): " + x);
 		HashMap<String, Object> param = new HashMap<>();
 		param.put(inputValueKey, x + "");
 		param.put(outputTypeKey, paramType);
@@ -553,7 +553,7 @@ public class DotStoredProcedure {
 	 * @param paramType Output parameter type
 	 */
 	public void addParam(double x, int paramType) {
-		Logger.debug(this, "db.addParam " + paramList.size() + " (double): " + x);
+		Logger.debug(this, () -> "db.addParam " + paramList.size() + " (double): " + x);
 		HashMap<String, Object> param = new HashMap<>();
 		param.put(inputValueKey, x + "");
 		param.put(outputTypeKey, paramType);
@@ -567,7 +567,7 @@ public class DotStoredProcedure {
 	 * @param paramType Output parameter type
 	 */
 	public void addParam(java.util.Date x, int paramType) {
-		Logger.debug(this, "db.addParam " + paramList.size() + " (date): " + x);
+		Logger.debug(this, () -> "db.addParam " + paramList.size() + " (date): " + x);
 		HashMap<String, Object> param = new HashMap<>();
 		param.put(inputValueKey, new Timestamp(x.getTime()));
 		param.put(outputTypeKey, paramType);

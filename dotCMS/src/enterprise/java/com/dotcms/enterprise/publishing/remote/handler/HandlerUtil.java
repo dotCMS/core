@@ -72,9 +72,9 @@ public class HandlerUtil {
 				dc.loadResult();
 			}
 		} catch (NoSuchUserException e) {
-			Logger.debug(HandlerUtil.class, "User with ID: " + modUserId + " does not exist. Leaving system user as mod user");
+			Logger.debug(HandlerUtil.class, () -> "User with ID: " + modUserId + " does not exist. Leaving system user as mod user");
 		} catch (DotDataException | DotSecurityException e) {
-			Logger.debug(HandlerUtil.class, "Error trying to get User with ID: " + modUserId + ". Leaving system user as mod user");
+			Logger.debug(HandlerUtil.class, () -> "Error trying to get User with ID: " + modUserId + ". Leaving system user as mod user");
 		}
 
 

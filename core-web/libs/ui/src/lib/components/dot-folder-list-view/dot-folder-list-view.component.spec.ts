@@ -12,6 +12,7 @@ import { By } from '@angular/platform-browser';
 
 import { LazyLoadEvent } from 'primeng/api';
 import { Table, TableCheckbox, TableHeaderCheckbox } from 'primeng/table';
+import { Tooltip } from 'primeng/tooltip';
 
 import { DotFormatDateService, DotLanguagesService, DotMessageService } from '@dotcms/data-access';
 import { DotcmsConfigService } from '@dotcms/dotcms-js';
@@ -85,6 +86,7 @@ const mockLanguages: DotLanguage[] = [
         id: 1,
         language: 'English',
         languageCode: 'en',
+        isoCode: 'en-us',
         countryCode: 'US',
         country: 'United States'
     },
@@ -92,6 +94,7 @@ const mockLanguages: DotLanguage[] = [
         id: 2,
         language: 'Spanish',
         languageCode: 'es',
+        isoCode: 'es-es',
         countryCode: 'ES',
         country: 'Spain'
     }
@@ -128,7 +131,9 @@ describe('DotFolderListViewComponent', () => {
     });
 
     beforeEach(() => {
-        spectator = createComponent();
+        // Mounted on a page of items: an empty first page shows the empty state, not the table
+        // (#38379), and most of what follows is about the table. The empty cases set their own.
+        spectator = createComponent({ props: { items: mockItems } as never });
     });
 
     describe('Input Properties', () => {
@@ -260,14 +265,87 @@ describe('DotFolderListViewComponent', () => {
     });
 
     describe('Styles and Pagination', () => {
-        it('should render table when items list is empty', () => {
+        // An empty first page draws no table: with many extra columns its header alone was wider
+        // than the screen, so the listing scrolled sideways and the message went with it (#38379).
+        // The grid view already shows its empty state on its own; the table does the same.
+        it('should show only the empty state, with no table, when the first page has no items', () => {
+            spectator.setInput('loading', false);
+            spectator.setInput('items', []);
+            spectator.setInput('totalItems', 0);
+            spectator.setInput('offset', 0);
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('table'))).toBeNull();
+            expect(spectator.query(byTestId('empty-state'))?.textContent).toContain(
+                'content.drive.empty.state.title'
+            );
+        });
+
+        it('should keep the table, with its loading rows, while an empty listing loads', () => {
+            spectator.setInput('items', []);
+            spectator.setInput('totalItems', 0);
+            spectator.setInput('loading', true);
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('table'))).toBeTruthy();
+        });
+
+        it('should bring the table back when items arrive', () => {
+            spectator.setInput('loading', false);
+            spectator.setInput('items', []);
+            spectator.detectChanges();
+
+            spectator.setInput('items', mockItems);
+            spectator.setInput('totalItems', mockItems.length);
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('table'))).toBeTruthy();
+        });
+
+        // Past the first page the paginator is the way back: a page emptied by a delete or a
+        // workflow action keeps the table and its paging.
+        it('should keep the table and its paginator on an empty page past the first', () => {
+            spectator.setInput('loading', false);
+            spectator.setInput('items', []);
+            spectator.setInput('totalItems', 40);
+            spectator.setInput('offset', 20);
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('table'))).toBeTruthy();
+            expect(spectator.query('.p-paginator')).toBeTruthy();
+        });
+
+        // A search can stop at its scan budget with no rows yet and more beyond: the server still
+        // counts them, so the paginator is the way to reach them.
+        it('should keep the table and its paginator when an empty page still has results to page to', () => {
+            spectator.setInput('loading', false);
+            spectator.setInput('items', []);
+            spectator.setInput('totalItems', 25);
+            spectator.setInput('offset', 0);
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('table'))).toBeTruthy();
+            expect(spectator.query('.p-paginator')).toBeTruthy();
+        });
+
+        // The table is rebuilt when results come back after an empty page; scrolling it must still
+        // be reported, which is what closes Content Drive's context menu.
+        it('should report scrolling of a table rebuilt after an empty page', () => {
+            spectator.setInput('loading', false);
             spectator.setInput('items', []);
             spectator.setInput('totalItems', 0);
             spectator.detectChanges();
+            spectator.setInput('items', mockItems);
+            spectator.setInput('totalItems', mockItems.length);
+            spectator.detectChanges();
+            const scrollSpy = vi.spyOn(spectator.component.scroll, 'emit');
 
-            // Verify the table is still rendered when empty
-            const tableElement = spectator.query(byTestId('table'));
-            expect(tableElement).toBeTruthy();
+            const scrollEvent = new Event('scroll');
+            (spectator.query('.p-datatable-table-container') as HTMLElement).dispatchEvent(
+                scrollEvent
+            );
+
+            expect(scrollSpy).toHaveBeenCalledWith(scrollEvent);
         });
 
         it('should always show pagination regardless of totalItems', () => {
@@ -345,6 +423,85 @@ describe('DotFolderListViewComponent', () => {
 
             expect(cell?.textContent?.trim()).toBe('Unknown user');
             expect(cell?.getAttribute('title')).toBe('Unknown user');
+        });
+    });
+
+    describe('wrapLabels', () => {
+        const longTitle = 'demo-drawing-with-a-name-longer-than-its-column.png';
+        const longEditor = 'My Project Manager With A Long Name';
+
+        beforeEach(() => {
+            spectator.setInput('items', [
+                { ...mockItems[0], title: longTitle, modUserName: longEditor }
+            ]);
+            spectator.setInput('loading', false);
+        });
+
+        it('should clip the name and the editor to one line by default', () => {
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('item-title-text'))).toHaveClass('truncate');
+            expect(spectator.query(byTestId('item-mod-user-name'))).toHaveClass('truncate');
+            expect(spectator.query(byTestId('item-mod-user-name-text'))).toBeNull();
+        });
+
+        it('should wrap the name and the editor to two lines instead of clipping them at one', () => {
+            spectator.setInput('wrapLabels', true);
+            spectator.detectChanges();
+
+            const title = spectator.query(byTestId('item-title-text'));
+            const editorCell = spectator.query(byTestId('item-mod-user-name'));
+            const editor = spectator.query(byTestId('item-mod-user-name-text'));
+
+            expect(title).toHaveClass('line-clamp-2', 'wrap-anywhere');
+            expect(title).not.toHaveClass('truncate');
+            expect(title).toHaveText(longTitle);
+            expect(title?.getAttribute('title')).toBe(longTitle);
+
+            // `line-clamp` sets `display: -webkit-box`, which would stop the cell being a cell, so
+            // the clamp goes on an inner element.
+            expect(editorCell).not.toHaveClass('truncate');
+            expect(editorCell?.getAttribute('title')).toBe(longEditor);
+            expect(editor).toHaveClass('line-clamp-2', 'wrap-anywhere');
+            expect(editor).toHaveText(longEditor);
+        });
+    });
+
+    describe('current page report', () => {
+        // The report template the component hands PrimeNG, not PrimeNG's rendered markup.
+        const pageReport = () => spectator.query(Table)?.currentPageReportTemplate;
+
+        it('should report the page being fetched while the first count is still loading', () => {
+            // The count arrives with the rows, so on every first load PrimeNG has no records to
+            // divide into pages and reported "Page 0" until the response landed (#38965).
+            spectator.setInput('items', []);
+            spectator.setInput('totalItems', 0);
+            spectator.setInput('loading', true);
+            spectator.detectChanges();
+
+            expect(pageReport()).toBe('Page 1');
+        });
+
+        it('should report the page at the requested offset while its count is still loading', () => {
+            spectator.setInput('items', []);
+            spectator.setInput('totalItems', 0);
+            spectator.setInput('rows', 20);
+            spectator.setInput('offset', 40);
+            spectator.setInput('loading', true);
+            spectator.detectChanges();
+
+            expect(pageReport()).toBe('Page 3');
+        });
+
+        it('should let PrimeNG fill in the current page once there is a count', () => {
+            spectator.setInput('items', mockItems);
+            spectator.setInput('totalItems', 50);
+            spectator.setInput('rows', 20);
+            spectator.setInput('offset', 20);
+            spectator.setInput('loading', false);
+            spectator.detectChanges();
+
+            expect(pageReport()).toBe('Page {currentPage}');
         });
     });
 
@@ -531,6 +688,53 @@ describe('DotFolderListViewComponent', () => {
             // shortcuts off the row. Without it the control looks disabled and a range still
             // selects it.
             expect(spectator.queryAll('[data-testId="item-row"]')[0]).toHaveClass('opacity-50');
+        });
+
+        /**
+         * Why a row is refused is the caller's to say (`unselectableReasons`, keyed like
+         * `unselectable`). A greyed-out row with nothing explaining it reads as a fault, so the
+         * reason shows on hover and is read out with the row.
+         */
+        describe('with a reason', () => {
+            const REASON = 'Already related to Parent A';
+            const tooltipOf = (row: Element) =>
+                spectator.debugElement
+                    .queryAll(By.directive(Tooltip))
+                    .find((d) => d.nativeElement === row)
+                    ?.injector.get(Tooltip);
+
+            beforeEach(() => {
+                spectator.setInput('unselectableReasons', { [mockItems[0].identifier]: REASON });
+                spectator.detectChanges();
+            });
+
+            it('should show the reason as the refused row tooltip', () => {
+                const tooltip = tooltipOf(spectator.queryAll('[data-testId="item-row"]')[0]);
+
+                expect(tooltip?.content).toBe(REASON);
+                expect(tooltip?.disabled).toBeFalsy();
+            });
+
+            it('should read the reason out with the refused row', () => {
+                const row = spectator.queryAll('[data-testId="item-row"]')[0];
+
+                expect(row.querySelector('[data-testId="item-unselectable-reason"]')).toHaveText(
+                    REASON
+                );
+            });
+
+            it('should give a selectable row no reason and no tooltip', () => {
+                const row = spectator.queryAll('[data-testId="item-row"]')[1];
+
+                expect(row.querySelector('[data-testId="item-unselectable-reason"]')).toBeNull();
+                expect(tooltipOf(row)?.disabled ?? true).toBeTruthy();
+            });
+        });
+
+        it('should show no reason for a refused row the caller gave none for', () => {
+            const row = spectator.queryAll('[data-testId="item-row"]')[0];
+
+            expect(row.querySelector('[data-testId="item-unselectable-reason"]')).toBeNull();
         });
 
         it('should leave every row selectable when nothing is refused', () => {
@@ -1492,6 +1696,23 @@ describe('DotFolderListViewComponent', () => {
             const languageColumn = spectator.query(byTestId('item-language'));
 
             expect(languageColumn).toBeTruthy();
+        });
+
+        describe('localeFormat', () => {
+            it('should label the locale with the ISO code alone by default', () => {
+                const languageColumn = spectator.query(byTestId('item-language'));
+
+                expect(languageColumn?.textContent?.trim()).toBe('en-us');
+            });
+
+            it('should label the locale with its name and ISO code when asked to', () => {
+                spectator.setInput('localeFormat', 'nameAndCode');
+                spectator.detectChanges();
+
+                const languageColumn = spectator.query(byTestId('item-language'));
+
+                expect(languageColumn?.textContent?.trim()).toBe('English (en-us)');
+            });
         });
 
         it('should have a content type column', () => {

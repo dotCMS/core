@@ -421,6 +421,29 @@ public class MyResource {
 }
 ```
 
+### Multipart uploads
+
+A parameter of type `FormDataMultiPart` is a Jersey type. Left on its own, the generated spec
+documents that type's internals (`bodyParts`, `contentDisposition`, `messageBodyWorkers`) and never
+the form fields the endpoint reads. Document the form with `@RequestBody` on the parameter and a
+schema class whose fields are the part names. The method still binds `FormDataMultiPart` at
+runtime; the schema class is documentation only. See `OsgiBundleUploadSchema` and
+`WorkflowActionMultipartSchema`.
+
+```java
+@RequestBody(
+        description = OsgiBundleUploadSchema.DESCRIPTION,
+        required = true,
+        content = @Content(
+                mediaType = MediaType.MULTIPART_FORM_DATA,
+                schema = @Schema(implementation = OsgiBundleUploadSchema.class)))
+final FormDataMultiPart multipart
+```
+
+A `@RequestBody` that sets the media type but no `implementation` still emits `FormDataMultiPart`.
+The schema class has to name the parts (`file`, `files`, `json`, and so on) with
+`@Schema(type = "string", format = "binary")` for a file.
+
 ## Testing Patterns
 
 ### Integration Test Structure

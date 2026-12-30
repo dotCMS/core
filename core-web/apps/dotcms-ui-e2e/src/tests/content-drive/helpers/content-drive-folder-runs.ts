@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test';
+import { withRunTrail } from '@utils/run-trail';
 
 /**
  * How long to wait for anything a folder run's job has to produce.
@@ -7,6 +8,42 @@ import { expect, type Locator, type Page } from '@playwright/test';
  * (request, queued job, pushed completion), and the suite runs two workers against one instance.
  */
 const OUTCOME_TIMEOUT = 60000;
+
+/**
+ * Records the text of every element matching `selector` that appears from the next page load on.
+ *
+ * For a state that lasts only until a background run ends. On a fast instance that can be a few
+ * hundred milliseconds, short enough to fall between an assertion's retries and never be seen. An
+ * observer started with the document misses nothing. Read it back with {@link expectSeen}.
+ *
+ * @returns a reader for what has been seen so far, each text once, in order of appearance
+ */
+export async function recordFromNextLoad(
+    page: Page,
+    selector: string
+): Promise<() => Promise<string[]>> {
+    await page.addInitScript((watched) => {
+        const seen: string[] = [];
+        Object.assign(window, { __e2eSeen: seen });
+        new MutationObserver(() => {
+            document.querySelectorAll(watched).forEach((element) => {
+                const text = element.textContent?.trim() ?? '';
+                if (!seen.includes(text)) {
+                    seen.push(text);
+                }
+            });
+        }).observe(document, { childList: true, subtree: true, characterData: true });
+    }, selector);
+
+    return () => page.evaluate(() => (window as Window & { __e2eSeen?: string[] }).__e2eSeen ?? []);
+}
+
+/** Waits until a recorder from {@link recordFromNextLoad} has seen a text containing `text`. */
+export async function expectSeen(read: () => Promise<string[]>, text: string) {
+    await expect
+        .poll(read, { timeout: OUTCOME_TIMEOUT })
+        .toContainEqual(expect.stringContaining(text));
+}
 
 /** The endpoints a folder duplicate or delete is submitted to. */
 export const FOLDER_RUN_URL = {
@@ -147,21 +184,21 @@ export class FolderRunPreview {
         ).toHaveCount(count);
     }
 
-    /** The folder is marked as being worked on, in the listing. */
-    async expectMarkedInFlight(folderName: string) {
-        await expect(this.row(folderName).getByTestId('row-busy')).toBeVisible({
-            timeout: OUTCOME_TIMEOUT
-        });
-    }
-
-    /** The folder is gone from the listing and from the sidebar tree. */
+    /**
+     * The folder is gone from the listing and from the sidebar tree.
+     *
+     * Both surfaces drop it when the run's completion is pushed to the page, so a failure appends
+     * what the page was told about its runs.
+     */
     async expectGone(folderName: string) {
-        await expect(this.row(folderName)).toHaveCount(0, { timeout: OUTCOME_TIMEOUT });
-        await expect(
-            this.page
-                .getByTestId('sidebar')
-                .getByTestId('tree-node-label')
-                .filter({ hasText: new RegExp(`^\\s*${folderName}\\s*$`) })
-        ).toHaveCount(0, { timeout: OUTCOME_TIMEOUT });
+        await withRunTrail(this.page, async () => {
+            await expect(this.row(folderName)).toHaveCount(0, { timeout: OUTCOME_TIMEOUT });
+            await expect(
+                this.page
+                    .getByTestId('sidebar')
+                    .getByTestId('tree-node-label')
+                    .filter({ hasText: new RegExp(`^\\s*${folderName}\\s*$`) })
+            ).toHaveCount(0, { timeout: OUTCOME_TIMEOUT });
+        });
     }
 }

@@ -83,8 +83,8 @@ describe('DotEditContentCommandBarActionsComponent', () => {
             expect(item?.label).toBe('edit.content.sidebar.permissions.title');
         });
 
-        it('should NOT include the Rules action when isPage is false', () => {
-            spectator.setInput('isPage', false);
+        it('should NOT include the Rules action when showRules is false', () => {
+            spectator.setInput('showRules', false);
             spectator.detectChanges();
 
             expect(
@@ -92,8 +92,8 @@ describe('DotEditContentCommandBarActionsComponent', () => {
             ).toBeUndefined();
         });
 
-        it('should include the Rules action only when isPage is true', () => {
-            spectator.setInput('isPage', true);
+        it('should include the Rules action only when showRules is true', () => {
+            spectator.setInput('showRules', true);
             spectator.detectChanges();
 
             const item = findItem(spectator.component.$model(), 'command-bar-action-rules');
@@ -109,6 +109,15 @@ describe('DotEditContentCommandBarActionsComponent', () => {
             const item = findItem(spectator.component.$model(), 'command-bar-action-references');
             expect(item).toBeTruthy();
             expect(item?.label).toBe('edit.content.sidebar.command-bar.references');
+        });
+
+        it('should leave out References and its separator when showReferences is false', () => {
+            spectator.setInput('showReferences', false);
+            spectator.detectChanges();
+
+            const model = spectator.component.$model();
+            expect(findItem(model, 'command-bar-action-references')).toBeUndefined();
+            expect(model.some((item) => item.separator)).toBe(false);
         });
 
         it('should disable the References action when hasReferences is false', () => {

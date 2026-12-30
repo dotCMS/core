@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page, type Request } from '@playwright/test';
 import { Portlet } from '@utils/portlets';
+import { trackRunTrail, withRunTrail } from '@utils/run-trail';
 
 /**
  * Page object for the Content Drive portlet shell.
@@ -27,6 +28,9 @@ const OUTCOME_TIMEOUT = 60000;
  * these tests, while the two that matter (`text`, `searchScope`) are named.
  */
 interface DriveSearchPayload {
+    assetPath?: string;
+    contentTypes?: string[];
+    maxResults?: number;
     filters: {
         text?: string;
         searchScope?: string;
@@ -50,8 +54,11 @@ export class ContentDrivePage {
     readonly scopeBarSummary: Locator;
     readonly scopeBarToggle: Locator;
     readonly toasts: Locator;
+    readonly contentTypeOffer: Locator;
+    readonly contentTypeChip: Locator;
 
     constructor(private page: Page) {
+        trackRunTrail(page);
         this.toolbar = page.getByTestId('toolbar');
         this.treeSelector = page.getByTestId('tree-selector');
         this.sidebar = page.getByTestId('sidebar');
@@ -83,6 +90,10 @@ export class ContentDrivePage {
         this.scopeBarSummary = page.getByTestId('scope-bar-summary');
         this.scopeBarToggle = page.getByTestId('scope-bar-toggle');
         this.toasts = page.locator('.p-toast-message');
+        // The row offering the content type last opened in the Content Types editor (#38092).
+        this.contentTypeOffer = page.getByTestId('content-type-offer');
+        // The content type filter chip in the toolbar, whose label names the selected types.
+        this.contentTypeChip = page.getByTestId('content-type-filter-chip');
     }
 
     /**
@@ -106,6 +117,18 @@ export class ContentDrivePage {
         // Waited on after the tree, not before it: the hostname is the root node's label, so it only
         // exists once the folder tree has rendered.
         await expect(this.currentSiteHostname).toBeVisible({ timeout: 20000 });
+    }
+
+    /**
+     * Opens Content Drive on a contentlet's edit link (`?editContent=<identifier>`), which opens it
+     * in the side panel over the listing — the same link Content Drive writes while a panel is open.
+     *
+     * @param identifier The contentlet's identifier; the portlet resolves its working inode.
+     */
+    async goToEditContent(identifier: string) {
+        await this.page.goto(`${Portlet.ContentDrive}?editContent=${identifier}`);
+        await this.page.waitForLoadState('domcontentloaded');
+        await expect(this.toolbar).toBeVisible({ timeout: 20000 });
     }
 
     async expectSiteHostname(hostname: string) {
@@ -253,10 +276,53 @@ export class ContentDrivePage {
         ).toEqual([]);
     }
 
+    /** A link in the admin breadcrumb trail, by its label: how an author comes back here. */
+    crumb(label: string): Locator {
+        return this.page
+            .getByTestId('breadcrumb-crumbs')
+            .getByRole('link', { name: label, exact: true });
+    }
+
+    /** The entries of the `filters` param in the address the page shows now. */
+    addressFilters(): string[] {
+        const query = new URL(this.page.url()).hash.split('?')[1] ?? '';
+
+        return (new URLSearchParams(query).get('filters') ?? '').split(';').filter(Boolean);
+    }
+
+    /** The list row whose title is `title`. */
+    row(title: string): Locator {
+        return this.page
+            .getByRole('row')
+            .filter({ has: this.listTitles.filter({ hasText: title }) });
+    }
+
+    /** Opens an item as a click on its title does: a page in the page editor, other content in the side panel. */
+    async openItem(title: string) {
+        await this.listTitles.filter({ hasText: title }).first().click();
+    }
+
+    /** Picks how many rows a page of the listing shows, and waits for the listing it asks for. */
+    async setRowsPerPage(rows: number) {
+        const listing = this.page.waitForResponse(
+            (r) => r.url().includes('/api/v1/drive/search') && r.ok()
+        );
+        await this.page.getByRole('combobox', { name: 'Rows per page' }).click();
+        await this.page.getByRole('option', { name: String(rows), exact: true }).click();
+        await listing;
+    }
+
     /** Navigates into a folder by clicking its row in the tree. */
     async openFolder(name: string) {
         await this.treeNodeLabels.filter({ hasText: name }).first().click();
         await expect(this.page.getByTestId('dropzone')).toBeVisible({ timeout: 20000 });
+        // The dropzone is always there; the folder in the address is what shows it opened.
+        // Matched as the path's last segment, so a nested folder opened from its parent counts.
+        const segment = encodeURIComponent(name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        await expect(this.page).toHaveURL(
+            new RegExp(`[?&]path=[^&]*(%2F|/)${segment}(%2F|/)(&|$)`),
+            { timeout: 20000 }
+        );
     }
 
     /**
@@ -322,6 +388,13 @@ export class ContentDrivePage {
         await expect(this.listTitles.filter({ hasText: title })).toHaveCount(count, {
             timeout: OUTCOME_TIMEOUT
         });
+    }
+
+    /** {@link chooseFilesAndAwaitAcceptance} for `count` generated files named from `prefix`. */
+    async chooseGeneratedFilesForAcceptedUpload(count: number, prefix: string) {
+        await this.chooseFilesAndAwaitAcceptance(
+            Array.from({ length: count }, (_, index) => `${prefix}-${index}.png`)
+        );
     }
 
     /**
@@ -413,16 +486,20 @@ export class ContentDrivePage {
         // leave — so its presence is the indicator, and there is no second element to check.
         // It used to be two: a wide advisory toast plus the toolbar's indicator, which meant a
         // backgrounded upload announced itself twice.
-        await expect(this.statusToastSummary.filter({ hasText: 'in the background' })).toBeVisible({
-            timeout: OUTCOME_TIMEOUT
-        });
+        await withRunTrail(this.page, () =>
+            expect(this.statusToastSummary.filter({ hasText: 'in the background' })).toBeVisible({
+                timeout: OUTCOME_TIMEOUT
+            })
+        );
     }
 
     /** What the status toast is saying right now, if anything. */
     async expectStatusToastContaining(text: string) {
-        await expect(this.statusToastSummary.filter({ hasText: text }).first()).toBeVisible({
-            timeout: OUTCOME_TIMEOUT
-        });
+        await withRunTrail(this.page, () =>
+            expect(this.statusToastSummary.filter({ hasText: text }).first()).toBeVisible({
+                timeout: OUTCOME_TIMEOUT
+            })
+        );
     }
 
     /**
@@ -435,7 +512,9 @@ export class ContentDrivePage {
      * @param timeout how long the run may take to end, for one known to outlast the usual wait
      */
     async expectStatusToastGone(timeout = OUTCOME_TIMEOUT) {
-        await expect(this.statusToastSummary).toHaveCount(0, { timeout });
+        await withRunTrail(this.page, () =>
+            expect(this.statusToastSummary).toHaveCount(0, { timeout })
+        );
     }
 
     /**
@@ -446,9 +525,9 @@ export class ContentDrivePage {
      * @param timeout how long the run may take to end
      */
     async expectStatusToastGoneContaining(text: string, timeout = OUTCOME_TIMEOUT) {
-        await expect(this.statusToastSummary.filter({ hasText: text })).toHaveCount(0, {
-            timeout
-        });
+        await withRunTrail(this.page, () =>
+            expect(this.statusToastSummary.filter({ hasText: text })).toHaveCount(0, { timeout })
+        );
     }
 
     /**
@@ -489,6 +568,12 @@ export class ContentDrivePage {
         await this.toolbar.getByTestId('add-new-button').click();
         const items = this.page.getByRole('menuitem');
         await expect(items.first()).toBeVisible({ timeout: 10000 });
+        // The menu asks which kinds of content the user can create when Content Drive opens and on
+        // each site switch, and shows a loading entry until the answer lands (#38089, FR-013); read
+        // it once the answer is in.
+        await expect(this.page.getByRole('menuitem', { name: 'Loading...' })).toHaveCount(0, {
+            timeout: 10000
+        });
 
         return items.allInnerTexts();
     }
@@ -538,9 +623,11 @@ export class ContentDrivePage {
     }
 
     async expectToastContaining(text: string) {
-        await expect(this.toasts.filter({ hasText: text }).first()).toBeVisible({
-            timeout: OUTCOME_TIMEOUT
-        });
+        await withRunTrail(this.page, () =>
+            expect(this.toasts.filter({ hasText: text }).first()).toBeVisible({
+                timeout: OUTCOME_TIMEOUT
+            })
+        );
     }
 
     /**

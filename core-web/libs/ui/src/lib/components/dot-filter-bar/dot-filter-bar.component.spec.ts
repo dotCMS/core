@@ -110,6 +110,12 @@ describe('DotFilterBarComponent', () => {
 
             expect(clearFilters).toHaveBeenCalledTimes(1);
         });
+
+        it('should be labelled "Clear all"', () => {
+            setup(true);
+
+            expect(spectator.query(byTestId('clear-all-filters'))).toHaveText('Clear all');
+        });
     });
 
     describe('layout', () => {

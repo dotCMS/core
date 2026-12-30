@@ -220,7 +220,7 @@ public class EventAnalyticsProxyResource {
                 return;
             }
 
-            new SiteAuthValidator().validate(siteAuth.toString());
+            new SiteAuthValidator().validate(siteAuth.toString(), site);
 
             contextMap.put("site_id", site.getIdentifier());
             eventBody = bodyMap;

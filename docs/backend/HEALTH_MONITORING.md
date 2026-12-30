@@ -103,7 +103,7 @@ health.check.interval-seconds=30
 # Per-check settings (health.check.{check-name}.{property})
 health.check.database.mode=PRODUCTION
 health.check.database.timeout.seconds=2
-health.check.elasticsearch.mode=PRODUCTION
+health.check.elasticsearch.mode=MONITOR_MODE
 ```
 
 ### Environment Variables
@@ -151,6 +151,35 @@ curl -H "Authorization: Basic $(echo -n 'admin@dotcms.com:admin' | base64)" \
 - `FATAL` - Fatal errors
 - `OFF` - Disable logging
 
+### What a level change does
+- A package name changes every class under it. `ROOT` means the root logger. Names are trimmed; a malformed name is
+  refused with 400 `INVALID_LOGGER_NAME`.
+- The security, admin and activity loggers (`SecurityLogger`, `AdminLogger`, `ActivityLogger`) and names under
+  `com.dotcms.audit` cannot be changed: a request naming one is refused whole with 400 `PROTECTED_LOGGER`. A change to
+  a parent package or to the root logger never lowers what those lines write.
+- The change applies on every running node and survives a logging reconfiguration. Without a duration it lasts until
+  it is changed back or the node restarts; add `"durationMinutes"` (1 to 240) to end it by time:
+  ```bash
+  curl -X PUT -H "Content-Type: application/json" \
+    -H "Authorization: Basic $(echo -n 'admin@dotcms.com:admin' | base64)" \
+    -d '{"name": "com.dotcms.health", "level": "DEBUG", "durationMinutes": 30}' \
+    "http://localhost:8080/api/v1/logger"
+  ```
+- Every change is recorded with who made it (`GET /api/v1/observability/logging/history`) and shows in the
+  Observability portlet's notice of active changes, where any administrator can turn it off. The answer adds an optional `confirmation` saying which nodes applied it;
+  on a cluster the request may wait up to 10 seconds (`OBSERVABILITY_LOGGING_CONFIRM_WAIT_SECONDS`) for it.
+- For a set of related loggers, prefer a log profile in the portlet (`/api/v1/observability/logging`): it turns on
+  DEBUG for one area for a limited time and turns itself off.
+- The portlet's Logging section does the same for one logger, package or class: find it by part of its name and set
+  its level. A level more detailed than INFO asks for a duration; the root logger, TRACE and ALL ask for
+  confirmation first. Each change can be undone from the notice that reports it. Below that, the record of changes
+  lists the last 30 days of changes: who made them, what changed, when and until when.
+- To read what a change writes, open the portlet's Log viewer, which every active profile and level change links to,
+  filtered to its names. It shows the entries this node holds in memory (at least the last 20,000 of typical size).
+  The same entries are available to administrators through `GET /api/v1/observability/logs` (filters, paging and a
+  `cursor` for following) and `GET /api/v1/observability/logs/download` (every matching entry as text). Holding the
+  entries never changes what is written to the log.
+
 ## Health Check Types
 
 ### Database Health Check
@@ -188,6 +217,11 @@ public class DatabaseHealthCheck implements HealthCheck {
 ```
 
 ### Elasticsearch Health Check
+
+The Search check uses the active backend's cluster health summary, not node statistics. Failures are reported as `DEGRADED` and do not fail pod probes, even if `health.check.elasticsearch.mode` is set to `PRODUCTION`. `DISABLED` skips the check.
+
+The client defaults to 750 ms for connection, pool acquisition, and response timeouts (`CLUSTER_SEARCH_HEALTH_TIMEOUT_MILLIS`). Retries and migration fallback can take longer.
+
 ```java
 @ApplicationScoped
 public class ElasticsearchHealthCheck implements HealthCheck {
@@ -204,13 +238,13 @@ public class ElasticsearchHealthCheck implements HealthCheck {
             // com.dotcms.health.checks.cdi.ElasticsearchHealthCheck for the
             // full version (it extends HealthCheckBase for timing/tolerance)
             var esAPI = APILocator.getESIndexAPI();
-            var clusterStats = esAPI.getClusterStats();
-            
-            if (clusterStats == null) {
+            var clusterHealth = esAPI.getClusterHealthSummary();
+
+            if (clusterHealth == null || clusterHealth.timedOut()) {
                 return HealthCheckResult.builder()
                     .name(getName())
                     .status(HealthStatus.DOWN)
-                    .message("Elasticsearch cluster is RED")
+                    .message("Search cluster health request did not complete")
                     .build();
             }
             

@@ -11,6 +11,8 @@ import { EMPTY, Observable, forkJoin, from, throwError } from 'rxjs';
 import { HttpErrorResponse, HttpStatusCode } from '@angular/common/http';
 import { DOCUMENT, computed, inject } from '@angular/core';
 
+import { MessageService } from 'primeng/api';
+
 import { catchError, concatMap, finalize, take, tap } from 'rxjs/operators';
 
 import {
@@ -34,7 +36,10 @@ import {
 import { GlobalStore } from '@dotcms/store';
 
 import {
+    DOT_CONFIGURATION_AUTH_TYPE_DEFAULT,
     DOT_CONFIGURATION_DEFAULTS,
+    DOT_CONFIGURATION_LOCALE_DEFAULTS,
+    DOT_CONFIGURATION_OUTBOUND_DEFAULTS,
     DotConfigurationBranding,
     DotConfigurationDraft,
     DotConfigurationField,
@@ -75,7 +80,20 @@ interface DotConfigurationState {
      * Cancel and a fresh load untick it along with the rest of the edits.
      */
     navBarLogoOverride: boolean;
+    /**
+     * The navbar logo the last untick of the override cleared, put back if the override is ticked
+     * again before anything else replaces it. Forgotten on load, Cancel and Restore Defaults.
+     */
+    clearedNavBarLogo: string;
+    /**
+     * The server refused the configuration to this user (no CMS Administrator role or no
+     * Configuration portlet). Retrying cannot help, so the page says so instead of offering it.
+     */
+    accessDenied: boolean;
 }
+
+/** How long the save confirmation stays, as the Users portlet's success toasts. */
+const SAVE_TOAST_LIFE = 4500;
 
 const initialState: DotConfigurationState = {
     status: ComponentStatus.INIT,
@@ -85,7 +103,9 @@ const initialState: DotConfigurationState = {
     regeneratingKey: false,
     adminLocales: [],
     failedSection: null,
-    navBarLogoOverride: false
+    navBarLogoOverride: false,
+    clearedNavBarLogo: '',
+    accessDenied: false
 };
 
 /**
@@ -126,7 +146,7 @@ export const DotConfigurationStore = signalStore(
             dirty,
             errors,
             hasErrors,
-            /** True while Save Changes is running; the form is read-only meanwhile. */
+            /** True while a save is running; the form is read-only meanwhile. */
             saving: computed(() => store.status() === ComponentStatus.SAVING),
             canSave: computed(
                 () => dirty() && !hasBlockingErrors() && store.status() !== ComponentStatus.SAVING
@@ -152,6 +172,8 @@ export const DotConfigurationStore = signalStore(
         const service = inject(DotCompanyConfigurationService);
         const httpErrorManager = inject(DotHttpErrorManagerService);
         const messageDisplayService = inject(DotMessageDisplayService);
+        // The page's own toast stream, rendered by `<dot-toast>` in the shell, as in Users.
+        const toastService = inject(MessageService);
         const dotMessageService = inject(DotMessageService);
         const navLogoService = inject(DotNavLogoService);
         const uiColorsService = inject(DotUiColorsService);
@@ -229,9 +251,29 @@ export const DotConfigurationStore = signalStore(
         }
 
         return {
-            /** Loads the configuration and the admin UI locales the language can be set to. */
+            /**
+             * Loads the configuration and the admin UI locales the language can be set to. A
+             * user the server refuses gets an access-denied state and keeps their session.
+             *
+             * A signed-in user known not to be an admin gets that state right away, without the
+             * request: waiting for the server's 403 would flash the loading placeholders first.
+             */
             load(): void {
-                patchState(store, { status: ComponentStatus.LOADING, failedSection: null });
+                if (globalStore.loggedUser()?.admin === false) {
+                    patchState(store, {
+                        status: ComponentStatus.ERROR,
+                        failedSection: null,
+                        accessDenied: true
+                    });
+
+                    return;
+                }
+
+                patchState(store, {
+                    status: ComponentStatus.LOADING,
+                    failedSection: null,
+                    accessDenied: false
+                });
 
                 forkJoin({
                     configuration: service.getConfiguration(),
@@ -239,9 +281,23 @@ export const DotConfigurationStore = signalStore(
                 })
                     .pipe(
                         take(1),
-                        catchError((error) => {
-                            httpErrorManager.handle(error);
-                            patchState(store, { status: ComponentStatus.ERROR });
+                        catchError((error: HttpErrorResponse) => {
+                            // The configuration endpoints answer 401 to a signed-in user without
+                            // the CMS Administrator role or the Configuration portlet; the request
+                            // asks the admin UI not to sign them out, so it arrives here. A known
+                            // admin cannot lack access, so their 401 is an expired session and
+                            // goes to the global handler, which sends them to the login page.
+                            const knownAdmin = globalStore.loggedUser()?.admin === true;
+                            const accessDenied =
+                                !knownAdmin &&
+                                (error.status === HttpStatusCode.Unauthorized ||
+                                    error.status === HttpStatusCode.Forbidden);
+
+                            if (!accessDenied) {
+                                httpErrorManager.handle(error);
+                            }
+
+                            patchState(store, { status: ComponentStatus.ERROR, accessDenied });
 
                             return EMPTY;
                         })
@@ -255,6 +311,7 @@ export const DotConfigurationStore = signalStore(
                             original: draft,
                             draft,
                             navBarLogoOverride: false,
+                            clearedNavBarLogo: '',
                             keyDigest: configuration.keyDigest ?? '',
                             adminLocales
                         });
@@ -268,15 +325,31 @@ export const DotConfigurationStore = signalStore(
 
             /**
              * Ticks or unticks the navbar logo override. Unticking clears the navbar logo, so
-             * the admin top bar goes back to the dotCMS logo on save. Nothing is saved.
+             * the admin top bar goes back to the dotCMS logo on save; ticking it again puts back
+             * the logo the untick cleared. Nothing is saved.
              */
             setNavBarLogoOverride(override: boolean): void {
-                patchState(store, { navBarLogoOverride: override });
+                const navBarLogo = store.draft()?.branding.navBarLogo ?? '';
 
                 if (!override) {
+                    patchState(store, {
+                        navBarLogoOverride: false,
+                        clearedNavBarLogo: navBarLogo || store.clearedNavBarLogo()
+                    });
                     updateDraft((draft) => ({
                         ...draft,
                         branding: { ...draft.branding, navBarLogo: '' }
+                    }));
+
+                    return;
+                }
+
+                const cleared = store.clearedNavBarLogo();
+                patchState(store, { navBarLogoOverride: true, clearedNavBarLogo: '' });
+                if (!navBarLogo && cleared) {
+                    updateDraft((draft) => ({
+                        ...draft,
+                        branding: { ...draft.branding, navBarLogo: cleared }
                     }));
                 }
             },
@@ -297,14 +370,15 @@ export const DotConfigurationStore = signalStore(
                 patchState(store, {
                     draft: store.original(),
                     failedSection: null,
-                    navBarLogoOverride: false
+                    navBarLogoOverride: false,
+                    clearedNavBarLogo: ''
                 });
             },
 
             /**
              * Puts the dotCMS defaults back in the form: the starter colors and login background,
              * no navbar logo override, and the stock dotCMS login logo. Nothing is saved until
-             * Save Changes.
+             * Save is clicked.
              *
              * The stock logo is looked up on the server. When the instance has none, the login
              * logo is kept (it cannot be left empty) and the user is told; any other failure is
@@ -313,10 +387,17 @@ export const DotConfigurationStore = signalStore(
             restoreDefaults(): void {
                 const version = ++formVersion;
 
-                patchState(store, { navBarLogoOverride: false });
+                patchState(store, { navBarLogoOverride: false, clearedNavBarLogo: '' });
                 updateDraft((draft) => ({
                     ...draft,
-                    branding: { ...draft.branding, ...DOT_CONFIGURATION_DEFAULTS, navBarLogo: '' }
+                    branding: {
+                        ...draft.branding,
+                        ...DOT_CONFIGURATION_DEFAULTS,
+                        ...DOT_CONFIGURATION_OUTBOUND_DEFAULTS,
+                        navBarLogo: ''
+                    },
+                    locale: { ...DOT_CONFIGURATION_LOCALE_DEFAULTS },
+                    authType: DOT_CONFIGURATION_AUTH_TYPE_DEFAULT
                 }));
 
                 service
@@ -356,7 +437,7 @@ export const DotConfigurationStore = signalStore(
              * They are never sent in parallel: branding and authentication each rewrite the whole
              * company record, so concurrent saves could overwrite each other. The first failure
              * stops the sequence; the sections already saved stay saved, and the failed one and
-             * the rest keep their edits.
+             * the rest keep their edits. A toast confirms the save once every section is saved.
              */
             save(): void {
                 const draft = store.draft();
@@ -396,6 +477,18 @@ export const DotConfigurationStore = signalStore(
                                 })
                             )
                         ),
+                        // Completes only when every section was saved: a failure errors first.
+                        tap({
+                            complete: () =>
+                                toastService.add({
+                                    severity: 'success',
+                                    summary: dotMessageService.get('configuration.save.success'),
+                                    detail: dotMessageService.get(
+                                        'configuration.save.success.detail'
+                                    ),
+                                    life: SAVE_TOAST_LIFE
+                                })
+                        }),
                         catchError(() => EMPTY),
                         finalize(() => patchState(store, { status: ComponentStatus.LOADED }))
                     )
@@ -403,7 +496,7 @@ export const DotConfigurationStore = signalStore(
             },
 
             /**
-             * Replaces the company key right away; not part of Save Changes. The caller must have
+             * Replaces the company key right away; not part of Save. The caller must have
              * confirmed it: Apps secrets are reset and push-publishing endpoint keys are
              * re-encrypted.
              */

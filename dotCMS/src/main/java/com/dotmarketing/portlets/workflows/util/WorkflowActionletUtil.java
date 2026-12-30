@@ -85,7 +85,7 @@ public class WorkflowActionletUtil {
                     roleSet.add(role);
                     idNotFound = Boolean.FALSE;
                 } catch (DotSecurityException e) {
-                    Logger.warn(WorkflowActionletUtil.class,
+                    Logger.warnAndDebug(WorkflowActionletUtil.class,
                             "An error occurred when retrieving users from role key: " + token,
                             e);
                 } catch (DotDataException e) {
@@ -136,8 +136,8 @@ public class WorkflowActionletUtil {
             }
         } catch (Exception e) {
             Logger.debug(WorkflowActionletUtil.class,
-                    "Value of parameter '" + parameter.getId()
-                            + "' could not be returned.", e);
+                    e, () -> "Value of parameter '" + parameter.getId()
+                            + "' could not be returned.");
         }
         return paramValue;
     }

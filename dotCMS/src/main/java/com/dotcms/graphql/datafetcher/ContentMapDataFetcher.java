@@ -43,6 +43,22 @@ import static com.dotmarketing.portlets.contentlet.transform.strategy.TransformO
 
 public class ContentMapDataFetcher implements DataFetcher<Object> {
 
+    /**
+     * Returns the value of one field when the {@code key} argument is set, or else the contentlet's
+     * whole map with its related content added up to the requested {@code depth}.
+     * <p>
+     * Related content is filtered for the user in the GraphQL context. For a user who is not a
+     * back-end user (the anonymous user, or a token user whose access comes from CMS Anonymous or
+     * Front-end User) those front-end roles count, so the result matches the typed relationship
+     * field for that user. A back-end user is filtered by their own roles only, as before; unlike
+     * the typed relationship field, which counts front-end roles for every user, the map does not
+     * count them for back-end users.
+     *
+     * @param environment the GraphQL {@link DataFetchingEnvironment}, holding the contentlet and the
+     *                    field's arguments
+     * @return the field's value, or the contentlet's map
+     * @throws Exception if the map or its related content can't be built
+     */
     @Override
     public Object get(final DataFetchingEnvironment environment) throws Exception {
         try {
@@ -78,8 +94,9 @@ public class ContentMapDataFetcher implements DataFetcher<Object> {
             // this only adds relationships to any json. We would need to return them with the transformations already
             final Language currentLanguage = WebAPILocator.getLanguageWebAPI().getLanguage(request);
 
+            final boolean respectFrontendRoles = null == user || !user.isBackendUser();
             final JSONObject jsonWithRels = ContentHelper.getInstance().addRelationshipsToJSON(request, response,
-                    Boolean.toString(render), user, depth, false, contentlet,
+                    Boolean.toString(render), user, depth, respectFrontendRoles, contentlet,
                     contentMapInJSON, null, currentLanguage.getId(), true, false,
                     true);
 

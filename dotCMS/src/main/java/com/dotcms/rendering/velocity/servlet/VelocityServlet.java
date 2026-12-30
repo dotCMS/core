@@ -6,11 +6,14 @@ import com.dotcms.api.web.HttpServletRequestThreadLocal;
 import com.dotcms.api.web.HttpServletResponseThreadLocal;
 import com.dotcms.business.CloseDB;
 import com.dotcms.rendering.velocity.viewtools.VelocityRequestWrapper;
+import com.dotcms.util.CdnTagHeader;
 import com.dotcms.util.SecurityUtils;
+import com.dotmarketing.beans.Identifier;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.web.UserWebAPI;
 import com.dotmarketing.business.web.UserWebAPIImpl;
 import com.dotmarketing.business.web.WebAPILocator;
+import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotSecurityException;
 import com.dotmarketing.filters.CMSUrlUtil;
 import com.dotmarketing.filters.Constants;
@@ -21,10 +24,12 @@ import com.dotmarketing.portlets.htmlpageasset.business.render.PageContextBuilde
 import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.LoginMode;
 import com.dotmarketing.util.PageMode;
+import com.dotmarketing.util.UtilMethods;
 import com.dotmarketing.util.WebKeys;
 import com.google.common.annotations.VisibleForTesting;
 import com.liferay.portal.model.User;
 import java.io.IOException;
+import javax.servlet.RequestDispatcher;
 import javax.servlet.ServletConfig;
 import javax.servlet.ServletException;
 import javax.servlet.http.HttpServlet;
@@ -60,7 +65,7 @@ public class VelocityServlet extends HttpServlet {
     public static PageMode processPageMode (final User user, final HttpServletRequest request) {
 
         final LoginMode loginMode = LoginMode.get(request);
-        Logger.debug(VelocityServlet.class, "VelocityServlet_processPageMode LoginMode: " + loginMode.toString());
+        Logger.debug(VelocityServlet.class, () -> "VelocityServlet_processPageMode LoginMode: " + loginMode.toString());
 
         if (null != request.getParameter(WebKeys.PAGE_MODE_PARAMETER)){
             return PageMode.get(request);
@@ -135,7 +140,7 @@ public class VelocityServlet extends HttpServlet {
         HttpServletRequestThreadLocal.INSTANCE.setRequest(request);
         HttpServletResponseThreadLocal.INSTANCE.setResponse(response);
 
-        Logger.debug(this, "VelocityServlet_service Uri: " + uri);
+        Logger.debug(this, () -> "VelocityServlet_service Uri: " + uri);
 
         final User user = (userApi.getLoggedInUser(request)!=null)
                 ? userApi.getLoggedInUser(request)
@@ -143,11 +148,11 @@ public class VelocityServlet extends HttpServlet {
                 ? userApi.getLoggedInFrontendUser(request)
                 : userApi.getAnonymousUserNoThrow();
 
-        Logger.debug(this, "VelocityServlet_service User " + user.toString());
+        Logger.debug(this, () -> "VelocityServlet_service User " + user.toString());
 
         request.setRequestUri(uri);
         final PageMode mode = processPageMode(user, request);
-        Logger.debug(this, "VelocityServlet_service Pagemode: " + mode.toString());
+        Logger.debug(this, () -> "VelocityServlet_service Pagemode: " + mode.toString());
 
         // if you are hitting the servlet without running through the other filters
         if (uri == null) {
@@ -168,21 +173,31 @@ public class VelocityServlet extends HttpServlet {
                     .setUser(user)
                     .setPageMode(mode)
                     .build();
-            Logger.debug(this, "VelocityServlet_service PageContext: " + pageContextBuild.toString());
+            Logger.debug(this, () -> "VelocityServlet_service PageContext: " + pageContextBuild.toString());
             final String pageHtml = htmlPageAssetRenderedAPI.getPageHtml(
                     pageContextBuild,
                     request,
                     response
             );
 
-            Logger.debug(this, "VelocityServlet_service pageHtml: " + pageHtml);
+            Logger.debug(this, () -> "VelocityServlet_service pageHtml: " + pageHtml);
             APILocator.getRequestCostAPI().addCostHeader(request, response);
+            if (mode == PageMode.LIVE) {
+                tagDeliveredPage(request, response);
+            }
             response.getOutputStream().write(pageHtml.getBytes());
         } catch (ResourceNotFoundException rnfe) {
-            Logger.warnAndDebug(this.getClass(), "ResourceNotFoundException" + rnfe.toString(), rnfe);
+            if (rnfe.getCause() instanceof DotDataException) {
+                // VariantWebAPIImpl wraps a failed lookup as not found. The Class and Object forms of
+                // warn and error append the thread name (client IP, referrer, query string) for Velocity
+                // classes; warnAndDebug does not, and is what this catch wrote before
+                Logger.warnAndDebug(VelocityServlet.class, "Page lookup failed for URI '" + uri + "': " + rnfe.getMessage(), rnfe);
+            } else {
+                Logger.debug(this, rnfe, () -> "Page not found for URI '" + uri + "': " + rnfe.getMessage());
+            }
             response.sendError(HttpServletResponse.SC_NOT_FOUND);
         } catch (DotSecurityException dse) {
-            Logger.warnAndDebug(this.getClass(), dse.getMessage(),dse);
+            Logger.debug(this, dse, () -> "Access denied to URI '" + uri + "': " + dse.getMessage());
             handleSecurityException(user, request, response);
             return;
         } catch (HTMLPageAssetNotFoundException hpnfe) {
@@ -202,6 +217,24 @@ public class VelocityServlet extends HttpServlet {
             
         }
         
+    }
+
+    /**
+     * Tags the live HTTP response after rendering, when the final page status is known.
+     * A custom error forward may retain the failed URL map's content ID and must not emit it.
+     */
+    private void tagDeliveredPage(final HttpServletRequest request,
+            final HttpServletResponse response) {
+        if (response.isCommitted() || response.getStatus() >= HttpServletResponse.SC_BAD_REQUEST
+                || request.getAttribute(RequestDispatcher.ERROR_STATUS_CODE) != null) {
+            return;
+        }
+
+        if (request.getAttribute(VelocityLiveMode.RESOLVED_PAGE_ATTRIBUTE) instanceof Identifier page) {
+            final String mappedContentId = (String) request.getAttribute(WebKeys.WIKI_CONTENTLET);
+            CdnTagHeader.set(response,
+                    UtilMethods.isSet(mappedContentId) ? mappedContentId : page.getId());
+        }
     }
 
     @Override

@@ -40,10 +40,8 @@ export const enum FeaturedFlags {
     FEATURE_FLAG_UVE_TOGGLE_LOCK = 'FEATURE_FLAG_UVE_TOGGLE_LOCK',
     FEATURE_FLAG_UVE_STYLE_EDITOR = 'FEATURE_FLAG_UVE_STYLE_EDITOR',
     FEATURE_FLAG_PAGE_SCANNER = 'FEATURE_FLAG_PAGE_SCANNER',
-    FEATURE_FLAG_UVE_LEGACY_SCRIPT_INJECTION = 'FEATURE_FLAG_UVE_LEGACY_SCRIPT_INJECTION',
     FEATURE_FLAG_NEW_BLOCK_EDITOR = 'FEATURE_FLAG_NEW_BLOCK_EDITOR',
     FEATURE_FLAG_REPORT_ISSUE_ENABLED = 'FEATURE_FLAG_REPORT_ISSUE_ENABLED',
-    FEATURE_FLAG_EDIT_CONTENT_SIDE_PANEL = 'FEATURE_FLAG_EDIT_CONTENT_SIDE_PANEL',
     FEATURE_FLAG_DOTAI_CONFIG_UI = 'FEATURE_FLAG_DOTAI_CONFIG_UI',
     /**
      * Selects which experiments experience the UVE Experiments navigation item leads to: the new
@@ -51,7 +49,12 @@ export const enum FeaturedFlags {
      * from `LOAD_FRONTEND_EXPERIMENTS` above, which names the backend kill-switch for the whole
      * Experiments feature and has no consumers here. Retired by #37008.
      */
-    FEATURE_FLAG_EXPERIMENTS_PORTLET = 'FEATURE_FLAG_EXPERIMENTS_PORTLET'
+    FEATURE_FLAG_EXPERIMENTS_PORTLET = 'FEATURE_FLAG_EXPERIMENTS_PORTLET',
+    /**
+     * Turns on the backend of the Observability (Beta) portlet. Off by default; the portlet shows
+     * a notice instead of loading data until an operator turns it on and restarts dotCMS.
+     */
+    FEATURE_FLAG_OBSERVABILITY_PORTLET = 'FEATURE_FLAG_OBSERVABILITY_PORTLET'
 }
 
 export const enum DotConfigurationVariables {

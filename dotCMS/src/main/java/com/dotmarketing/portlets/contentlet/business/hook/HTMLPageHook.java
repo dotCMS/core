@@ -61,7 +61,7 @@ public class HTMLPageHook extends ContentletAPIPostHookAbstractImp {
             throw new DotStateException(
                     "unable to publish page layout with the page: " + page.getIdentifier() + " " + page.getTitle() + ": " + e, e);
         } catch (DotSecurityException ex) {
-            Logger.warn(this.getClass(), "permission error, unable to publish page layout with the page: " + page.getIdentifier()
+            Logger.warnAndDebug(this.getClass(), "permission error, unable to publish page layout with the page: " + page.getIdentifier()
                     + " : " + page.getTitle() + " :" + ex.getMessage(), ex);
         }
 

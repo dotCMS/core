@@ -5,17 +5,14 @@ import { FormsModule } from '@angular/forms';
 
 import { SelectModule } from 'primeng/select';
 
-import { AddToBundleService, DotCurrentUserService } from '@dotcms/data-access';
+import {
+    AddToBundleService,
+    DOT_STORAGE,
+    DotCurrentUserService,
+    dotStorage
+} from '@dotcms/data-access';
 import { DotBundle } from '@dotcms/dotcms-models';
 import { DotMessagePipe } from '@dotcms/ui';
-
-/**
- * `sessionStorage` key holding the last bundle used.
- *
- * Deliberately the same key `DotAddToBundleComponent` writes, so the single-item dialog and this bulk
- * step agree on "the bundle I was just working with" instead of each remembering its own.
- */
-const LAST_BUNDLE_USED = 'lastSelectedBundle';
 
 /**
  * Normalises the editable select's value into a {@link DotBundle}.
@@ -139,21 +136,17 @@ export class DotContentDriveActionBundleTargetComponent implements OnInit {
     }
 }
 
-/** Reads the remembered bundle, tolerating the absent and the corrupt. */
-const readLastBundleUsed = (): DotBundle | null => {
-    try {
-        return JSON.parse(sessionStorage.getItem(LAST_BUNDLE_USED)) as DotBundle | null;
-    } catch {
-        // Hand-edited or half-written storage must not take the step down with it.
-        return null;
-    }
-};
+/**
+ * Reads the remembered bundle. The entry is the same one `DotAddToBundleComponent` writes, so the
+ * single-item dialog and this bulk step agree on "the bundle I was just working with". Absent,
+ * corrupt or not-a-bundle values read as none.
+ */
+const readLastBundleUsed = (): DotBundle | null =>
+    dotStorage.get(DOT_STORAGE.legacy.lastSelectedBundle);
 
-/** Remembers the bundle just used, so the next visit opens on it. Shared with the legacy dialog. */
-export const rememberLastBundleUsed = (bundle: DotBundle): void => {
-    try {
-        sessionStorage.setItem(LAST_BUNDLE_USED, JSON.stringify(bundle));
-    } catch {
-        // Private browsing or a full quota; remembering is a convenience, never a requirement.
-    }
-};
+/**
+ * Remembers the bundle just used, so the next visit opens on it. Shared with the legacy dialog.
+ * A browser that refuses to store it is not an error: remembering is a convenience.
+ */
+export const rememberLastBundleUsed = (bundle: DotBundle): void =>
+    dotStorage.set(DOT_STORAGE.legacy.lastSelectedBundle, bundle);

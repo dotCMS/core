@@ -40,11 +40,6 @@ dojo.require("dijit.form.Button");
  * dotCMS/html/js/dotcms/dijit/form/
  *                                  RolesFilteringSelect.js
  *                                  RolesFilteringSelect.html
- *
- *
- * Ajax Code used by the dijit
- *
- * com.dotmarketing.portlets.browser.ajax.RoleAjax.getRolesTree
  */
 dojo.declare("dotcms.dijit.form.FileAjaxUploader", [dijit._Widget, dijit._Templated], {
     templatePath: dojo.moduleUrl("dotcms", "dijit/form/FileAjaxUploader.jsp"),
@@ -268,8 +263,9 @@ dojo.declare("dotcms.dijit.form.FileAjaxUploader", [dijit._Widget, dijit._Templa
         dojo.style(this.fileUploadForm, { display: '' });
         dojo.style(this.fileUploadRemoveButton, { display: 'none' });
         dojo.style(this.fileUploadInfoButton, { display: 'none' });
-        if (document.getElementById("fileTextEditorDiv")) {
-            dojo.style("fileTextEditorDiv", { display: 'none' });
+        var textEditorDiv = this.id + "_fileTextEditorDiv";
+        if (document.getElementById(textEditorDiv)) {
+            dojo.style(textEditorDiv, { display: 'none' });
         }
 
         this.onRemove(this);

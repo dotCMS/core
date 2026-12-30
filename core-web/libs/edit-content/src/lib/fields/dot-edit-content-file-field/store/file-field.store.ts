@@ -112,7 +112,8 @@ export const FileFieldStore = signalStore(
             const currentStatus = fileStatus();
 
             return currentStatus === 'uploading';
-        })
+        }),
+        isLoading: computed(() => fileStatus() === 'loading')
     })),
     withMethods((store) => {
         const uploadService = inject(DotFileFieldUploadService);
@@ -378,7 +379,10 @@ export const FileFieldStore = signalStore(
                                 languageId
                             )
                             .pipe(
-                                switchMap(() => uploadService.getContentById(identifier)),
+                                // The version just published, not the one in the session language.
+                                switchMap(() =>
+                                    uploadService.getContentById(identifier, String(languageId))
+                                ),
                                 tapResponse({
                                     next: (file) => {
                                         patchState(store, {
@@ -459,16 +463,18 @@ export const FileFieldStore = signalStore(
                 )
             ),
             /**
-             * getAssetData is used to get asset data
-             * @param File
+             * Loads the asset a File or Image field references.
+             * @param params the asset identifier, and the language of the content that references it
              */
-            getAssetData: rxMethod<string>(
+            getAssetData: rxMethod<{ identifier: string; languageId?: string }>(
                 pipe(
                     tap(() => {
-                        patchState(store, { fileStatus: 'uploading' });
+                        // `loading`, not `uploading`: this is the stored asset, not one the
+                        // author picked. Success and error both leave this status.
+                        patchState(store, { fileStatus: 'loading' });
                     }),
-                    switchMap((id) => {
-                        return uploadService.getContentById(id).pipe(
+                    switchMap(({ identifier, languageId }) => {
+                        return uploadService.getContentById(identifier, languageId).pipe(
                             tapResponse({
                                 next: (file) => {
                                     patchState(store, {

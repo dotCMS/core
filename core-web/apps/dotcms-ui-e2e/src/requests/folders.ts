@@ -10,7 +10,7 @@ function authHeaders() {
 }
 
 /**
- * Removes folders from a site and flushes the FolderCache, so a suite can undo what it seeded.
+ * Removes folders from a site, so a suite can undo what it seeded.
  *
  * Without this, every run leaves its folders behind for good. They accumulate across runs until a
  * tree level or a search result set — both paged at 40 and sorted by name — no longer contains the
@@ -28,15 +28,15 @@ export async function deleteFolders(
         data: paths,
         headers: authHeaders()
     });
-
-    await request.delete('/api/v1/caches/region/FolderCache', {
-        headers: authHeaders()
-    });
 }
 
 /**
- * Creates folders under a given site and flushes the server-side
- * FolderCache so the tree browsing API returns fresh data.
+ * Creates folders under a given site.
+ *
+ * No cache flush follows, on purpose. The server already evicts what a create or a delete changes
+ * (the folder cache holds single folders, and folder listings are read from the database), while a
+ * flush of any cache region also wipes the whole permission reference table, which a folder delete
+ * running on the other worker can deadlock against and fail.
  */
 export async function createFolders(
     request: APIRequestContext,
@@ -48,10 +48,29 @@ export async function createFolders(
         { data: paths, headers: authHeaders() }
     );
     expect(response.status()).toBe(200);
+}
 
-    await request.delete('/api/v1/caches/region/FolderCache', {
-        headers: authHeaders()
-    });
+/**
+ * Creates one folder under a site and answers its inode, for a screen that names a folder by inode
+ * (`?folder=` on a create link). No cache flush follows, as for {@link createFolders}.
+ *
+ * @param siteName the site the folder belongs to, e.g. `demo.dotcms.com`
+ * @param path the folder path, leading slash included
+ * @returns the new folder's inode
+ */
+export async function createFolder(
+    request: APIRequestContext,
+    siteName: string,
+    path: string
+): Promise<string> {
+    const response = await request.post(
+        `/api/v1/folder/createfolders/${siteName}?indexPolicy=WAIT_FOR`,
+        { data: [path], headers: authHeaders() }
+    );
+    expect(response.status()).toBe(200);
+    const { entity } = (await response.json()) as { entity: { inode: string }[] };
+
+    return entity[0].inode;
 }
 
 /**
@@ -85,8 +104,46 @@ export async function createFilteredFolder(
         headers: authHeaders()
     });
     expect(response.ok()).toBeTruthy();
+}
 
-    await request.delete('/api/v1/caches/region/FolderCache', {
+/**
+ * Submits a bulk folder delete, the same request Content Drive's Action Center sends.
+ *
+ * Answers once the run is queued, not once it has finished: the delete itself happens in a
+ * background job.
+ *
+ * @param siteName the site the folders belong to, e.g. `demo.dotcms.com`
+ * @param paths folder paths from the site root, leading slash included
+ */
+export async function submitFolderDelete(
+    request: APIRequestContext,
+    siteName: string,
+    paths: string[]
+): Promise<void> {
+    const response = await request.post('/api/v1/assets/folders/_bulkdelete', {
+        data: { assetPaths: paths.map((path) => `//${siteName}${path}/`) },
         headers: authHeaders()
     });
+    expect(response.status(), await response.text()).toBe(202);
+}
+
+/**
+ * Submits a bulk folder duplicate, the same request Content Drive sends.
+ *
+ * Answers once the run is queued, not once it has finished: the copy itself happens in a
+ * background job.
+ *
+ * @param siteName the site the folders belong to, e.g. `demo.dotcms.com`
+ * @param paths folder paths from the site root, leading slash included
+ */
+export async function submitFolderDuplicate(
+    request: APIRequestContext,
+    siteName: string,
+    paths: string[]
+): Promise<void> {
+    const response = await request.post('/api/v1/assets/folders/_bulkduplicate', {
+        data: { assetPaths: paths.map((path) => `//${siteName}${path}/`) },
+        headers: authHeaders()
+    });
+    expect(response.status(), await response.text()).toBe(202);
 }

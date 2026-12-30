@@ -91,7 +91,7 @@ public class TimeMetric {
      * Report the start of a time metric.
      */
     private void reportStart() {
-        Logger.debug(this, String.format(">>>>> START [%s] at [%d]", getName(), getStart()));
+        Logger.debug(this, () -> String.format(">>>>> START [%s] at [%d]", getName(), getStart()));
     }
 
     /**
@@ -100,7 +100,7 @@ public class TimeMetric {
     private void reportStop() {
         Logger.debug(
             this,
-            String.format(
+            () -> String.format(
                 "<<<<< STOP [%s] at [%d] / duration [%s]",
                 getName(),
                 getStop(),

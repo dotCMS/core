@@ -161,6 +161,9 @@ it('should handle user interactions', () => {
 
 ### Data-TestId Naming Convention (Required)
 
+Write the attribute **all lowercase**: `data-testid`, never `data-testId`. HTML attribute names
+are case-insensitive, so both work, but one spelling keeps searches and reviews reliable.
+
 **ALWAYS use data-testid for element selection following this format:**
 ```
 data-testid="[what-it-is]-[what-it-does]"
@@ -361,34 +364,36 @@ beforeEach(() => {
 
 ## CSS Class Testing
 
+Test what the user sees, not how it is styled. Don't assert Tailwind or layout classes
+(`flex`, `gap-2`, `text-sm`): they change with every restyle and prove nothing about behavior.
+Assert a class only when the class **is** the state: an active, selected or disabled modifier,
+or the icon font class that makes an icon render.
+
 ### Class Assertion Pattern
-Use **`detectChanges`** after changing state so the template updates. Use **separate string arguments** for `toHaveClass` (per ANGULAR_STANDARDS). Component signals use `$` prefix.
+Drive the state change through the UI, call **`detectChanges`**, and use **separate string
+arguments** for `toHaveClass`.
 
 ```typescript
-it('should apply correct CSS classes', () => {
-  // Icons are Material Symbols: the class is fixed, the icon name is text content
+it('marks the card active when it is clicked', () => {
+  // Icons are Material Symbols: the class is what renders the icon, the icon name is text content
   const icon = spectator.query(byTestId('status-icon'));
   expect(icon).toHaveClass('material-symbols-outlined');
   expect(icon).toHaveText('check_circle');
 
-  spectator.component.$isActive.set(true);
+  const card = spectator.query(byTestId('item-card'));
+  expect(card).not.toHaveClass('item-card--active');
+
+  spectator.click(card);
   spectator.detectChanges();
 
-  const item = spectator.query(byTestId('item-card'));
-  expect(item).toHaveClass('item-card', 'item-card--active');
-
-  spectator.component.$isActive.set(false);
-  spectator.detectChanges();
-
-  expect(item).toHaveClass('item-card');
-  expect(item).not.toHaveClass('item-card--active');
+  expect(card).toHaveClass('item-card--active');
 });
+
+// ❌ Don't assert styling classes
+expect(card).toHaveClass('flex', 'gap-2', 'rounded-md'); // WRONG: a restyle breaks it, no behavior is tested
 
 // ❌ Don't use object notation for class testing
-it('should NOT test classes like this', () => {
-  const element = spectator.query(byTestId('element'));
-  expect(element).toHaveClass({ pi: true, 'pi-check': true }); // WRONG
-});
+expect(card).toHaveClass({ 'item-card--active': true }); // WRONG
 ```
 
 ## Form Testing Patterns
@@ -714,6 +719,15 @@ expect(spectator.component['privateMethod']).toHaveBeenCalled();
 
 // ❌ Don't use object notation for class testing
 expect(element).toHaveClass({ class1: true, class2: false });
+
+// ❌ Don't branch inside a test: a branch can skip every assertion
+if (items.length) { expect(list).toBeVisible(); }
+
+// ❌ Don't index mock calls
+expect(saveSpy.mock.calls[0][0]).toEqual(item);
+
+// ❌ Don't add placeholders for tests not written yet
+it.skip('handles the error state', () => {});
 ```
 
 ### Best Practices
@@ -736,7 +750,18 @@ expect(spectator.query(byTestId('success-message'))).toBeVisible();
 
 // ✅ Use separate string arguments for class testing
 expect(element).toHaveClass('class1', 'class2');
+
+// ✅ Assert the call by its arguments
+expect(saveSpy).toHaveBeenCalledWith(item);
 ```
+
+### Type-check before you push
+
+Vitest transpiles specs without type-checking them, and where a project turns type-checking on it
+ignores errors in source files. Green tests therefore say nothing about types, and the dev server
+keeps serving the last bundle that compiled. Before pushing, run `tsc --noEmit -p` on the
+`tsconfig.lib.json` and `tsconfig.spec.json` of every project you changed (or the project's own
+tsconfig files when they are named differently).
 
 ## Location Information
 - **Test files**: Alongside the file under test with `.spec.ts` suffix

@@ -4,7 +4,6 @@ import { FormsModule } from '@angular/forms';
 import { CheckboxModule } from 'primeng/checkbox';
 import { SkeletonModule } from 'primeng/skeleton';
 import { TableModule } from 'primeng/table';
-import { TagModule } from 'primeng/tag';
 
 import { DotMessageService } from '@dotcms/data-access';
 import { DotEmptyContainerComponent, DotMessagePipe, PrincipalConfiguration } from '@dotcms/ui';
@@ -56,7 +55,6 @@ function toReadableToolName(title: string): string {
         FormsModule,
         CheckboxModule,
         TableModule,
-        TagModule,
         SkeletonModule,
         DotMessagePipe,
         DotEmptyContainerComponent
@@ -75,14 +73,13 @@ export class DotRoleToolsTabComponent {
     }));
 
     /**
-     * The role's own grants. This is what gets POSTed on every toggle, since
-     * the endpoint is a full replace — inherited rows are excluded because
-     * they belong to the ancestor.
+     * The role's grants. This is what gets POSTed on every toggle, since the
+     * endpoint is a full replace.
      */
-    protected readonly $directGrantIds = computed(() =>
+    protected readonly $grantedIds = computed(() =>
         this.store
             .toolGroups()
-            .filter((group) => this.isDirectGrant(group))
+            .filter((group) => group.granted)
             .map((group) => group.id)
     );
 
@@ -94,20 +91,16 @@ export class DotRoleToolsTabComponent {
     protected readonly trackByGroupId = (_index: number, group: DotRoleToolGroupRow): string =>
         group.id;
 
-    protected isDirectGrant(group: DotRoleToolGroupRow): boolean {
-        return group.granted && group.grantedFromRoleId === this.store.selectedRoleId();
-    }
-
     /**
-     * An inherited row renders checked but locked: revoking it means editing
-     * the ancestor named in its Granted From chip.
+     * Whether a row's checkbox is disabled. Every row is the role's own grant
+     * or no grant at all, so only the role's flag and a save in flight lock
+     * it; the group itself never does.
+     *
+     * @param _group the row being rendered; kept so the template reads per row
+     * @returns true when the checkbox must not be toggled
      */
-    protected isLocked(group: DotRoleToolGroupRow): boolean {
-        return (
-            !this.store.canEditRoleLayouts() ||
-            this.store.toolGroupsSaving() ||
-            (group.granted && !this.isDirectGrant(group))
-        );
+    protected isLocked(_group: DotRoleToolGroupRow): boolean {
+        return !this.store.canEditRoleLayouts() || this.store.toolGroupsSaving();
     }
 
     protected includedTools(group: DotRoleToolGroupRow): string {
@@ -124,8 +117,14 @@ export class DotRoleToolsTabComponent {
         return `${shown} and ${titles.length - INCLUDED_TOOLS_PREVIEW} more...`;
     }
 
+    /**
+     * Saves the role's grants with the toggled group added or removed.
+     *
+     * @param group the row whose checkbox changed
+     * @param checked the checkbox's new value
+     */
     protected onToggle(group: DotRoleToolGroupRow, checked: boolean): void {
-        const current = new Set(this.$directGrantIds());
+        const current = new Set(this.$grantedIds());
         if (checked) {
             current.add(group.id);
         } else {

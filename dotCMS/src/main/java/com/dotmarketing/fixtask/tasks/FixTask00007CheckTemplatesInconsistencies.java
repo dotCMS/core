@@ -59,11 +59,11 @@ public class FixTask00007CheckTemplatesInconsistencies  implements FixTask {
 						+ "i.type = 'template' and " + "i.inode = c.inode";
 
 				Logger.debug(CMSMaintenanceFactory.class,
-						"Running query for templates: " + query);
+						() -> "Running query for templates: " + query);
 				db.setSQL(query);
 				List<HashMap<String, String>> templateIds = db.getResults();
 
-				Logger.debug(CMSMaintenanceFactory.class, "Found "
+				Logger.debug(CMSMaintenanceFactory.class, () -> "Found "
 						+ templateIds.size() + " Templates");
 				int total = templateIds.size();
 
@@ -97,7 +97,7 @@ public class FixTask00007CheckTemplatesInconsistencies  implements FixTask {
 
 					Logger.debug(CMSMaintenanceFactory.class,
 							"identifier inode " + identifierInode);
-					Logger.debug(CMSMaintenanceFactory.class, "Running query: "
+					Logger.debug(CMSMaintenanceFactory.class, () -> "Running query: "
 							+ fix2TemplatesQuery);
 
 					db.setSQL(fix2TemplatesQuery);
@@ -113,7 +113,7 @@ public class FixTask00007CheckTemplatesInconsistencies  implements FixTask {
 						Logger.debug(CMSMaintenanceFactory.class,
 								"Non Working Template inode : " + inode);
 						Logger.debug(CMSMaintenanceFactory.class,
-								"Running query: " + fix3TemplatesQuery);
+								() -> "Running query: " + fix3TemplatesQuery);
 						db.setSQL(fix3TemplatesQuery);						
 						db.addParam(inode);
 						db.addParam(identifierInode);

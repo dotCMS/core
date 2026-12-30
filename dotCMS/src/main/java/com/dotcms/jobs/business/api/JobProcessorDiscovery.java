@@ -52,7 +52,7 @@ public class JobProcessorDiscovery {
                 if (JobProcessor.class.isAssignableFrom(beanClass)
                         && isValidateScope(bean)) {
                     processors.add((Class<? extends JobProcessor>) beanClass);
-                    Logger.debug(this, "Discovered JobProcessor: " + beanClass.getName());
+                    Logger.debug(this, () -> "Discovered JobProcessor: " + beanClass.getName());
                 }
             }
         } catch (Exception e) {

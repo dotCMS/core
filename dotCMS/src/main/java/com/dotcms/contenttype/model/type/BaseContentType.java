@@ -113,7 +113,7 @@ public enum BaseContentType {
             }
         }
         final String errorMsg = "BaseContentType " + name + " does not Exist";
-		Logger.info(BaseContentType.class, errorMsg);
+		Logger.debug(BaseContentType.class, () -> errorMsg);
         throw new IllegalArgumentException(errorMsg);
     }
 

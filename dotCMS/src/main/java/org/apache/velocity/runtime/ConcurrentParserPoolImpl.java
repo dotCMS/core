@@ -42,7 +42,7 @@ public class ConcurrentParserPoolImpl implements ParserPool {
 		Logger.info(getClass(), "Initializing Velocity Parser Pool - min: " + min + " max:" + max);
 		pool = new ConcurrentPool<>(min, max, 30, rsvc);
 		if (Logger.isDebugEnabled(this.getClass())) {
-			Logger.debug(this, "Created '" + max + "' parsers.");
+			Logger.debug(this, () -> "Created '" + max + "' parsers.");
 		}
 	}
 

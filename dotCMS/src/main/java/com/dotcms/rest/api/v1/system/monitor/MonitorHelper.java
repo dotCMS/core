@@ -132,7 +132,7 @@ class MonitorHelper {
             final InetAddress inetAddr = InetAddress.getByName(addr);
             return inetAddr.isLoopbackAddress();
         } catch (final UnknownHostException e) {
-            Logger.debug(this, "Unable to parse address for localhost check: " + addr);
+            Logger.debug(this, () -> "Unable to parse address for localhost check: " + addr);
             return false;
         }
     }

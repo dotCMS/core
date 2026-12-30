@@ -6,7 +6,7 @@
     (removed)="onRemoveAll()"
     data-testid="language-chip" />
 
-<p-popover #popover (onHide)="listbox.resetFilter()">
+<p-popover dotCloseOnFilterRequest #popover (onHide)="listbox.resetFilter()">
     <p-listbox
         #listbox
         [(ngModel)]="$selectedLanguages"

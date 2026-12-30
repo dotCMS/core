@@ -46,10 +46,12 @@ additive — it did not modify any pre-existing `.claude/` files.
 
 ## The standard flow
 
-`/speckit-specify` (feature) **or** `/speckit-specify-fix` (issue) → `/speckit-plan` →
-`/speckit-tasks` → `/speckit-implement` → `/speckit-converge`. Optional: `/speckit-clarify`,
-`/speckit-checklist`, `/speckit-analyze`. Both spec flows funnel through `/speckit-plan`, so the
-ADR and legacy gates apply to features and fixes alike.
+`/speckit-specify` → `/speckit-plan` → `/speckit-tasks` → `/speckit-implement` →
+`/speckit-converge`. Optional: `/speckit-clarify`, `/speckit-checklist`, `/speckit-analyze`.
+
+**Only new functionality needs a spec.** Bug fixes, legacy bugs included, and small behavior
+changes don't. `/speckit-specify-fix` is optional, for a fix someone chooses to spec; it funnels
+through `/speckit-plan` too, so the ADR and legacy gates apply to it.
 
 `/speckit-converge` is the **mandatory closing step**, not an optional tool: `/speckit-implement`
 fires it automatically (customization #7). Loop implement → converge until it reports
@@ -92,7 +94,7 @@ and the **ADR section** (mandatory consultation in the plan phase + the "never c
 guardrail). Loaded by every `/speckit-*` skill. Keep it in sync with the repo root `CLAUDE.md`.
 
 **TDD gate (Principle V):** no implementation code is written before (1) tests are written
-(unit/Postman/integration/Karate/e2e as applicable), (2) the developer validates and approves
+(unit/Postman/integration/e2e as applicable), (2) the developer validates and approves
 them — or explicitly states which type can't be implemented and why, and (3) tests are
 confirmed to FAIL (Red). Enforced via the constitution + the `tasks-template` override's
 per-story `[GATE]` tasks + the plan's Test Strategy section. `/speckit-implement` reads the
@@ -130,7 +132,7 @@ templates:
 - **`overrides/tasks-template.md`** — makes tests **mandatory** (stock template marks them
   optional) and bakes the TDD gates into every user story: Tests → `[GATE]` developer approval
   → `[GATE]` Red (confirmed failing) → Implementation. Includes a dotCMS test-type table
-  (unit/integration/Postman/Karate/e2e).
+  (unit/integration/Postman/e2e).
 
 ### 4. Separate issue-resolution flow — ADDITIVE (one of the three net-new skills)
 
@@ -139,8 +141,9 @@ templates:
   Acceptance & Verification.
 - **`.claude/skills/speckit-specify-fix/SKILL.md`** — `/speckit-specify-fix` command. Reuses
   `create-new-feature.sh` for numbering/dir, then swaps in the issue template. Keeps
-  `/speckit-specify` = new features, `/speckit-specify-fix` = issue/bug resolution. Its output
-  flows into `/speckit-plan`, so ADR + legacy gates apply to fixes too.
+  `/speckit-specify` = new features, `/speckit-specify-fix` = issue/bug resolution. Optional:
+  fixes don't need a spec. When one is written, it flows into `/speckit-plan`, so the ADR +
+  legacy gates apply to it.
 
   **It must pass `--timestamp` itself.** `create-new-feature.sh` does not read
   `init-options.json`; it only accepts the flag. The shipped `/speckit-specify` honours

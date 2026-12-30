@@ -81,9 +81,9 @@ public class Task05380ChangeContainerPathToAbsolute implements StartupTask {
             final String body = (String) template.get("body");
             final String hostName = (String) template.get("host_name");
 
-            Logger.debug(this,"Original body: " + body != null ? body : "NULL");
-            Logger.debug(this,"Original Drawed_body: " + drawedBody);
-            Logger.debug(this,"hostName: " + hostName);
+            Logger.debug(this, () -> "Original body: " + (body != null ? body : "NULL"));
+            Logger.debug(this,() -> "Original Drawed_body: " + drawedBody);
+            Logger.debug(this,() -> "hostName: " + hostName);
             final Set<String> relativePaths = getRelativePaths(drawedBody);
             final String newDrawBody = replaceAllContainerRelativePath(drawedBody, hostName, relativePaths);
             final String newBody = body != null ? replaceAllContainerRelativePath(body, hostName, relativePaths) : null;
@@ -108,9 +108,9 @@ public class Task05380ChangeContainerPathToAbsolute implements StartupTask {
         String newDrawed_body = drawed_body;
 
         for (final String relativePath : relativePaths) {
-            Logger.debug(this,"Relative Path: " + relativePath);
+            Logger.debug(this,() -> "Relative Path: " + relativePath);
             final String fullPath = FileAssetContainerUtil.getInstance().getFullPath(hostName, relativePath);
-            Logger.debug(this,"Replacement: " + fullPath);
+            Logger.debug(this,() -> "Replacement: " + fullPath);
             newDrawed_body = newDrawed_body.replaceAll(
                     relativePath,
                     fullPath

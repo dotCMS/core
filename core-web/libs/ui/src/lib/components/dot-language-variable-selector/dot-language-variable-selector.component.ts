@@ -3,6 +3,7 @@ import {
     Component,
     computed,
     inject,
+    input,
     model,
     output,
     signal,
@@ -81,6 +82,10 @@ export class DotLanguageVariableSelectorComponent {
      * Signal to get the autocomplete component.
      */
     $autoComplete = viewChild.required<AutoComplete>(AutoComplete);
+    /**
+     * Whether the selector takes no input, e.g. while the editor it inserts into is loading.
+     */
+    $disabled = input<boolean>(false, { alias: 'disabled' });
     /**
      * Output that emits the selected language variable formatted as a DotCMS text variable.
      * The emitted string is already formatted in the proper syntax: $text.get('KEY_SELECTED')

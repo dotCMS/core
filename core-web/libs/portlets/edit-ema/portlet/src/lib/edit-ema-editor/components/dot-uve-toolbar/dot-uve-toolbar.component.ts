@@ -1,3 +1,5 @@
+import { injectDispatch } from '@ngrx/signals/events';
+
 import { HttpErrorResponse } from '@angular/common/http';
 import {
     ChangeDetectionStrategy,
@@ -5,7 +7,6 @@ import {
     Signal,
     computed,
     inject,
-    output,
     signal,
     viewChild
 } from '@angular/core';
@@ -42,7 +43,7 @@ import {
     EXPERIMENT_RETURN_PORTLET
 } from '@dotcms/dotcms-models';
 import { DotExperimentsPanelStore } from '@dotcms/portlets/dot-experiments/data-access';
-import { DotCMSPage, DotCMSURLContentMap, DotCMSViewAsPersona, UVE_MODE } from '@dotcms/types';
+import { DotCMSURLContentMap, DotCMSViewAsPersona, UVE_MODE } from '@dotcms/types';
 import { DotLanguageSelectorComponent, DotMessagePipe } from '@dotcms/ui';
 
 import { DotEditorModeSelectorComponent } from './components/dot-editor-mode-selector/dot-editor-mode-selector.component';
@@ -51,13 +52,13 @@ import { DotEmaInfoDisplayComponent } from './components/dot-ema-info-display/do
 import { DotEmaRunningExperimentComponent } from './components/dot-ema-running-experiment/dot-ema-running-experiment.component';
 import { DotToggleLockButtonComponent } from './components/dot-toggle-lock-button/dot-toggle-lock-button.component';
 import { DotUveDeviceSelectorComponent } from './components/dot-uve-device-selector/dot-uve-device-selector.component';
-import { DeviceSelectorChange } from './components/dot-uve-device-selector/dot-uve-device-selector.models';
 import { DotUveWorkflowActionsComponent } from './components/dot-uve-workflow-actions/dot-uve-workflow-actions.component';
 import { EditEmaPersonaSelectorComponent } from './components/edit-ema-persona-selector/edit-ema-persona-selector.component';
 
 import { DEFAULT_DEVICES, DEFAULT_PERSONA, PERSONA_KEY } from '../../../shared/consts';
 import { InfoOptions } from '../../../shared/models';
-import { UVEStore } from '../../../store/dot-uve.store';
+import { UVEStore, UVEStoreInstance } from '../../../store/dot-uve.store';
+import { DeviceSelectorChange } from '../../../store/features/editor/models';
 import { PageType } from '../../../store/models';
 import {
     convertLocalTimeToUTC,
@@ -66,6 +67,7 @@ import {
 } from '../../../utils';
 import { readExperimentsPortletSwitch } from '../../../utils/experiments-portlet-switch.util';
 import { CLEARED_VARIANT_PARAMS, leaveTheVariant } from '../../../utils/leave-the-variant.util';
+import { uveContentEditorEvents } from '../dot-uve-content-editor/dot-uve-content-editor.events';
 
 @Component({
     selector: 'dot-uve-toolbar',
@@ -95,13 +97,9 @@ import { CLEARED_VARIANT_PARAMS, leaveTheVariant } from '../../../utils/leave-th
 })
 export class DotUveToolbarComponent {
     $personaSelector = viewChild<EditEmaPersonaSelectorComponent>('personaSelector');
-    $languageSelector = viewChild<DotLanguageSelectorComponent>('languageSelector');
 
-    translatePage = output<{ page: DotCMSPage; newLanguage: number }>();
-    editUrlContentMap = output<DotCMSURLContentMap>();
-    deviceSelectorChange = output<DeviceSelectorChange>();
-
-    readonly #store = inject(UVEStore);
+    readonly #store = inject(UVEStore) as UVEStoreInstance;
+    readonly #contentEditor = injectDispatch(uveContentEditorEvents);
     readonly #messageService = inject(MessageService);
     readonly #dotMessageService = inject(DotMessageService);
     readonly #confirmationService = inject(ConfirmationService);
@@ -229,14 +227,7 @@ export class DotUveToolbarComponent {
     // Computed properties for presentational children
     readonly isTraditionalPage = computed(() => this.#store.pageType() === PageType.TRADITIONAL);
 
-    // Build unified device selector state
-    readonly $deviceSelectorState = computed(() => {
-        return {
-            device: this.#store.viewDevice(),
-            socialMedia: this.#store.viewSocialMedia(),
-            orientation: this.#store.viewDeviceOrientation()
-        };
-    });
+    readonly $deviceSelectorState = this.#store.$viewDeviceSelectorState;
 
     // Build complete toggle lock options for presentational component
     readonly $lockOptions = computed(() => {
@@ -308,6 +299,15 @@ export class DotUveToolbarComponent {
             event.isLockedByCurrentUser,
             event.lockedBy
         );
+    }
+
+    /**
+     * Handle a device, social-media or orientation change from the presentational
+     * DotUveDeviceSelectorComponent
+     * @param change The change the user picked
+     */
+    protected applyDeviceSelectorChange(change: DeviceSelectorChange): void {
+        this.#store.viewApplyDeviceSelectorChange(change);
     }
 
     /**
@@ -517,31 +517,23 @@ export class DotUveToolbarComponent {
     }
 
     /**
-     * Handle the language selection
+     * Asks the content editor to edit the contentlet a URL-mapped page shows.
      *
-     * @param {number} language
-     * @memberof DotEmaComponent
+     * @param contentlet the page's URL-mapped contentlet
+     */
+    protected editUrlContentMap(contentlet: DotCMSURLContentMap): void {
+        this.#contentEditor.uveEditUrlContentMapRequested(contentlet);
+    }
+
+    /**
+     * Loads the page in the language the user picked. A language the page has no version in loads
+     * too: dotCMS renders the page through language fallback, and the canvas's banner offers to
+     * create that version.
+     *
+     * @param language the language picked in the selector
      */
     onLanguageSelected(language: DotLanguage) {
-        const language_id = language.id.toString();
-        const languages = this.#store.pageLanguages();
-
-        // pageLanguages has the translated flag; fall back to the selector's language object
-        // when this language has never been created for this page (not in pageLanguages yet)
-        const currentLanguage = languages.find((lang) => lang.id === language.id) ?? language;
-        const languageHasTranslation = currentLanguage.translated;
-
-        if (!languageHasTranslation) {
-            // Show confirmation dialog to create a new translation
-            const page = this.#store.pageAsset()?.page;
-            if (page) {
-                this.createNewTranslation(currentLanguage, page);
-            }
-
-            return;
-        }
-
-        this.#store.pageLoad({ language_id });
+        this.#store.pageLoad({ language_id: language.id.toString() });
     }
 
     /**
@@ -626,39 +618,6 @@ export class DotUveToolbarComponent {
                             });
                         }
                     }); // This does a take 1 under the hood
-            }
-        });
-    }
-
-    /*
-     * Asks the user for confirmation to create a new translation for a given language.
-     *
-     * @param {DotLanguage} language - The language to create a new translation for.
-     * @private
-     *
-     * @return {void}
-     */
-    private createNewTranslation(language: DotLanguage, page: DotCMSPage): void {
-        this.#confirmationService.confirm({
-            header: this.#dotMessageService.get(
-                'editpage.language-change-missing-lang-populate.confirm.header'
-            ),
-            message: this.#dotMessageService.get(
-                'editpage.language-change-missing-lang-populate.confirm.message',
-                language.language
-            ),
-            rejectIcon: 'hidden',
-            acceptIcon: 'hidden',
-            key: 'shell-confirm-dialog',
-            accept: () => {
-                this.translatePage.emit({
-                    page: page,
-                    newLanguage: language.id
-                });
-            },
-            reject: () => {
-                // If is rejected, bring back the current language on selector
-                this.$languageSelector()?.value.set(this.#store.pageLanguage());
             }
         });
     }

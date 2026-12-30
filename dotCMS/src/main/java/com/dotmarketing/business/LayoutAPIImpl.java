@@ -303,7 +303,7 @@ public class LayoutAPIImpl implements LayoutAPI {
 			throw new DotDataException("ToolGroup is not valid");
 		}
 		if(UtilMethods.isSet(findLayoutByRole(layout,user.getUserRole()).get().getLayoutId())){
-			Logger.info(this.getClass(),"ToolGroup is already set");
+			Logger.debug(this.getClass(),"ToolGroup is already set");
 			return;
 		}
 

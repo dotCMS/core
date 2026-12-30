@@ -13,7 +13,9 @@ import {
     ContentTypeView,
     DotCopyContentTypeDialogFormFields,
     DotPagination,
-    DotContentTypePaginationOptions
+    DotContentTypePaginationOptions,
+    DotContentTypeSummary,
+    DotWritableContentTypesOptions
 } from '@dotcms/dotcms-models';
 import { hasValidValue } from '@dotcms/utils';
 
@@ -57,6 +59,48 @@ export class DotContentTypeService {
                     map((data) => data.entity)
                 )
         );
+    }
+
+    /**
+     * Gets the base types that have at least one non-system content type the current user can
+     * read, in the order the server lists base types. A "new content" menu offers only these, so it
+     * never opens an empty list of types.
+     *
+     * @returns The base type names, possibly empty.
+     */
+    getAvailableBaseTypes(): Observable<string[]> {
+        return this.#httpClient
+            .get<{ entity: string[] }>('/api/v1/contenttype/basetypes/_available')
+            .pipe(
+                take(1),
+                map(({ entity }) => entity ?? [])
+            );
+    }
+
+    /**
+     * Gets a content type and the permissions the current user holds on it, in one request. Used to
+     * tell whether the user may create content of the type (`WRITE`) before offering to.
+     *
+     * @param idOrVar The content type's id or variable name.
+     * @returns The content type, and the user's permissions on it (empty when none are reported).
+     */
+    getContentTypeWithPermissions(
+        idOrVar: string
+    ): Observable<{ contentType: DotCMSContentType; permissions: string[] }> {
+        return this.#httpClient
+            .get<{
+                entity: DotCMSContentType;
+                permissions?: string[];
+            }>(`/api/v1/contenttype/id/${encodeURIComponent(idOrVar)}`, {
+                params: { include_permissions: 'true' }
+            })
+            .pipe(
+                take(1),
+                map(({ entity, permissions }) => ({
+                    contentType: entity,
+                    permissions: permissions ?? []
+                }))
+            );
     }
 
     /**
@@ -153,6 +197,50 @@ export class DotContentTypeService {
                 pagination: DotPagination;
             }>('/api/v1/contenttype', { params: this.getContentTypePaginationParams(options) })
             .pipe(map((data) => ({ contentTypes: data.entity, pagination: data.pagination })));
+    }
+
+    /**
+     * One page of the content types the current user can WRITE to, sorted by name, optionally
+     * narrowed by a search on name or variable and leaving out the given variables (#37896). The
+     * server applies the permission rule and the exclusions before paging.
+     *
+     * The answer has the shape `getContentTypesWithPagination` answers, so it can be handed to the
+     * shared `dot-content-type` selector as its page loader. The endpoint sends each type in a
+     * short form (id, variable, name, base type, icon), which is all that selector reads.
+     *
+     * @param options the page, its size, the search and the variables to leave out
+     */
+    getWritableContentTypes(
+        options: DotWritableContentTypesOptions
+    ): Observable<{ contentTypes: DotCMSContentType[]; pagination: DotPagination }> {
+        let params = new HttpParams();
+        if (options.page !== undefined) {
+            params = params.set('page', options.page);
+        }
+
+        if (options.per_page !== undefined) {
+            params = params.set('per_page', options.per_page);
+        }
+
+        if (options.filter) {
+            params = params.set('filter', options.filter);
+        }
+
+        if (options.exclude?.length) {
+            params = params.set('exclude', options.exclude.join(','));
+        }
+
+        return this.#httpClient
+            .get<{
+                entity: DotContentTypeSummary[];
+                pagination: DotPagination;
+            }>('/api/v1/contenttype/_writable', { params })
+            .pipe(
+                map((response) => ({
+                    contentTypes: response.entity as unknown as DotCMSContentType[],
+                    pagination: response.pagination
+                }))
+            );
     }
 
     /**

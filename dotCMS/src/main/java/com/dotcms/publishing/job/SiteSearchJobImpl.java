@@ -381,7 +381,7 @@ public class SiteSearchJobImpl {
                 indexName = indexMetaData.getIndexName();
             }
 
-            Logger.info(SiteSearchJobImpl.class, () -> String
+            Logger.debug(SiteSearchJobImpl.class, () -> String
                     .format("Incremental mode [%s]. current index is `%s`. new index is `%s`. alias is `%s`  bundle id is `%s` ",
                             BooleanUtils.toStringYesNo(incremental), indexName,
                             UtilMethods.isSet(newIndexName) ? newIndexName : "N/A",
@@ -598,7 +598,7 @@ public class SiteSearchJobImpl {
             indexName = aliasMap.get(indexAlias);
             if (UtilMethods.isSet(indexName)) {
                 if (siteSearchAPI.isDefaultIndex(indexAlias)) {
-                    Logger.info(SiteSearchJobImpl.class, String.format("Index `%s` is currently Site-Search DEFAULT.",indexAlias));
+                    Logger.debug(SiteSearchJobImpl.class, String.format("Index `%s` is currently Site-Search DEFAULT.",indexAlias));
                     defaultIndex = true;
                 }
             } else {

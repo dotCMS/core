@@ -41,9 +41,9 @@ It has siblings — load the one your task needs, or
 | Task | Doc |
 | --- | --- |
 | Component structure, file layout, data flow | [COMPONENT_ARCHITECTURE.md](../../../docs/frontend/COMPONENT_ARCHITECTURE.md) |
-| Feature state — NgRx Signal Store, `rxMethod`, `patchState` | [STATE_MANAGEMENT.md](../../../docs/frontend/STATE_MANAGEMENT.md) |
+| Feature state — NgRx Signal Store, `rxMethod`, `patchState`; one component's state in `signalState` | [STATE_MANAGEMENT.md](../../../docs/frontend/STATE_MANAGEMENT.md) |
 | Tailwind, PrimeNG theme, BEM, SCSS | [STYLING_STANDARDS.md](../../../docs/frontend/STYLING_STANDARDS.md) |
-| Strict types, `as const`, `#` private | [TYPESCRIPT_STANDARDS.md](../../../docs/frontend/TYPESCRIPT_STANDARDS.md) |
+| Strict types, `as const`, `#` private, where types live, the TypeScript 6 flag | [TYPESCRIPT_STANDARDS.md](../../../docs/frontend/TYPESCRIPT_STANDARDS.md) |
 | **Writing** tests — Spectator, Jest, `byTestId` | [TESTING_FRONTEND.md](../../../docs/frontend/TESTING_FRONTEND.md) |
 | **Reviewing** tests — violation checklist | [TESTING_REVIEW_RULES.md](../../../docs/frontend/TESTING_REVIEW_RULES.md) |
 | GlobalStore breadcrumb trail | [BREADCRUMBS.md](../../../docs/frontend/BREADCRUMBS.md) |
@@ -158,7 +158,6 @@ copy of them:
 - **Subscription teardown** — `inject(DestroyRef)` + `takeUntilDestroyed()`; the legacy `destroy$`
   pattern is not for new work and is not to be mass-migrated.
 - **Signal Forms first** — new forms use `@angular/forms/signals`; existing Reactive Forms stay.
-- **TypeScript 6** — the transitional `"ignoreDeprecations": "6.0"` flag; new code must not rely on it.
 - **Standard modern Angular API** — `input()` / `output()` over decorators, `inject()` over constructor
   injection, `@if` / `@for` (with `track`) / `@switch` over `*ngIf` / `*ngFor` / `*ngSwitch`,
   `[class.x]` / `[style.x]` over `ngClass` / `ngStyle`, and host bindings in the `host: { … }` object

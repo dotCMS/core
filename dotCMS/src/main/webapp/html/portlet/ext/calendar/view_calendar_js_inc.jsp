@@ -239,10 +239,7 @@
 
 
 		$('tagsFilterBox').update('<b><%= UtilMethods.escapeSingleQuotes(LanguageUtil.get(pageContext, "Filter-by-tag")) %>:</b><br/><%= UtilMethods.escapeSingleQuotes(LanguageUtil.get(pageContext, "Loading")) %>...');
-		if(keyword == '')
-			TagAjax.getAllTags(loadTagsFilterCallback);
-		else
-			TagAjax.getSuggestedTag(keyword, "", loadTagsFilterCallback);
+		loadTagsFilter(keyword);
 
 		var filtersBox = Ext.get('filtersBox');
 		if(!filterBoxPositioned) {
@@ -403,6 +400,33 @@
 	}
 
 	//Tags filter functions
+
+	//Lists the tags of the current site and the global ones whose name contains the keyword (all of them if it is empty).
+	//A name can exist on the site and globally, so each name is listed once. Up to 102 rows are asked for:
+	//with at most two rows per name that still leaves more than 50 names when there are more, so the callback can add "...".
+	function loadTagsFilter(keyword) {
+		dojo.xhrGet({
+			url: '/api/v2/tags?global=true&includePersonas=true&per_page=102&filter=' + encodeURIComponent(keyword),
+			handleAs: 'json',
+			load: function (data) {
+				var tags = (data && data.entity) ? data.entity : [];
+				var seen = Object.create(null);
+				var unique = [];
+				for (var i = 0; i < tags.length; i++) {
+					if (!seen[tags[i].label]) {
+						seen[tags[i].label] = true;
+						unique.push({ tagName: tags[i].label });
+					}
+				}
+				loadTagsFilterCallback(unique);
+			},
+			error: function (error) {
+				console.error(error);
+				loadTagsFilterCallback([]);
+			}
+		});
+	}
+
 	function loadTagsFilterCallback(data) {
 		var keyword = $('keywordBox').value;
 		var strHTML = '<b><%= UtilMethods.escapeSingleQuotes(LanguageUtil.get(pageContext, "Filter-by-tag")) %>:</b><br/>';

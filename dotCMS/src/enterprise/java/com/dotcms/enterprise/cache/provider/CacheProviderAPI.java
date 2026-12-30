@@ -9,10 +9,12 @@
 
 package com.dotcms.enterprise.cache.provider;
 
+import com.dotmarketing.business.cache.provider.CacheLookupTotals;
 import com.dotmarketing.business.cache.provider.CacheProviderStats;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -57,16 +59,45 @@ public interface CacheProviderAPI {
     void init () throws Exception;
 
     /**
-     * Determines whether all Cache Providers are distributed
+     * Tells whether every cache provider in use keeps its entries in a store the whole cluster
+     * shares (Redis, for example), so a removal on one node is already seen by the others and no
+     * invalidation message needs to be sent. Returns false when no provider is registered.
+     *
+     * @return true when the cache is shared by the cluster
      */
-    boolean isDistributed();
+    boolean isCacheSharedByCluster();
 
     /**
-     * Determines whether all Cache Providers registered for the given region are distributed
+     * Use {@link #isCacheSharedByCluster()}.
      *
-     * @param group
+     * @return the same value as {@link #isCacheSharedByCluster()}
+     * @deprecated renamed to {@link #isCacheSharedByCluster()}, which says what it checks
      */
-    boolean isGroupDistributed ( String group );
+    @Deprecated
+    default boolean isDistributed() {
+        return isCacheSharedByCluster();
+    }
+
+    /**
+     * Tells whether every cache provider registered for the given region keeps its entries in a
+     * store the whole cluster shares, so no invalidation message needs to be sent for it.
+     *
+     * @param group the cache region
+     * @return true when that region's cache is shared by the cluster
+     */
+    boolean isGroupCacheSharedByCluster(String group);
+
+    /**
+     * Use {@link #isGroupCacheSharedByCluster(String)}.
+     *
+     * @param group the cache region
+     * @return the same value as {@link #isGroupCacheSharedByCluster(String)}
+     * @deprecated renamed to {@link #isGroupCacheSharedByCluster(String)}
+     */
+    @Deprecated
+    default boolean isGroupDistributed(final String group) {
+        return isGroupCacheSharedByCluster(group);
+    }
 
     /**
      * Adds the given content to the given region and for a given key to
@@ -126,6 +157,16 @@ public interface CacheProviderAPI {
      * @return
      */
     List<CacheProviderStats> getStats ();
+
+    /**
+     * Returns the lookups counted since start by the providers that count them, read from
+     * in-memory counters only: unlike {@link #getStats()} it never computes a region's size.
+     *
+     * @return the summed totals, or empty when no provider counts lookups
+     */
+    default Optional<CacheLookupTotals> getLookupTotals () {
+        return Optional.empty();
+    }
 
     /**
      * Shutdowns all the registered Cache Providers

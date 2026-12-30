@@ -11,6 +11,7 @@ import com.dotmarketing.util.StringUtils;
 import com.dotmarketing.util.UtilMethods;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.Sets;
 import com.google.common.collect.Sets.SetView;
 import com.google.common.io.ByteStreams;
@@ -23,20 +24,31 @@ import org.apache.commons.io.input.CharSequenceInputStream;
 import org.apache.commons.lang3.ArrayUtils;
 
 import javax.crypto.Cipher;
+import javax.crypto.SecretKeyFactory;
+import javax.crypto.spec.GCMParameterSpec;
+import javax.crypto.spec.PBEKeySpec;
 import javax.crypto.spec.SecretKeySpec;
 import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
-import java.io.File;
+import java.io.ByteArrayOutputStream;
+import java.io.EOFException;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.ObjectInputFilter;
+import java.io.ObjectStreamException;
 import java.io.ObjectOutputStream;
-import java.io.OutputStream;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.GeneralSecurityException;
 import java.security.Key;
+import java.security.SecureRandom;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
@@ -84,6 +96,62 @@ public class AppsUtil {
      * once per JVM per offending site (hostEnvSecret runs per request per param).
      */
     private static final Set<String> SYSTEM_HOST_COLLISION_LOGGED = ConcurrentHashMap.newKeySet();
+
+    private static final String NOT_A_VALID_EXPORT_FILE = "The file is not a valid Apps export. ";
+
+    private static final String DECRYPT_ERROR = "An error occurred while decrypting file contents. ";
+
+    /** Marks a file written in the current export format; files without it use the earlier one. */
+    private static final byte[] EXPORT_FORMAT_MARKER = "DOTAPPSX".getBytes(StandardCharsets.US_ASCII);
+
+    /** Version of the current export format, written right after the marker. */
+    private static final byte EXPORT_FORMAT_VERSION = 1;
+
+    /** PBKDF2 iterations used when writing an export file. */
+    private static final int EXPORT_KEY_ITERATIONS = 600_000;
+
+    /** Lowest iteration count an export file may name to be read. */
+    private static final int EXPORT_KEY_MIN_ITERATIONS = 100_000;
+
+    /** Highest iteration count an export file may name to be read. */
+    private static final int EXPORT_KEY_MAX_ITERATIONS = 2_000_000;
+
+    private static final int EXPORT_SALT_LENGTH = 16;
+    private static final int EXPORT_IV_LENGTH = 12;
+    private static final int EXPORT_TAG_BITS = 128;
+    private static final int EXPORT_KEY_BITS = 256;
+    private static final String EXPORT_KEY_DERIVATION = "PBKDF2WithHmacSHA256";
+    private static final String EXPORT_CIPHER = "AES/GCM/NoPadding";
+
+    /** Length of the header: marker, version, iteration count, salt and IV. */
+    private static final int EXPORT_HEADER_LENGTH =
+            EXPORT_FORMAT_MARKER.length + 1 + Integer.BYTES + EXPORT_SALT_LENGTH + EXPORT_IV_LENGTH;
+
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
+
+    /**
+     * The classes an Apps export file is written with: the export wrapper and its entries, plus the
+     * JDK types they hold. Files from earlier releases use plain JDK maps and lists, so those stay
+     * here even where the current export writes something else.
+     */
+    private static final Set<Class<?>> EXPORT_FILE_TYPES = Set.of(
+            AppsSecretsImportExport.class, AppSecrets.class, Secret.class, AbstractProperty.class,
+            Type.class, Enum.class, Boolean.class, char[].class, Object[].class, Map.Entry[].class,
+            HashMap.class, LinkedHashMap.class, LinkedList.class, ArrayList.class);
+
+    /**
+     * The forms immutable collections take when written: Guava's immutable maps, which hold each
+     * app's secrets, and the JDK's {@code List.of} / {@code Map.of} collections, which callers may
+     * build an export with. Each is turned back into its collection when read. These classes are
+     * not public, so they are named here.
+     */
+    private static final Set<String> IMMUTABLE_COLLECTION_WRITTEN_FORMS = Set.of(
+            "com.google.common.collect.ImmutableMap$SerializedForm",
+            "com.google.common.collect.ImmutableBiMap$SerializedForm",
+            "java.util.CollSer");
+
+    /** The package-private JDK classes behind {@code List.of}, {@code Map.of} and {@code Stream.toList}. */
+    private static final String JDK_IMMUTABLE_COLLECTIONS_PREFIX = "java.util.ImmutableCollections$";
 
     private AppsUtil() {
     }
@@ -354,109 +422,262 @@ public class AppsUtil {
     public static String loadPass(final Supplier<String> passwordOverride) {
         String password = null;
         if (null != passwordOverride) {
-            Logger.info(AppsUtil.class,"Apps Password Override supplier has been provided.");
+            Logger.debug(AppsUtil.class,"Apps Password Override supplier has been provided.");
             password = passwordOverride.get();
         }
         if(isNotSet(password)) {
-            Logger.info(AppsUtil.class,"Apps Password default will be used.");
+            Logger.debug(AppsUtil.class,"Apps Password default will be used.");
             password = Config.getStringProperty(APPS_IMPORT_EXPORT_DEFAULT_PASSWORD);
         }
         return password;
     }
 
     /**
-     * Ths will return a list of AppSecrets arranged in a map whose key is the site-id
-     * Therefore we have a Secrets by site
-     * @param incomingFile
-     * @param key
-     * @return
-     * @throws DotDataException
-     * @throws IOException
-     * @throws EncryptorException
+     * Decrypts an Apps export file and returns the {@link AppSecrets} it holds, grouped by the id of
+     * the site they belong to. The decrypted contents are read in memory and never written to disk.
+     * A file in the current format (see {@link #exportSecret}) is checked for integrity before it is
+     * read; a file written by an earlier release is still read in that release's format, and a
+     * warning suggests exporting it again.
+     *
+     * @param incomingFile the encrypted export file
+     * @param key the key derived from the passphrase the file was exported with
+     * @return the exported {@link AppSecrets}, keyed by site id
+     * @throws DotDataException not thrown since the file's contents are checked here; kept so
+     *         existing callers still compile
+     * @throws IOException if the file cannot be read
+     * @throws IllegalArgumentException if the file cannot be decrypted with the key, was changed
+     *         after it was written, or is not a valid export (it holds a type an export is not made
+     *         of, names a class that does not exist locally, or is cut short or unreadable)
      */
-
      public static Map<String, List<AppSecrets>> importSecrets(final Path incomingFile, final Key key)
             throws DotDataException, IOException {
 
         final byte[] encryptedBytes = Files.readAllBytes(incomingFile);
+        if (hasExportFormatMarker(encryptedBytes)) {
+            return readObject(decryptExportFile(key, encryptedBytes)).getSecrets();
+        }
         final byte[] decryptedBytes;
         try {
             decryptedBytes = AppsUtil.decrypt(key, encryptedBytes);
-        }catch (EncryptorException e){
-            throw new IllegalArgumentException("An error occurred while decrypting file contents. ",e.getCause());
+        } catch (EncryptorException e) {
+            throw new IllegalArgumentException(DECRYPT_ERROR, e.getCause());
         }
-        final File importFile = File.createTempFile("secrets", "export");
-        try (OutputStream outputStream = Files.newOutputStream(importFile.toPath())) {
-            outputStream.write(decryptedBytes);
-        }
-        final AppsSecretsImportExport importExport;
-        try {
-            importExport = readObject(importFile.toPath());
-            return importExport.getSecrets();
-        } catch (ClassNotFoundException e) {
-            throw new DotDataException(e);
-        }
+        final Map<String, List<AppSecrets>> secrets = readObject(decryptedBytes).getSecrets();
+        Logger.warn(AppsUtil.class, "An Apps export file in the format of an earlier release was"
+                + " imported. Export the Apps again to get a file in the current format.");
+        return secrets;
     }
 
     /**
-     * Reads the exported file stream
-     * and returns a wrapper that contains all entries.
-     * @param importFile
-     * @return
-     * @throws IOException
-     * @throws ClassNotFoundException
-     */
-    private static AppsSecretsImportExport readObject(final Path importFile)
-            throws IOException, ClassNotFoundException {
-        try(InputStream inputStream = Files.newInputStream(importFile)){
-            return (AppsSecretsImportExport) new VersionOverrideObjectInputStream(inputStream).readObject();
-        }
-    }
-
-    /**
+     * Tells whether the given bytes start with the current export format's marker.
      *
-     * @param exportedSecrets
-     * @param key
-     * @return
-     * @throws IOException
-     * @throws DotDataException
+     * @param fileBytes the contents of an export file
+     * @return {@code true} for a file in the current format
+     */
+    private static boolean hasExportFormatMarker(final byte[] fileBytes) {
+        return fileBytes.length >= EXPORT_FORMAT_MARKER.length && Arrays.equals(
+                Arrays.copyOf(fileBytes, EXPORT_FORMAT_MARKER.length), EXPORT_FORMAT_MARKER);
+    }
+
+    /**
+     * Encrypts the contents of an export file in the current format: a header made of the format
+     * marker, its version, the key-derivation iteration count, a random salt and a random IV,
+     * followed by the AES-GCM encryption of the contents, which also authenticates the header.
+     *
+     * @param key the key whose material the file key is derived from
+     * @param plainBytes the contents to encrypt
+     * @return the bytes of the export file
+     * @throws DotDataException if the platform lacks the algorithms used
+     */
+    private static byte[] encryptExportFile(final Key key, final byte[] plainBytes)
+            throws DotDataException {
+        final byte[] salt = new byte[EXPORT_SALT_LENGTH];
+        final byte[] iv = new byte[EXPORT_IV_LENGTH];
+        SECURE_RANDOM.nextBytes(salt);
+        SECURE_RANDOM.nextBytes(iv);
+        final byte[] header = ByteBuffer.allocate(EXPORT_HEADER_LENGTH)
+                .put(EXPORT_FORMAT_MARKER)
+                .put(EXPORT_FORMAT_VERSION)
+                .putInt(EXPORT_KEY_ITERATIONS)
+                .put(salt)
+                .put(iv)
+                .array();
+        try {
+            final Cipher cipher = Cipher.getInstance(EXPORT_CIPHER);
+            cipher.init(Cipher.ENCRYPT_MODE, deriveExportFileKey(key, salt, EXPORT_KEY_ITERATIONS),
+                    new GCMParameterSpec(EXPORT_TAG_BITS, iv));
+            cipher.updateAAD(header);
+            final byte[] encrypted = cipher.doFinal(plainBytes);
+            return ByteBuffer.allocate(header.length + encrypted.length)
+                    .put(header)
+                    .put(encrypted)
+                    .array();
+        } catch (GeneralSecurityException e) {
+            throw new DotDataException("Unable to encrypt the Apps export file.", e);
+        }
+    }
+
+    /**
+     * Decrypts an export file written in the current format, checking its header and its
+     * integrity first.
+     *
+     * @param key the key whose material the file key is derived from
+     * @param fileBytes the bytes of the export file
+     * @return the decrypted contents
+     * @throws IllegalArgumentException if the header is cut short, names an unknown version or an
+     *         iteration count outside the supported range (100,000 to 2,000,000), or the
+     *         contents do not authenticate with the key (wrong password, or the file was changed)
+     */
+    private static byte[] decryptExportFile(final Key key, final byte[] fileBytes) {
+        if (fileBytes.length < EXPORT_HEADER_LENGTH) {
+            throw new IllegalArgumentException(NOT_A_VALID_EXPORT_FILE);
+        }
+        final ByteBuffer buffer = ByteBuffer.wrap(fileBytes);
+        buffer.position(EXPORT_FORMAT_MARKER.length);
+        final byte version = buffer.get();
+        final int iterations = buffer.getInt();
+        if (version != EXPORT_FORMAT_VERSION || iterations < EXPORT_KEY_MIN_ITERATIONS
+                || iterations > EXPORT_KEY_MAX_ITERATIONS) {
+            throw new IllegalArgumentException(NOT_A_VALID_EXPORT_FILE);
+        }
+        final byte[] salt = new byte[EXPORT_SALT_LENGTH];
+        final byte[] iv = new byte[EXPORT_IV_LENGTH];
+        buffer.get(salt).get(iv);
+        try {
+            final Cipher cipher = Cipher.getInstance(EXPORT_CIPHER);
+            cipher.init(Cipher.DECRYPT_MODE, deriveExportFileKey(key, salt, iterations),
+                    new GCMParameterSpec(EXPORT_TAG_BITS, iv));
+            cipher.updateAAD(fileBytes, 0, EXPORT_HEADER_LENGTH);
+            return cipher.doFinal(fileBytes, EXPORT_HEADER_LENGTH,
+                    fileBytes.length - EXPORT_HEADER_LENGTH);
+        } catch (GeneralSecurityException e) {
+            throw new IllegalArgumentException(DECRYPT_ERROR, e);
+        }
+    }
+
+    /**
+     * Derives the AES key of one export file from the material of the given key with
+     * PBKDF2-HMAC-SHA256, the file's salt and its iteration count.
+     *
+     * @param key the key whose material is the password of the derivation
+     * @param salt the file's salt
+     * @param iterations the file's iteration count
+     * @return the AES key of the file
+     * @throws GeneralSecurityException if the platform lacks the derivation algorithm
+     */
+    private static SecretKeySpec deriveExportFileKey(final Key key, final byte[] salt,
+            final int iterations) throws GeneralSecurityException {
+        final byte[] material = key.getEncoded();
+        final char[] password = new char[material.length];
+        for (int i = 0; i < material.length; i++) {
+            password[i] = (char) (material[i] & 0xFF);
+        }
+        final PBEKeySpec spec = new PBEKeySpec(password, salt, iterations, EXPORT_KEY_BITS);
+        try {
+            final byte[] derived = SecretKeyFactory.getInstance(EXPORT_KEY_DERIVATION)
+                    .generateSecret(spec).getEncoded();
+            return new SecretKeySpec(derived, "AES");
+        } finally {
+            spec.clearPassword();
+            Arrays.fill(password, '\0');
+            Arrays.fill(material, (byte) 0);
+        }
+    }
+
+    /**
+     * Reads the decrypted contents of an export file and returns the wrapper holding all its
+     * entries. Only the types an export is made of are read (see {@link #checkExportFileType}); a
+     * file holding anything else, naming a class that does not exist locally, cut short or
+     * otherwise unreadable, or whose top-level object is not an {@link AppsSecretsImportExport},
+     * is refused as not being a valid export.
+     *
+     * @param decryptedBytes the decrypted contents of the export file
+     * @return the {@link AppsSecretsImportExport} the file holds
+     * @throws IOException if the contents cannot be read for a reason other than their format
+     * @throws IllegalArgumentException if the file is not a valid export
+     */
+    private static AppsSecretsImportExport readObject(final byte[] decryptedBytes)
+            throws IOException {
+        try (VersionOverrideObjectInputStream inputStream = new VersionOverrideObjectInputStream(
+                new ByteArrayInputStream(decryptedBytes))) {
+            inputStream.setObjectInputFilter(AppsUtil::checkExportFileType);
+            final Object object = inputStream.readObject();
+            if (object instanceof AppsSecretsImportExport) {
+                return (AppsSecretsImportExport) object;
+            }
+            throw new IllegalArgumentException(NOT_A_VALID_EXPORT_FILE);
+        } catch (ObjectStreamException | EOFException | ClassNotFoundException e) {
+            throw new IllegalArgumentException(NOT_A_VALID_EXPORT_FILE, e);
+        }
+    }
+
+    /**
+     * Decides whether a class found in an export file may be read. Allowed are the Apps types an
+     * export is written with, the JDK types they are built from, and the immutable maps and lists
+     * (Guava's and the JDK's) an export may hold, including the forms they take when written.
+     * Everything else is rejected.
+     *
+     * @param filterInfo the class, array or limits being checked
+     * @return {@code ALLOWED} for a type an export is made of, {@code REJECTED} for any other
+     *         class, and {@code UNDECIDED} for checks that do not name a class
+     */
+    private static ObjectInputFilter.Status checkExportFileType(final ObjectInputFilter.FilterInfo filterInfo) {
+        final Class<?> type = filterInfo.serialClass();
+        if (null == type) {
+            return ObjectInputFilter.Status.UNDECIDED;
+        }
+        final boolean allowed = EXPORT_FILE_TYPES.contains(type)
+                // the map Guava rebuilds from its written form is checked again once read
+                || ImmutableMap.class.isAssignableFrom(type)
+                || IMMUTABLE_COLLECTION_WRITTEN_FORMS.contains(type.getName())
+                || type.getName().startsWith(JDK_IMMUTABLE_COLLECTIONS_PREFIX);
+        return allowed ? ObjectInputFilter.Status.ALLOWED : ObjectInputFilter.Status.REJECTED;
+    }
+
+    /**
+     * Writes the given entries to a new encrypted Apps export file. The entries are serialized in
+     * memory and encrypted in the current export format (see {@link #encryptExportFile}), so every
+     * export gets its own salt and IV and any later change to the file is detected on import. The
+     * file is created readable and writable by its owner only; the caller removes it once it has
+     * been delivered.
+     *
+     * @param exportedSecrets the entries to export
+     * @param key the key derived from the password chosen for the export
+     * @return the path of the export file
+     * @throws IOException if the file cannot be written
+     * @throws DotDataException if the contents cannot be encrypted
      */
     static Path exportSecret(final AppsSecretsImportExport exportedSecrets,final Key key)
             throws IOException, DotDataException {
-        final File tempFile = File.createTempFile("secretsExport", ".tmp");
+        final byte[] encrypted = encryptExportFile(key, writeObject(exportedSecrets));
+        final Path path = Files.createTempFile("secrets", ".export");
         try {
-            writeObject(exportedSecrets, tempFile.toPath());
-            final byte[] bytes = Files.readAllBytes(tempFile.toPath());
+            Files.write(path, encrypted);
+        } catch (IOException e) {
             try {
-                final File file = File.createTempFile("secrets", ".export");
-                file.deleteOnExit();
-                final byte[] encrypted = AppsUtil.encrypt(key, bytes);
-                final Path path = file.toPath();
-                try (OutputStream outputStream = Files.newOutputStream(path)) {
-                    outputStream.write(encrypted);
-                    return path;
-                }
-            } catch (EncryptorException e) {
-                throw new DotDataException(e);
+                Files.deleteIfExists(path);
+            } catch (IOException cleanupError) {
+                e.addSuppressed(cleanupError);
             }
-        } finally {
-            tempFile.delete();
+            throw e;
         }
+        path.toFile().deleteOnExit();
+        return path;
     }
 
     /**
-     * Takes a wrapping object that encapsulates all entries an write'em out ino a stream
-     * @param bean
-     * @param file
-     * @throws IOException
+     * Serializes the wrapping object that holds all the exported entries.
+     *
+     * @param bean the wrapper to serialize
+     * @return the serialized bytes
+     * @throws IOException if serialization fails
      */
-    private static void writeObject(final AppsSecretsImportExport bean, final Path file)
-            throws IOException {
-        try (OutputStream outputStream = Files.newOutputStream(file)) {
-            try (ObjectOutputStream objectOutputStream = new ObjectOutputStream(outputStream)) {
-                objectOutputStream.writeObject(bean);
-            }
+    private static byte[] writeObject(final AppsSecretsImportExport bean) throws IOException {
+        final ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
+        try (ObjectOutputStream objectOutputStream = new ObjectOutputStream(outputStream)) {
+            objectOutputStream.writeObject(bean);
         }
+        return outputStream.toByteArray();
     }
 
     /**

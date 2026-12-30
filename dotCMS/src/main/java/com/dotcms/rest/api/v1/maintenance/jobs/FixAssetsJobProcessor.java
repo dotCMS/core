@@ -47,7 +47,7 @@ public class FixAssetsJobProcessor implements JobProcessor {
         SecurityLogger.logInfo(this.getClass(), String.format(
                 "User '%s' running fix assets inconsistencies (jobId=%s) from ip: %s",
                 userId, job.id(), remoteAddr));
-        Logger.info(this, String.format(
+        Logger.debug(this, () -> String.format(
                 "Executing fix-assets job %s for user %s", job.id(), userId));
 
         final ProgressTracker progressTracker = job.progressTracker().orElseThrow(

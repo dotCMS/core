@@ -8,6 +8,7 @@ import com.dotmarketing.beans.Inode;
 import com.dotmarketing.beans.WebAsset;
 import com.dotmarketing.common.db.DotConnect;
 import com.dotmarketing.db.DbConnectionFactory;
+import com.dotmarketing.db.HibernateUtil;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotRuntimeException;
 import com.dotmarketing.exception.DotSecurityException;
@@ -95,7 +96,7 @@ public class IdentifierFactoryImpl extends IdentifierFactory {
 	private Identifier check404(Identifier value) {
 		final boolean is404 = value!=null && value.getAssetType()!=null && value.getAssetType().equals(IdentifierAPI.IDENT404);
 		if(is404){
-			Logger.debug(this, "404 Identifier found: " + value.toString());
+			Logger.debug(this, () -> "404 Identifier found: " + value.toString());
 		}
 		return is404 ? new Identifier() : value;
 	}
@@ -347,7 +348,7 @@ public class IdentifierFactoryImpl extends IdentifierFactory {
 						}
 					} catch (IOException e) {
 						Logger.debug(this,
-								"An error occurred while assigning Binary Field: " + e
+								() -> "An error occurred while assigning Binary Field: " + e
 										.getMessage());
 					}
 				}
@@ -511,6 +512,17 @@ public class IdentifierFactoryImpl extends IdentifierFactory {
 		return check404(id);
 	}
 
+    /**
+     * Inserts or updates the identifier row and evicts it from the identifier cache, both straight
+     * away and again once the surrounding transaction commits. The second eviction is needed
+     * because another connection (the reindex thread, for one) can load the old committed row and
+     * cache it after the first eviction but before the commit, which would leave the old publish
+     * and expire dates in the cache (issue #38802). It is a synchronous listener so the stale copy
+     * is gone before the caller gets control back; without a transaction it runs immediately.
+     *
+     * @param id the {@link Identifier} to save; a new id is generated when it has none
+     * @return the saved {@link Identifier}
+     */
     @Override
     protected Identifier saveIdentifier(final Identifier id) throws DotDataException {
         if (id == null) {
@@ -566,8 +578,16 @@ public class IdentifierFactoryImpl extends IdentifierFactory {
         dc.loadResult();
 
 
-        ic.removeFromCacheByIdentifier(id.getId());
-        ic.removeFromCacheByURI(id.getHostId(), id.getURI());
+        final String identifierId = id.getId();
+        final String hostId = id.getHostId();
+        final String uri = id.getURI();
+        ic.removeFromCacheByIdentifier(identifierId);
+        ic.removeFromCacheByURI(hostId, uri);
+        HibernateUtil.addCommitListener("evict-identifier-" + identifierId,
+                new HibernateUtil.DotSyncRunnable(() -> {
+                    ic.removeFromCacheByIdentifier(identifierId);
+                    ic.removeFromCacheByURI(hostId, uri);
+                }));
         return id;
 
     }

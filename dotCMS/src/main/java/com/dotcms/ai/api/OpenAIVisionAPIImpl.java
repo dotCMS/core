@@ -1,5 +1,6 @@
 package com.dotcms.ai.api;
 
+import com.dotcms.auth.SystemUserScope;
 import com.dotcms.ai.listener.OpenAIImageTaggingContentListener;
 import com.dotcms.ai.util.AIUtil;
 import com.dotcms.ai.util.VelocityContextFactory;
@@ -12,6 +13,7 @@ import com.dotmarketing.beans.Host;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.exception.DotRuntimeException;
 import com.dotmarketing.portlets.contentlet.business.exporter.ImageFilterExporter;
+import com.dotmarketing.portlets.contentlet.business.exporter.ImageGenerationBusyException;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
 import com.dotmarketing.portlets.contentlet.model.ContentletVersionInfo;
 import com.dotmarketing.portlets.fileassets.business.FileAssetAPI;
@@ -221,11 +223,13 @@ public class OpenAIVisionAPIImpl implements AIVisionAPI {
     public Optional<Tuple2<String, List<String>>> readImageTagsAndDescription(File imageFile) {
 
         String parsedPrompt = Try.of(() -> {
-            final Context ctx = VelocityContextFactory.getMockContext();
-            ctx.put("visionModel", getAiVisionModel(Host.SYSTEM_HOST));
-            ctx.put("maxTokens", getAiVisionMaxTokens(Host.SYSTEM_HOST));
-            ctx.put("base64Image", base64EncodeImage(imageFile));
-            return VelocityUtil.eval(getAiVisionPrompt(Host.SYSTEM_HOST), ctx);
+            try (SystemUserScope ignored = SystemUserScope.open()) {
+                final Context ctx = VelocityContextFactory.getMockContext();
+                ctx.put("visionModel", getAiVisionModel(Host.SYSTEM_HOST));
+                ctx.put("maxTokens", getAiVisionMaxTokens(Host.SYSTEM_HOST));
+                ctx.put("base64Image", base64EncodeImage(imageFile));
+                return VelocityUtil.eval(getAiVisionPrompt(Host.SYSTEM_HOST), ctx);
+            }
         }).getOrNull();
         if (parsedPrompt == null) {
             return Optional.empty();
@@ -250,18 +254,18 @@ public class OpenAIVisionAPIImpl implements AIVisionAPI {
         return Optional.ofNullable(promptCache.get(promptHash, k -> {
             try {
                 JSONObject parsedPromptJson = new JSONObject(parsedPrompt);
-                Logger.debug(this.getClass(), "parsedPromptJson: " + parsedPromptJson.toString());
+                Logger.debug(this.getClass(), () -> "parsedPromptJson: " + parsedPromptJson.toString());
 
                 final JSONObject openAIResponse = APILocator.getDotAIAPI()
                         .getCompletionsAPI()
                         .raw(parsedPromptJson, APILocator.systemUser().getUserId());
 
                 Logger.debug(OpenAIImageTaggingContentListener.class.getName(),
-                        "OpenAI Response: " + openAIResponse.toString());
+                        () -> "OpenAI Response: " + openAIResponse.toString());
 
                 final JSONObject parsedResponse = parseAIResponse(openAIResponse);
                 Logger.debug(OpenAIImageTaggingContentListener.class.getName(),
-                        "parsedResponse: " + parsedResponse.toString());
+                        () -> "parsedResponse: " + parsedResponse.toString());
 
                 return Tuple.of(parsedResponse.getString(AI_VISION_ALT_TEXT_VARIABLE),
                         parsedResponse.getJSONArray(AI_VISION_TAG_FIELD));
@@ -294,12 +298,28 @@ public class OpenAIVisionAPIImpl implements AIVisionAPI {
             return Optional.empty();
         }
 
-        final Context ctx = VelocityContextFactory.getMockContext(contentlet, APILocator.systemUser());
-        ctx.put("visionModel", getAiVisionModel(contentlet.getHost()));
-        ctx.put("maxTokens", getAiVisionMaxTokens(contentlet.getHost()));
-        ctx.put("base64Image", base64EncodeImage(fileToProcess.get()));
+        final String visionModel = getAiVisionModel(contentlet.getHost());
+        final String maxTokens = getAiVisionMaxTokens(contentlet.getHost());
+        final String base64Image;
+        try {
+            base64Image = base64EncodeImage(fileToProcess.get());
+        } catch (DotRuntimeException e) {
+            if (!(e.getCause() instanceof ImageGenerationBusyException)) {
+                throw e;
+            }
+            // Optional enrichment must not abort a save or publish when rendering is busy.
+            return Optional.empty();
+        }
 
-        final String prompt = Try.of(() -> VelocityUtil.eval(getAiVisionPrompt(contentlet.getHost()), ctx))
+        final String prompt = Try.of(() -> {
+                    try (SystemUserScope ignored = SystemUserScope.open()) {
+                        final Context ctx = VelocityContextFactory.getMockContext(contentlet, APILocator.systemUser());
+                        ctx.put("visionModel", visionModel);
+                        ctx.put("maxTokens", maxTokens);
+                        ctx.put("base64Image", base64Image);
+                        return VelocityUtil.eval(getAiVisionPrompt(contentlet.getHost()), ctx);
+                    }
+                })
                 .onFailure(e -> Logger.warnAndDebug(OpenAIVisionAPIImpl.class, e)).getOrNull();
         if (prompt == null) {
             return Optional.empty();
@@ -377,7 +397,7 @@ public class OpenAIVisionAPIImpl implements AIVisionAPI {
                         .getDataFile()).getOrElseThrow(DotRuntimeException::new);
 
         Logger.debug(OpenAIImageTaggingContentListener.class.getCanonicalName(),
-                "Transformed file: " + transformedFile.getAbsolutePath());
+                () -> "Transformed file: " + transformedFile.getAbsolutePath());
         try {
             return java.util.Base64.getEncoder().encodeToString(Files.readAllBytes(transformedFile.toPath()));
         } catch (Exception e) {

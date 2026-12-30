@@ -54,7 +54,7 @@ public class ParserPoolImpl implements ParserPool {
 
         if (Logger.isDebugEnabled(this.getClass()))
         {
-            Logger.debug(this,"Created '" + max + "' parsers.");
+            Logger.debug(this,() -> "Created '" + max + "' parsers.");
         }
     }
 

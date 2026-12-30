@@ -1,5 +1,8 @@
 package com.dotcms.rest.api.v1.system.role;
 
+import com.dotcms.test.util.ApiTokenTestUtils;
+import org.junit.ClassRule;
+
 import com.dotcms.datagen.RoleDataGen;
 import com.dotcms.datagen.UserDataGen;
 import com.dotcms.mock.request.MockAttributeRequest;
@@ -23,10 +26,10 @@ import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import javax.ws.rs.core.Response;
 import java.util.ArrayList;
-import java.util.Base64;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -47,6 +50,9 @@ import static org.junit.Assert.assertTrue;
  * @author hassandotcms
  */
 public class RoleResourceCountsIntegrationTest {
+
+    @ClassRule
+    public static final ApiTokenTestUtils TOKEN_UTILS = new ApiTokenTestUtils();
 
     static HttpServletResponse response;
     static RoleResource resource;
@@ -84,6 +90,11 @@ public class RoleResourceCountsIntegrationTest {
         return user;
     }
 
+    /**
+     * Builds an admin request authenticated with a Bearer API token.
+     *
+     * @return the request
+     */
     private static HttpServletRequest mockAdminRequest() {
         final MockHeaderRequest request = new MockHeaderRequest(
                 new MockSessionRequest(
@@ -92,7 +103,7 @@ public class RoleResourceCountsIntegrationTest {
                                 .request())
                         .request());
         request.setHeader("Authorization",
-                "Basic " + Base64.getEncoder().encodeToString("admin@dotcms.com:admin".getBytes()));
+                TOKEN_UTILS.adminBearerHeader());
         return request;
     }
 
@@ -100,7 +111,7 @@ public class RoleResourceCountsIntegrationTest {
     private static RoleView loadRoleView(final String roleId, final boolean loadChildren)
             throws Exception {
         final Response restResponse = resource.loadRoleByRoleId(
-                mockAdminRequest(), response, roleId, loadChildren);
+                mockAdminRequest(), response, roleId, loadChildren, null);
         assertEquals(Response.Status.OK.getStatusCode(), restResponse.getStatus());
         final ResponseEntityRoleDetailView view =
                 (ResponseEntityRoleDetailView) restResponse.getEntity();
@@ -211,7 +222,7 @@ public class RoleResourceCountsIntegrationTest {
         assertNotNull(child);
         assertNotNull(granted);
 
-        final Response restResponse = resource.loadRootRoles(mockAdminRequest(), response, false);
+        final Response restResponse = resource.loadRootRoles(mockAdminRequest(), response, false, false, null);
         assertEquals(Response.Status.OK.getStatusCode(), restResponse.getStatus());
         final ResponseEntityRoleViewListView view =
                 (ResponseEntityRoleViewListView) restResponse.getEntity();
@@ -237,7 +248,7 @@ public class RoleResourceCountsIntegrationTest {
         assertNotNull(child);
 
         final ResponseEntityRoleViewListView view = resource.loadUserRoles(
-                mockAdminRequest(), response, user.getUserId());
+                mockAdminRequest(), response, user.getUserId(), true);
         final List<RoleView> roleViews = view.getEntity();
         assertFalse(roleViews.isEmpty());
 
@@ -254,6 +265,40 @@ public class RoleResourceCountsIntegrationTest {
                 .findFirst().orElse(null);
         assertNotNull("the user's own user-role must be listed", userRoleView);
         assertEquals("a user-role holds exactly its self-grant", 1, userRoleView.getUserCount());
+    }
+
+    /**
+     * By default the roles-of-a-user listing includes the roles inherited from a granted parent;
+     * with includeImplicitRoles=false it holds only direct assignments, so a child assigned on
+     * its own still shows while a child held only through the parent does not.
+     */
+    @Test
+    public void loadUserRoles_directOnly_leavesOutInheritedRoles() throws Exception {
+        final Role parent = track(new RoleDataGen().nextPersisted());
+        final Role assignedChild = track(new RoleDataGen().parent(parent.getId()).nextPersisted());
+        final Role inheritedChild = track(new RoleDataGen().parent(parent.getId()).nextPersisted());
+        // the child first: addRoleToUser skips a role the user already inherits
+        final User user = track(new UserDataGen().roles(assignedChild, parent).nextPersisted());
+
+        final List<String> allIds = roleIds(resource.loadUserRoles(
+                mockAdminRequest(), response, user.getUserId(), true));
+        assertTrue(allIds.contains(parent.getId()));
+        assertTrue(allIds.contains(assignedChild.getId()));
+        assertTrue("inherited roles are listed by default", allIds.contains(inheritedChild.getId()));
+
+        final List<String> directIds = roleIds(resource.loadUserRoles(
+                mockAdminRequest(), response, user.getUserId(), false));
+        assertTrue(directIds.contains(parent.getId()));
+        assertTrue("a child assigned on its own is a direct role",
+                directIds.contains(assignedChild.getId()));
+        assertFalse("a child held only through the parent is not",
+                directIds.contains(inheritedChild.getId()));
+        assertTrue("the user's own user-role is a direct role",
+                directIds.contains(roleAPI.getUserRole(user).getId()));
+    }
+
+    private static List<String> roleIds(final ResponseEntityRoleViewListView view) {
+        return view.getEntity().stream().map(RoleView::getId).collect(Collectors.toList());
     }
 
     /**

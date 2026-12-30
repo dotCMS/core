@@ -3,8 +3,10 @@ package com.dotcms.publisher.endpoint.bean;
 import com.dotcms.publisher.pusher.AuthCredentialPushPublishUtil;
 import com.dotmarketing.exception.PublishingEndPointValidationException;
 import com.dotmarketing.util.UtilMethods;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 
 import java.io.Serializable;
+import java.util.Optional;
 
 /**
  * Java Bean for publishing_end_point table
@@ -28,6 +30,7 @@ public abstract class PublishingEndPoint implements Serializable {
     private boolean enabled;
     private StringBuilder authKey;
     private boolean sending;
+    private transient String validationWarning;
 
     public PublishingEndPoint() {
         groupId = "";
@@ -94,6 +97,14 @@ public abstract class PublishingEndPoint implements Serializable {
         this.enabled = enabled;
     }
 
+    /**
+     * Returns the stored auth key: the push-publish token, or the AWS S3 / static publishing
+     * properties, encrypted with the company key. Never written to JSON, so REST responses don't
+     * hand it out; use {@link #isTokenExpired()} and {@link #isTokenInvalid()} for its status.
+     *
+     * @return the encrypted auth key
+     */
+    @JsonIgnore
     public StringBuilder getAuthKey() {
         return authKey;
     }
@@ -152,6 +163,29 @@ public abstract class PublishingEndPoint implements Serializable {
      * translated in upper layer.
      */
     public abstract void validatePublishingEndPoint() throws PublishingEndPointValidationException;
+
+    /**
+     * Returns the warning left by the last {@link #validatePublishingEndPoint()} call when a check
+     * failed but the endpoint can still be saved, for example an AWS S3 connection check that
+     * AWS rejected. Callers show it next to the saved endpoint. Not persisted and never written
+     * to the endpoint's JSON.
+     *
+     * @return the warning, or empty if validation raised none
+     */
+    @JsonIgnore
+    public Optional<String> getValidationWarning() {
+        return Optional.ofNullable(validationWarning);
+    }
+
+    /**
+     * Records a warning for {@link #getValidationWarning()}. Meant for
+     * {@link #validatePublishingEndPoint()} implementations.
+     *
+     * @param validationWarning a short, user-facing message, or {@code null} to clear it
+     */
+    protected void setValidationWarning(final String validationWarning) {
+        this.validationWarning = validationWarning;
+    }
 
     public boolean hasAuthKey() {
         final StringBuilder authKey = getAuthKey();

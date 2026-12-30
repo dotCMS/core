@@ -5,9 +5,10 @@ import { ChangeDetectionStrategy, Component, computed, input, output } from '@an
 import { ClassNames } from 'primeng/classnames';
 import { TooltipModule } from 'primeng/tooltip';
 
+import { DotPaletteViewMode } from '@dotcms/dotcms-models';
 import { DotMessagePipe } from '@dotcms/ui';
 
-import { DotCMSPaletteContentType, DotPaletteViewMode } from '../../models';
+import { DotCMSPaletteContentType } from '../../models';
 
 @Component({
     selector: 'dot-uve-palette-contenttype',

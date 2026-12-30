@@ -1,4 +1,4 @@
-import { patchState, signalState } from '@ngrx/signals';
+import { patchState, signalMethod, signalState } from '@ngrx/signals';
 import { EMPTY, of, Subject } from 'rxjs';
 
 import {
@@ -38,6 +38,7 @@ import { DotMessagePipe } from '../../dot-message/dot-message.pipe';
 import { LISTBOX_OPTION_HEIGHT } from '../../theme/theme.config';
 import { CHIP_FILTER_LISTBOX_PT, CHIP_FILTER_POPOVER_PT } from '../dot-chip-filter/constants';
 import { DotChipFilterComponent } from '../dot-chip-filter/dot-chip-filter.component';
+import { DotCloseOnFilterRequestDirective } from '../dot-filter-bar/close-on-filter-request.directive';
 import { DotFilterListItemComponent } from '../dot-filter-list-item/dot-filter-list-item.component';
 import { DEFAULT_SEARCH_DEBOUNCE } from '../dot-search-input/constants';
 
@@ -108,6 +109,7 @@ interface State {
 @Component({
     selector: 'dot-content-type-filter',
     imports: [
+        DotCloseOnFilterRequestDirective,
         FormsModule,
         CheckboxModule,
         IconFieldModule,
@@ -182,6 +184,18 @@ export class DotContentTypeFilterComponent implements OnInit {
     });
 
     /**
+     * The host's own label for a base type, as a message key by base-type name, in place of the
+     * label the server gives. Content Drive calls the dotAsset base type "Asset" where the server
+     * and the AssetPicker say "DotAsset" (#38379). Base types not named keep the server label.
+     * @type {Partial<Record<string, string>>}
+     * @alias baseTypeLabels
+     */
+    readonly $baseTypeLabels = input<Partial<Record<string, string>>>(
+        {},
+        { alias: 'baseTypeLabels' }
+    );
+
+    /**
      * i18n key for the chip title.
      * @type {string}
      * @alias title
@@ -190,6 +204,14 @@ export class DotContentTypeFilterComponent implements OnInit {
 
     /** Emits the full selection on every change. */
     readonly selectionChange = output<DotContentTypeFilterSelection>();
+
+    /**
+     * The selected content types the server does not have, once the first list loads (#38089,
+     * FR-008c). Names only, not a selection: by then the host may hold another one (after Back
+     * then Forward, say) that its inputs here do not show yet, so it takes these out of what it
+     * holds itself.
+     */
+    readonly contentTypesMissing = output<string[]>();
 
     protected readonly ALL_CONTENT = ALL_CONTENT;
     protected readonly ITEMS_PER_PAGE = ITEMS_PER_PAGE;
@@ -232,6 +254,61 @@ export class DotContentTypeFilterComponent implements OnInit {
         return cache.filter((ct) => variables.includes(ct.variable));
     });
 
+    /** Set once the first load settles. Until then, that load ensures the host's selection itself. */
+    readonly #initialLoadSettled = signal(false);
+
+    /** Variables already asked of the server by `ensure`, so a type that doesn't exist is asked once. */
+    readonly #ensuredVariables = new Set<string>();
+
+    /**
+     * Host content-type variables the cache has never seen. A host can select a type this filter
+     * never fetched (a type it offers, a reset, Back and Forward), and the chip would show the
+     * generic label until some later fetch happened to include it.
+     */
+    readonly #unresolvedHostVariables = computed<string[]>(() => {
+        if (!this.#initialLoadSettled()) return [];
+        const known = new Set(this.#contentTypeCache().map((ct) => ct.variable));
+
+        // A new array on every change, even with the same types: a request that failed is asked
+        // again on the next change. `#ensuredVariables` keeps the others from being asked twice.
+        return (this.$contentTypes() ?? []).filter((variable) => !known.has(variable));
+    });
+
+    /**
+     * Fetches the host's unresolved types with `ensure`, as the first load does, so the chip names
+     * them without waiting for another event. Types that don't exist are reported like on the
+     * first load.
+     */
+    readonly #ensureHostContentTypes = signalMethod<string[]>((unresolved) => {
+        const variables = unresolved.filter((variable) => !this.#ensuredVariables.has(variable));
+        if (!variables.length) return;
+        variables.forEach((variable) => this.#ensuredVariables.add(variable));
+
+        this.#contentTypesService
+            .getContentTypesWithPagination({
+                ensure: variables.join(','),
+                type: this.#typeParam(),
+                per_page: Math.max(ITEMS_PER_PAGE, variables.length)
+            })
+            .pipe(
+                catchError((error) => {
+                    // Not asked after all, so the next selection change asks again.
+                    variables.forEach((variable) => this.#ensuredVariables.delete(variable));
+                    console.error(
+                        '[DotContentTypeFilterComponent] Error loading content types:',
+                        error
+                    );
+
+                    return EMPTY;
+                }),
+                takeUntilDestroyed(this.#destroyRef)
+            )
+            .subscribe(({ contentTypes }) => {
+                this.#cacheContentTypes(contentTypes);
+                this.#emitMissingContentTypes(variables);
+            });
+    });
+
     /**
      * Working copy of the base-type selection. Re-seeds whenever the host pushes a different set
      * (URL restore, "clear all").
@@ -259,13 +336,24 @@ export class DotContentTypeFilterComponent implements OnInit {
         this.#hostContentTypes()
     );
 
+    /** The base types as the server lists them, under the host's labels where it gives one. */
+    readonly #baseTypeOptions = computed<BaseTypeOption[]>(() => {
+        const labels = this.$baseTypeLabels() ?? {};
+
+        return this.$state.baseTypes().map(({ name, label }) => {
+            const key = labels[name];
+
+            return { name, label: key ? this.#dotMessageService.get(key) : label };
+        });
+    });
+
     /** Left column options: ALL_CONTENT prepended to base types. */
     protected readonly $leftOptions = computed<BaseTypeOption[]>(() => [
         {
             name: ALL_CONTENT,
             label: this.#dotMessageService.get('content-drive.type-filter.all-content-types')
         },
-        ...this.$state.baseTypes()
+        ...this.#baseTypeOptions()
     ]);
 
     /** Banner height matches a single listbox item slot for visual consistency. */
@@ -307,7 +395,7 @@ export class DotContentTypeFilterComponent implements OnInit {
     /** Lookup: base type name → human label, used for chip rendering. */
     readonly #baseTypeLabelByName = computed(() => {
         const map = new Map<string, string>();
-        for (const bt of this.$state.baseTypes()) map.set(bt.name, bt.label);
+        for (const bt of this.#baseTypeOptions()) map.set(bt.name, bt.label);
         return map;
     });
 
@@ -357,6 +445,10 @@ export class DotContentTypeFilterComponent implements OnInit {
             )
         )
     );
+
+    constructor() {
+        this.#ensureHostContentTypes(this.#unresolvedHostVariables);
+    }
 
     ngOnInit() {
         this.#loadBaseTypes();
@@ -559,6 +651,24 @@ export class DotContentTypeFilterComponent implements OnInit {
         this.#emitSelection();
     }
 
+    /**
+     * Tells the host which of the content types it asked for the server does not have. Only the
+     * ones still selected here: a host that already dropped them hears nothing.
+     *
+     * @param requested The content types the first list was asked to include.
+     */
+    #emitMissingContentTypes(requested: string[]): void {
+        const known = new Set(this.#contentTypeCache().map((ct) => ct.variable));
+        const selected = this.$contentTypes() ?? [];
+        const missing = requested.filter(
+            (variable) => !known.has(variable) && selected.includes(variable)
+        );
+
+        if (missing.length) {
+            this.contentTypesMissing.emit(missing);
+        }
+    }
+
     #emitSelection(): void {
         this.selectionChange.emit({
             baseTypes: this.$selectedBaseTypes(),
@@ -591,6 +701,7 @@ export class DotContentTypeFilterComponent implements OnInit {
         // cache for $selectedContentTypes to resolve them).
         const variables = this.$contentTypes() ?? [];
         const ensure = variables.length ? variables.join(',') : undefined;
+        variables.forEach((variable) => this.#ensuredVariables.add(variable));
         let loaded = true;
         // `loading` is already true from initial state; no pre-fetch tap needed.
         this.#contentTypesService
@@ -602,6 +713,8 @@ export class DotContentTypeFilterComponent implements OnInit {
             .pipe(
                 catchError(() => {
                     loaded = false;
+                    // Not asked after all, so they are asked again once this load settles.
+                    variables.forEach((variable) => this.#ensuredVariables.delete(variable));
 
                     return of({
                         contentTypes: [],
@@ -626,11 +739,12 @@ export class DotContentTypeFilterComponent implements OnInit {
 
                 // `ensure` returns every host-selected content type that exists. The ones missing
                 // (deleted, or a typo in an old link) would keep filtering the list with nothing in
-                // the chip to clear, so they are dropped from the host's selection. Only after a
-                // successful load: a failed one returns nothing and would drop them all.
-                if (loaded && this.#hostContentTypes().length < variables.length) {
-                    this.#emitSelection();
+                // the chip to clear, so the host is told to drop them. Only after a successful
+                // load: a failed one returns nothing and would drop them all.
+                if (loaded) {
+                    this.#emitMissingContentTypes(variables);
                 }
+                this.#initialLoadSettled.set(true);
             });
     }
 

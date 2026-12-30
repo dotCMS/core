@@ -2,6 +2,7 @@ package com.dotcms.publisher.pusher;
 
 import com.dotcms.auth.providers.jwt.JsonWebTokenAuthCredentialProcessor;
 import com.dotcms.auth.providers.jwt.beans.JWToken;
+import com.dotcms.auth.providers.jwt.factories.JsonWebTokenFactory;
 import com.dotcms.auth.providers.jwt.services.JsonWebTokenAuthCredentialProcessorImpl;
 import com.dotcms.publisher.endpoint.bean.PublishingEndPoint;
 import com.dotmarketing.business.APILocator;
@@ -10,6 +11,7 @@ import com.dotmarketing.util.Config;
 import com.dotmarketing.util.Logger;
 import com.liferay.portal.model.User;
 import io.jsonwebtoken.*;
+import io.vavr.control.Try;
 import org.apache.commons.lang.StringUtils;
 import org.glassfish.jersey.server.ContainerRequest;
 
@@ -33,28 +35,31 @@ public enum AuthCredentialPushPublishUtil {
     public static String EXPIRED_TOKEN_ERROR_KEY = "__expired_token__";
     public static String INVALID_TOKEN_ERROR_KEY = "__invalid_token__";
 
+    /**
+     * Builds the {@code Authorization} header value a sender uses when it calls the receiving
+     * server of a push publishing endpoint: the endpoint key itself when it is a well formed JWT
+     * and JWT is enabled, otherwise the digest of the key.
+     *
+     * @param endpoint the endpoint the request is sent to
+     * @return the header value, or empty when the endpoint has no usable key (it is empty, made
+     *         only of spaces, or was replaced by the expired or invalid marker) or its key file
+     *         could not be read, so callers can handle the missing key themselves
+     */
     public Optional<String> getRequestToken(final PublishingEndPoint endpoint)  {
         final boolean useJWTToken = isJWTAvailable();
 
         try {
-            String token;
-
             if (useJWTToken) {
                 final Optional<String> optionalToken = PushPublisher.retriveEndpointKey(endpoint);
                 //here we're validating a token that comes from a different dotCMS instance
                 //The token should be signed with the same key on the remote instance as this one for this to make sense
                 if (optionalToken.isPresent() && APILocator.getApiTokenAPI().isWellFormedToken(optionalToken.get())) {
-                    token = optionalToken.get();
-                } else {
-                    token = PushPublisher.retriveEndpointKeyDigest(endpoint).get();
+                    return Optional.of(JsonWebTokenAuthCredentialProcessor.BEARER + optionalToken.get());
                 }
-
-            } else {
-                token = PushPublisher.retriveEndpointKeyDigest(endpoint).get();
-
             }
 
-            return Optional.of(JsonWebTokenAuthCredentialProcessor.BEARER + token);
+            return PushPublisher.retriveEndpointKeyDigest(endpoint)
+                    .map(digest -> JsonWebTokenAuthCredentialProcessor.BEARER + digest);
         } catch (IOException e) {
             return Optional.empty();
         }
@@ -105,7 +110,9 @@ public enum AuthCredentialPushPublishUtil {
                     JsonWebTokenAuthCredentialProcessorImpl.getInstance().processJWTAuthHeader(request);
 
             if (jwTokenOptional.isEmpty()){
-                return PushPublishAuthenticationToken.INVALID_TOKEN;
+                return isExpiredJWT(getTokenFromRequest(request), request.getRemoteAddr()) ?
+                        PushPublishAuthenticationToken.EXPIRE_TOKEN :
+                        PushPublishAuthenticationToken.INVALID_TOKEN;
             }
 
             final Optional<User> optionalUser = jwTokenOptional.get().getActiveUser();
@@ -122,11 +129,57 @@ public enum AuthCredentialPushPublishUtil {
         }
     }
 
+    /**
+     * Tells an expired token apart from one that is malformed, revoked, signed with another key or
+     * issued to a user that no longer exists.
+     *
+     * <p>{@link JsonWebTokenAuthCredentialProcessorImpl#processJWTAuthHeader(HttpServletRequest)}
+     * reports all of those the same way, an empty {@link Optional}, because
+     * {@link com.dotcms.auth.providers.jwt.factories.ApiTokenAPI#fromJwt(String, String)} turns the
+     * parse failure into one. Without this check the receiver answers "invalid token" for a token
+     * that merely ran out, and the sender cannot tell the user to request a new one.</p>
+     *
+     * @param jwt       the bearer token taken from the request, may be empty
+     * @param ipAddress the address the request came from, used by the IP restriction check
+     * @return {@code true} when the token failed to parse because its expiration date has passed
+     */
+    private boolean isExpiredJWT(final String jwt, final String ipAddress) {
+
+        if (StringUtils.isEmpty(jwt)) {
+            return false;
+        }
+
+        final Throwable cause = Try.of(() -> JsonWebTokenFactory.getInstance()
+                .getJsonWebTokenService().parseToken(jwt, ipAddress)).failed().getOrNull();
+
+        // jjwt rejects the expiration itself while parsing the claims, so that is the case that
+        // actually happens; the IncorrectClaimException below is dotCMS's own check in
+        // JsonWebTokenFactory.validateToken, which only runs for a token jjwt let through.
+        return cause instanceof ExpiredJwtException
+                || (cause instanceof IncorrectClaimException
+                    && Claims.EXPIRATION.equals(((IncorrectClaimException) cause).getClaimName()));
+    }
+
+    /**
+     * Finds the sending endpoint registered for the address a push publishing request comes from,
+     * and checks the key the request presents against that endpoint's key.
+     *
+     * <p>The endpoint is looked up by {@link HttpServletRequest#getRemoteAddr()}, the client address
+     * as the container resolves it (the forwarded address when the request comes through a proxy
+     * the container trusts), and not by the host name the container may report for it. Endpoints
+     * registered by host name or as a subnet in CIDR form are matched against that address.</p>
+     *
+     * @param request the incoming push publishing request
+     * @return the matching {@link PublishingEndPoint}, or empty when no enabled sending endpoint is
+     *         registered for the address or the presented key does not match its key
+     * @throws DotDataException if the endpoints cannot be loaded
+     * @throws IOException      if the endpoint's key cannot be read
+     */
     private Optional<PublishingEndPoint> getPublishingEndPointDotCMSToken(final HttpServletRequest request)
             throws DotDataException, IOException {
-        final String remoteIP = request.getRemoteHost();
+        final String remoteAddress = request.getRemoteAddr();
         final PublishingEndPoint publishingEndPoint =
-                APILocator.getPublisherEndPointAPI().findEnabledSendingEndPointByAddress(remoteIP);
+                APILocator.getPublisherEndPointAPI().findEnabledSendingEndPointByAddress(remoteAddress);
 
         Optional<String> key = PushPublisher.retriveEndpointKeyDigest(publishingEndPoint);
 

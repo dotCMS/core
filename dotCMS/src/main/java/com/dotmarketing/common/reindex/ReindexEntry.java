@@ -82,6 +82,31 @@ public abstract class ReindexEntry {
         return getPriority() % 100;
     }
 
+    /**
+     * Tells whether this entry gave up: its retries ran out and it was moved to
+     * {@code ERROR (400)} plus the priority of its last attempt, where the reindex queue never reads
+     * it again. Only a retry of the failed records or a new save of the content brings it back.
+     *
+     * <p>The threshold reads correctly only while {@code RETRY_FAILED_INDEX_TIMES} is below 100;
+     * past that, a row still being retried would reach 400 on its own.</p>
+     *
+     * @return {@code true} when the entry is parked
+     */
+    public boolean isParked() {
+        return isParkedPriority(getPriority());
+    }
+
+    /**
+     * Whether a journal row at {@code priority} is parked: the same rule as {@link #isParked()}, for
+     * callers that read the priority straight from {@code dist_reindex_journal}.
+     *
+     * @param priority the row's {@code priority}
+     * @return {@code true} when a row at that priority is parked
+     */
+    public static boolean isParkedPriority(final int priority) {
+        return priority >= ReindexQueueFactory.Priority.ERROR.dbValue();
+    }
+
     @Override
     public String toString() {
         return "IndexJournal [id=" + getId() + ", identToIndex=" + getIdentToIndex()

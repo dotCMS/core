@@ -108,7 +108,7 @@ public class StorageResource {
                 .requiredPortlet(PortletID.MAINTENANCE.toString().toLowerCase())
                 .rejectWhenNoUser(true).init();
 
-        Logger.debug(this, "Scheduling Storage Provider replication from: " +
+        Logger.debug(this, () -> "Scheduling Storage Provider replication from: " +
                 fromStorageType + ", to: " + pathSegmentsStorageTypes);
 
         if (!UtilMethods.isSet(fromStorageType)) {

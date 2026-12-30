@@ -18,6 +18,16 @@
                     pButton
                     data-testid="saveBtn"
                     type="button"></button>
+                @if (readTokenAction) {
+                    <button
+                        (click)="onGenerateReadToken()"
+                        [label]="readTokenAction.label"
+                        [disabled]="!formValid"
+                        class="p-button-outlined"
+                        pButton
+                        data-testid="generateReadTokenBtn"
+                        type="button"></button>
+                }
             </div>
         </div>
     </div>

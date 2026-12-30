@@ -26,21 +26,25 @@
     }
 
     <div
-        class="flex h-96 flex-col overflow-hidden rounded-md border border-surface-200"
+        class="flex h-96 flex-col overflow-hidden rounded-md border border-gray-200"
         data-testid="pq-asset-list-shell">
         <p-table
             [value]="$filteredAssets()"
-            [loading]="store.assetListStatus() === 'loading'"
+            [loading]="$assetsLoading()"
             [rowHover]="true"
             [scrollable]="true"
             scrollHeight="flex"
             data-testid="pq-asset-list-table">
             <ng-template pTemplate="header">
                 <tr>
-                    <th>{{ 'publishing-queue.column.name' | dm }}</th>
-                    <th>{{ 'publishing-queue.column.type' | dm }}</th>
+                    <th data-testid="pq-asset-list-header">
+                        {{ 'publishing-queue.column.name' | dm }}
+                    </th>
+                    <th data-testid="pq-asset-list-header">
+                        {{ 'publishing-queue.column.type' | dm }}
+                    </th>
                     @if (allowRemove) {
-                        <th class="w-12"></th>
+                        <th class="w-12" data-testid="pq-asset-list-header"></th>
                     }
                 </tr>
             </ng-template>
@@ -58,10 +62,18 @@
             </ng-template>
 
             <ng-template pTemplate="body" let-asset>
+                <!-- A contentlet row opens with a click or Enter, and takes focus back when its
+                     panel closes (FR-039), so it is focusable. Enter on the row's own buttons is
+                     theirs. -->
                 <tr
                     class="group"
-                    [class.cursor-pointer]="!!editUrlFor(asset)"
+                    [class.cursor-pointer]="isEditableContentlet(asset)"
+                    [attr.tabindex]="isEditableContentlet(asset) ? 0 : null"
+                    [attr.data-pq-asset-row]="asset.asset"
                     (click)="onAssetRowClick(asset)"
+                    (keydown.enter)="
+                        $event.target === $event.currentTarget && onAssetRowClick(asset)
+                    "
                     data-testid="pq-asset-list-row">
                     <td data-testid="pq-asset-name">{{ asset.title }}</td>
                     <td data-testid="pq-asset-type">
@@ -74,19 +86,19 @@
                                 [rounded]="true"
                                 size="small"
                                 severity="secondary"
-                                styleClass="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity h-8! w-8! min-w-0! p-0!"
-                                [pTooltip]="'publishing-queue.select-bundle.delete-tooltip' | dm"
+                                styleClass="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
+                                [pTooltip]="'publishing-queue.delete-from-bundle' | dm"
                                 tooltipPosition="left"
                                 (onClick)="onRemoveAsset(asset)"
-                                [attr.aria-label]="
-                                    'publishing-queue.select-bundle.delete-tooltip' | dm
-                                "
+                                [ariaLabel]="'publishing-queue.delete-from-bundle' | dm"
                                 data-testid="pq-asset-remove-btn">
-                                <span
-                                    class="material-symbols-rounded text-lg! leading-none!"
-                                    aria-hidden="true">
-                                    delete
-                                </span>
+                                <ng-template #icon>
+                                    <span
+                                        class="material-symbols-rounded text-lg!"
+                                        aria-hidden="true">
+                                        delete
+                                    </span>
+                                </ng-template>
                             </p-button>
                         </td>
                     }
@@ -121,3 +133,5 @@
     </div>
 </div>
 <p-confirmDialog [draggable]="false" [position]="'center'" [style]="{ width: '500px' }" />
+<!-- Toasts from the side panel a row opens, on this dialog's MessageService. -->
+<dot-toast position="top-right" />

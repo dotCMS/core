@@ -4,6 +4,9 @@ import com.dotcms.cdi.CDIUtils;
 import com.dotcms.config.DotInitializer;
 import com.dotcms.metrics.MetricsConfig;
 import com.dotcms.metrics.MetricsService;
+import com.dotcms.observability.ObservabilityFeature;
+import com.dotcms.observability.metrics.MetricsSampler;
+import com.dotmarketing.util.Config;
 import com.dotmarketing.util.Logger;
 
 import java.util.Optional;
@@ -25,9 +28,15 @@ public class MetricsInitializer implements DotInitializer {
     
     private static final String CLASS_NAME = MetricsInitializer.class.getSimpleName();
     
+    /**
+     * Resolves the metrics bean at startup, unless instrumentation is disabled. While the
+     * Observability feature is on it also starts the metrics sampler that keeps the readings behind
+     * the portlet's last-minute figures; with the feature off, which is the default, nothing
+     * beyond the metrics service starts.
+     */
     @Override
     public void init() {
-        if (!MetricsConfig.ENABLED) {
+        if (!Config.getBooleanProperty(MetricsConfig.ENABLED_PROPERTY, true)) {
             Logger.info(this, "Metrics collection is disabled, skipping initialization");
             return;
         }
@@ -60,6 +69,9 @@ public class MetricsInitializer implements DotInitializer {
                     }
                     
                     Logger.info(this, features.toString());
+                    if (ObservabilityFeature.isEnabled()) {
+                        startObservabilitySampler();
+                    }
                 } else {
                     Logger.warn(this, "Metrics System initialized but not enabled - check configuration");
                 }
@@ -73,6 +85,16 @@ public class MetricsInitializer implements DotInitializer {
         }
     }
     
+    /** Starts the observability metrics sampler; a failure only costs the portlet its last-minute figures. */
+    private void startObservabilitySampler() {
+        try {
+            CDIUtils.getBean(MetricsSampler.class).ifPresentOrElse(MetricsSampler::start,
+                    () -> Logger.warn(this, "Observability metrics sampler not available from CDI"));
+        } catch (Exception e) {
+            Logger.warn(this, "Could not start the observability metrics sampler: " + e.getMessage(), e);
+        }
+    }
+
     @Override
     public String getName() {
         return CLASS_NAME;

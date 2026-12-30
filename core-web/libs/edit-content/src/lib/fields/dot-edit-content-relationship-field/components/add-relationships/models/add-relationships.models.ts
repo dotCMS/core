@@ -22,6 +22,13 @@ export interface AddRelationshipsInput {
     contentTypeId: string;
 
     /**
+     * The target content type's name, for the dialog title ("Select Activity"). Optional because
+     * the Content Drive filter chip only holds the field, not the target type; without it the
+     * title falls back to "Select Content".
+     */
+    contentTypeName?: string;
+
+    /**
      * The contentlets the field already relates — **the objects, not their ids**.
      *
      * This is the whole reason the dialog can be trusted with server-side paging. The previous
@@ -80,9 +87,10 @@ export interface AddRelationshipsInput {
     currentContentIdentifier?: string | null;
 
     /**
-     * Seeds the locale and site chips from the contentlet being edited.
+     * Language and site of the content being edited.
      *
-     * A starting point the editor can change, never a restriction.
+     * A starting point the editor can change, never a restriction: the edit screen shows related
+     * content in another language when it has no version in this one.
      */
     contentletContext?: ContentletContext;
 }

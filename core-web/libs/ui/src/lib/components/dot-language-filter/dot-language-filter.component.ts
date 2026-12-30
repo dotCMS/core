@@ -25,6 +25,7 @@ import {
     CHIP_FILTER_SCROLL_HEIGHT
 } from '../dot-chip-filter/constants';
 import { DotChipFilterComponent } from '../dot-chip-filter/dot-chip-filter.component';
+import { DotCloseOnFilterRequestDirective } from '../dot-filter-bar/close-on-filter-request.directive';
 import { DotFilterListItemComponent } from '../dot-filter-list-item/dot-filter-list-item.component';
 
 /**
@@ -36,6 +37,7 @@ import { DotFilterListItemComponent } from '../dot-filter-list-item/dot-filter-l
 @Component({
     selector: 'dot-language-filter',
     imports: [
+        DotCloseOnFilterRequestDirective,
         FormsModule,
         ListboxModule,
         PopoverModule,

@@ -1,11 +1,8 @@
 package com.dotcms.rest.api.v1.portlet;
 
-import com.dotcms.featureflag.FeatureFlagName;
 import com.dotmarketing.business.portal.PortletAPI;
 import com.dotmarketing.exception.DotRuntimeException;
-import com.dotmarketing.util.Config;
 import com.dotmarketing.util.Logger;
-import com.dotmarketing.util.PortletID;
 import com.dotmarketing.util.UtilMethods;
 import com.liferay.portal.SystemException;
 import com.liferay.portal.language.LanguageUtil;
@@ -26,8 +23,7 @@ import java.util.stream.Collectors;
 /**
  * Builds the read models the Tools portlet consumes: the tools catalog (every tool that can be
  * placed in a navigation section) and the configuration of one custom content tool. Holds the
- * inclusion, title and ordering rules the legacy Roles &amp; Tools picker applies, so both
- * surfaces show the same list.
+ * inclusion, title and ordering rules for the catalog.
  *
  * @author hassandotcms
  */
@@ -66,10 +62,8 @@ public class ToolCatalogHelper {
     }
 
     /**
-     * Lists every tool that can be placed in a navigation section, applying the same rules as
-     * the legacy Roles &amp; Tools picker: the old Languages tool is dropped while the
-     * configuration that hides it is on, tools the product marks as not placeable are dropped,
-     * and the result is sorted by title ignoring letter case (ties by id).
+     * Lists every tool that can be placed in a navigation section: tools the product marks as not
+     * placeable are dropped, and the result is sorted by title ignoring letter case (ties by id).
      *
      * @param user the caller, whose language decides the titles
      * @return the catalog rows
@@ -84,12 +78,7 @@ public class ToolCatalogHelper {
             // Surface the failure instead of answering an empty catalog that looks like "no tools".
             throw new DotRuntimeException("Unable to load the portlets for the tools catalog", e);
         }
-        final boolean hideOldLanguages = Config.getBooleanProperty(
-                FeatureFlagName.FEATURE_FLAG_LOCALES_HIDE_OLD_LANGUAGES_PORTLET, true);
-        final String languagesId = PortletID.LANGUAGES.toString();
-
         final List<ToolCatalogEntryView> rows = portlets.stream()
-                .filter(portlet -> !(hideOldLanguages && languagesId.equalsIgnoreCase(portlet.getPortletId())))
                 .filter(portletApi::canAddPortletToLayout)
                 .map(portlet -> new ToolCatalogEntryView(
                         portlet.getPortletId(),

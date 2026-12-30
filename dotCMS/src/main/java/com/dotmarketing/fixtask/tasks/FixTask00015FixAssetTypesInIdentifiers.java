@@ -62,7 +62,7 @@ public class FixTask00015FixAssetTypesInIdentifiers implements FixTask {
 								"SELECT * FROM "+ tableName +" WHERE identifier.id = identifier"+
 							")";
 
-						Logger.debug(MaintenanceUtil.class,"Task 15: Updating from identifier type " + asset + " : " + identifiersToUpdate);
+						Logger.debug(MaintenanceUtil.class,() -> "Task 15: Updating from identifier type " + asset + " : " + identifiersToUpdate);
 
 						dc.setSQL(identifiersToUpdate);
 
@@ -124,10 +124,10 @@ public class FixTask00015FixAssetTypesInIdentifiers implements FixTask {
 
 			try {
 				dc.setSQL(indentifiersToDelete);
-				Logger.debug(MaintenanceUtil.class, "Task 15: Checking for invalid identifier asset-types for" + asset + ": " + indentifiersToDelete);
+				Logger.debug(MaintenanceUtil.class, () -> "Task 15: Checking for invalid identifier asset-types for" + asset + ": " + indentifiersToDelete);
 
 				List<Map<String, String>> result = dc.loadResults();
-				Logger.debug(MaintenanceUtil.class, "Task 15: Checking for invalid identifier asset-types for" + asset + ": " + result.get(0).get("count") + " entries");
+				Logger.debug(MaintenanceUtil.class, () -> "Task 15: Checking for invalid identifier asset-types for" + asset + ": " + result.get(0).get("count") + " entries");
 
 				badDataCount.put("identifier_" + asset, Integer.valueOf(result.get(0).get("count")));
 				total += Integer.parseInt(result.get(0).get("count"));

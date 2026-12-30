@@ -16,11 +16,14 @@ import javax.websocket.*;
 import javax.websocket.server.ServerEndpoint;
 import java.io.IOException;
 import java.io.Serializable;
+import java.net.SocketTimeoutException;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.Queue;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -48,6 +51,11 @@ public class SystemEventsWebSocketEndPoint implements Serializable {
 
 
 	private final Queue<Session> queue;
+	/**
+	 * One sender per open session, keyed by session id, so writes to a session never overlap.
+	 * Created when the session opens and removed by {@link #forget(Session)}, never anywhere else.
+	 */
+	private final ConcurrentMap<String, SessionMessageSender> senders = new ConcurrentHashMap<>();
 	private final SystemEventProcessorFactory systemEventProcessorFactory;
     private final PayloadVerifierFactory payloadVerifierFactory;
     private final static ForbiddenCloseCode FORBIDDEN_CLOSE_CODE = new ForbiddenCloseCode();
@@ -92,10 +100,13 @@ public class SystemEventsWebSocketEndPoint implements Serializable {
 						-1);  // ten seconds by default.
 	} // SystemEventsWebSocketEndPoint.
 
+	/**
+	 * Pings every open session and forgets the ones that have closed.
+	 */
 	private void processPingPongQueue () {
 
 		Logger.debug(this,
-				"Processing the session queue at: " + new Date());
+				() -> "Processing the session queue at: " + new Date());
 		final ArrayList<Session> closedSessions = new ArrayList<>();
 		for (final Session session : this.queue) {
 
@@ -108,7 +119,7 @@ public class SystemEventsWebSocketEndPoint implements Serializable {
 		}
 
 		if (!closedSessions.isEmpty()) {
-			this.queue.removeAll(closedSessions);
+			closedSessions.forEach(this::forget);
 		}
 	}
 
@@ -117,10 +128,21 @@ public class SystemEventsWebSocketEndPoint implements Serializable {
 		// the browser will send the pong message automatically with the same data we sent on the ping.
 		if (PING_RECEIVED.equals(pongMessage.getApplicationData())) {
 
-			Logger.debug(this, "Pong message received from session: " + session);
+			Logger.debug(this, () -> "Pong message received from session: " + session);
 		}
 	} // onPong.
 
+	/**
+	 * Pings one session, and forgets it if the ping timed out.
+	 * <p>
+	 * The ping does not go through the session's {@link SessionMessageSender}: it is a control
+	 * frame, which Tomcat sends between data messages, waiting for one in progress to finish
+	 * rather than refusing it. A ping that cannot be sent within Tomcat's blocking send timeout
+	 * (a client that stopped reading) makes Tomcat close the session and throw a
+	 * {@link SocketTimeoutException}; the close also reaches {@link #closedConnection(Session)}.
+	 *
+	 * @param session the session to ping
+	 */
 	private void doPing (final Session session) {
 
 		// wait for N seconds
@@ -129,7 +151,7 @@ public class SystemEventsWebSocketEndPoint implements Serializable {
 			// we wait for a N seconds and then send the ping message
 			if (session.isOpen()) {
 
- 				Logger.debug(this, "Doing ping to: " + session + " at " + new Date());
+ 				Logger.debug(this, () -> "Doing ping to: " + session + " at " + new Date());
 				final RemoteEndpoint.Async asyncHandle = session.getAsyncRemote();
 
 				if (this.millisPingTimeOut > 0) {
@@ -139,18 +161,20 @@ public class SystemEventsWebSocketEndPoint implements Serializable {
 				asyncHandle.sendPing(PING_RECEIVED);
 			} else {
 
-				Logger.debug(this, "Couldn't do the ping to: " + session + ", session is closed");
+				Logger.debug(this, () -> "Couldn't do the ping to: " + session + ", session is closed");
 			}
 		} catch (IOException e) {
 
-			if (Logger.isErrorEnabled(this.getClass())) {
+			if (ExceptionUtil.causedBy(e, SocketTimeoutException.class, TimeoutException.class,
+					ExecutionException.class))  {
+
+				// A client that stopped reading: expected, and Tomcat has closed the session.
+				Logger.debug(this, () -> "The ping to WebSocket session " + session.getId()
+						+ " timed out: " + e.getMessage());
+				this.forget(session);
+			} else if (Logger.isErrorEnabled(this.getClass())) {
 
 				Logger.error(this.getClass(), e.getMessage(), e);
-			}
-
-			if (ExceptionUtil.causedBy(e, TimeoutException.class, ExecutionException.class))  {
-
-				this.queue.remove(session);
 			}
 		} catch (Exception e) {
 			if (Logger.isErrorEnabled(this.getClass())) {
@@ -162,6 +186,12 @@ public class SystemEventsWebSocketEndPoint implements Serializable {
 
 
 
+	/**
+	 * Registers a session opened by a logged-in user, with the sender its events are written
+	 * through, or closes it as forbidden when it carries no user.
+	 *
+	 * @param session the session that opened
+	 */
 	@OnOpen
 	public void open(final Session session) {
 
@@ -182,7 +212,11 @@ public class SystemEventsWebSocketEndPoint implements Serializable {
 
 				userSessionId = (String)session.getUserProperties().get(USER_SESSION_ID);
 				user 		  = (User) session.getUserProperties().get(USER);
-				this.queue.add(new SessionWrapper(session, user, userSessionId));
+				final SessionWrapper registered = new SessionWrapper(session, user, userSessionId);
+				// The sender is made here and only here, so once forget() removes it nothing
+				// can bring it back for a session that is closing.
+				this.senders.put(session.getId(), new SessionMessageSender(registered));
+				this.queue.add(registered);
 				isLoggedIn = true;
 				Logger.debug(this, "New session open: " + session +
 										", with user: " + user.getEmailAddress());
@@ -217,23 +251,62 @@ public class SystemEventsWebSocketEndPoint implements Serializable {
 		}
 	} // open.
 
+	/**
+	 * Stops sending to a session that failed.
+	 *
+	 * @param session the session that reported the error
+	 * @param t       what went wrong
+	 */
 	@OnError
 	public void error(final Session session, final Throwable t) {
-		Logger.debug(this, "Error on the session: " + session + ", error: " + t);
-		queue.remove(session);
+		Logger.debug(this, () -> "Error on the session: " + session + ", error: " + t);
+		this.forget(session);
 	}
 
+	/**
+	 * Stops sending to a session that closed.
+	 *
+	 * @param session the session that closed
+	 */
 	@OnClose
 	public void closedConnection(Session session) {
 
-		Logger.debug(this, "Closing the session: " + session);
-		queue.remove(session);
+		Logger.debug(this, () -> "Closing the session: " + session);
+		this.forget(session);
+	}
+
+	/**
+	 * Whether a sender is held for the session with this id.
+	 *
+	 * @param sessionId the session's id
+	 * @return true while the end-point holds a sender for that session
+	 */
+	@VisibleForTesting
+	boolean hasSender(final String sessionId) {
+		return this.senders.containsKey(sessionId);
+	}
+
+	/**
+	 * Removes a session from the ones events are sent to, together with its sender and any
+	 * message still waiting in it.
+	 *
+	 * @param session the session to forget
+	 */
+	private void forget(final Session session) {
+		this.queue.remove(session);
+		this.senders.remove(session.getId());
 	}
 
 	/**
 	 * Sends the specified {@link SystemEvent} object to all the clients
 	 * (front-end or back-end services) that are registered to this Websocket
 	 * end-point.
+	 * <p>
+	 * Each session's messages go through its {@link SessionMessageSender}, which writes them one
+	 * at a time and in order without making this loop wait, so an event sent while another is
+	 * still being written to the same session is not lost. An event for a session without a
+	 * sender (not registered through {@link #open(Session)}, or already closed) is dropped with
+	 * a DEBUG line and never queued.
 	 * 
 	 * @param event
 	 *            - A new System Event that has been generated.
@@ -253,18 +326,26 @@ public class SystemEventsWebSocketEndPoint implements Serializable {
 
 					if (this.apply (event, session)) {
 
-						session.getAsyncRemote().sendObject
-								(this.processEvent(session, event));
+						final Object message = this.processEvent(session, event);
+						final SessionMessageSender sender = this.senders.get(session.getId());
+						if (null != sender) {
+							sender.send(message);
+						} else {
+							// Not registered yet, or closing: dropped, never queued.
+							Logger.debug(this, () -> "The event: " + event
+									+ " was dropped for session " + session.getId()
+									+ ", which is not registered or has closed");
+						}
 					} else {
 
-						Logger.debug(this, "The event: " + event
+						Logger.debug(this, () -> "The event: " + event
 								+ ", has been filtered for the session: " + session.getId());
 					}
 				}
 			}
 
 			if (!closedSessions.isEmpty()) {
-				this.queue.removeAll(closedSessions);
+				closedSessions.forEach(this::forget);
 			}
 		} catch (Throwable e) {
 

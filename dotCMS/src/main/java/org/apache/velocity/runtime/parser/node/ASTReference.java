@@ -480,7 +480,7 @@ public class ASTReference extends SimpleNode implements TokenImageSaver
 
             if (logOnNull && referenceType != QUIET_REFERENCE && Logger.isDebugEnabled(this.getClass()))
             {
-                Logger.debug(this,"Null reference [template '" + getTemplateName()
+                Logger.debug(this,() -> "Null reference [template '" + getTemplateName()
                         + "', line " + this.getLine() + ", column " + this.getColumn() + "] : "
                         + this.literal() + " cannot be resolved.");
             }

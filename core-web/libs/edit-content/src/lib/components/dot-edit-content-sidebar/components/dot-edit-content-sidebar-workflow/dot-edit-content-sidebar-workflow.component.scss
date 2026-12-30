@@ -3,10 +3,6 @@
 
 $skeleton-height: 14px;
 
-.select-workflow-link {
-    cursor: pointer;
-}
-
 :host ::ng-deep {
     skeleton {
         height: $skeleton-height;

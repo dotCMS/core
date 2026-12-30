@@ -1,10 +1,13 @@
 package com.dotmarketing.webdav;
 
+import com.dotcms.security.ContentSecurityPolicyUtil;
+import javax.servlet.http.HttpServletResponse;
 import com.bradmcevoy.http.Auth;
 import com.bradmcevoy.http.CollectionResource;
 import com.bradmcevoy.http.FileItem;
 import com.bradmcevoy.http.FileResource;
 import com.bradmcevoy.http.HttpManager;
+import com.bradmcevoy.http.exceptions.BadRequestException;
 import com.bradmcevoy.http.LockInfo;
 import com.bradmcevoy.http.LockResult;
 import com.bradmcevoy.http.LockTimeout;
@@ -51,7 +54,7 @@ public class FileResourceImpl implements FileResource, LockableResource {
 
 	}
 
-	public void copyTo(CollectionResource collRes, String name) throws DotRuntimeException {
+	public void copyTo(CollectionResource collRes, String name) throws DotRuntimeException, BadRequestException {
 	    User user=(User)HttpManager.request().getAuthorization().getTag();
 		if(collRes instanceof TempFolderResourceImpl){
 			TempFolderResourceImpl tr = (TempFolderResourceImpl)collRes;
@@ -68,6 +71,9 @@ public class FileResourceImpl implements FileResource, LockableResource {
 				if(!p.endsWith("/"))
 					p = p + "/";
 				dotDavHelper.copyResource(this.getPath(), p+name, user, isAutoPub);
+			} catch (final IllegalArgumentException e) {
+				// the destination name was refused (for example a blocked extension); the client gets a 400
+				throw new BadRequestException(this, e.getMessage());
 			} catch (Exception e) {
 				Logger.error(this, e.getMessage(), e);
 				throw new DotRuntimeException(e.getMessage(), e);
@@ -155,7 +161,23 @@ public class FileResourceImpl implements FileResource, LockableResource {
 		return Long.valueOf(0);
 	}
 
+	/**
+	 * Writes the file's bytes for a WebDAV GET. Before the first byte, a file of a type browsers
+	 * open as a document gets the file asset content policy on the servlet response of the current
+	 * request, as it does when served by {@code BinaryExporterServlet}.
+	 *
+	 * @param out          the stream the WebDAV library sends to the client
+	 * @param arg1         the requested range; not used, the whole file is sent
+	 * @param arg2         the request parameters; not used
+	 * @param arg3         the negotiated content type; not used
+	 * @throws IOException if the file cannot be read or written
+	 */
+	@Override
 	public void sendContent(OutputStream out, Range arg1, Map<String, String> arg2, String arg3) throws IOException {
+		final HttpServletResponse servletResponse = com.bradmcevoy.http.ServletResponse.getResponse();
+		if (servletResponse != null) {
+			ContentSecurityPolicyUtil.addFileAssetHeader(servletResponse, getContentType(null));
+		}
 		java.io.File f;
 		try {
 			f = ((Contentlet)file).getBinary(FileAssetAPI.BINARY_FIELD);
@@ -175,12 +197,12 @@ public class FileResourceImpl implements FileResource, LockableResource {
 
 	}
 
-	public void moveTo(CollectionResource collRes, String name) throws RuntimeException {
+	public void moveTo(CollectionResource collRes, String name) throws RuntimeException, BadRequestException {
 	    User user=(User)HttpManager.request().getAuthorization().getTag();
 		if(!name.contains(".")){
 			// so far there are no indications of problems moving files without extension
 			// the validation remains for possible problems to help out debugging.
-			Logger.info(this, "You are moving a file without extesion");
+			Logger.debug(this, "You are moving a file without extesion");
 		}
 		if(collRes instanceof TempFolderResourceImpl){
 			TempFolderResourceImpl tr = (TempFolderResourceImpl)collRes;
@@ -199,6 +221,9 @@ public class FileResourceImpl implements FileResource, LockableResource {
 					p = p + "/";
 				try {
 					dotDavHelper.move(this.getPath(), p + name, user, isAutoPub);
+				} catch (final IllegalArgumentException e) {
+					// the destination name was refused (for example a blocked extension); the client gets a 400
+					throw new BadRequestException(this, e.getMessage());
 				} catch (DotDataException e) {
 					Logger.error(FileResourceImpl.class,e.getMessage(),e);
 					throw new DotRuntimeException(e.getMessage(), e);

@@ -25,6 +25,7 @@ import com.dotmarketing.common.model.ContentletSearch;
 import com.dotmarketing.common.model.ImmutableContentletSearch;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotSecurityException;
+import com.dotmarketing.portlets.contentlet.business.ContentletAPI;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
 import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.StringUtils;
@@ -32,6 +33,7 @@ import com.dotmarketing.util.UtilMethods;
 import com.dotmarketing.util.json.JSONArray;
 import com.dotmarketing.util.json.JSONException;
 import com.dotmarketing.util.json.JSONObject;
+import com.google.common.annotations.VisibleForTesting;
 import com.liferay.portal.model.User;
 import org.elasticsearch.action.search.SearchRequest;
 import org.elasticsearch.action.search.SearchResponse;
@@ -64,14 +66,27 @@ public class ESSearchAPIImpl implements ESSeachAPI {
 			+ "esSearch()/esRaw() path is not available once the OpenSearch migration reaches its final "
 			+ "phase: Elasticsearch no longer receives writes, so it could only answer from the index "
 			+ "frozen at cutover. Migrate this call to the vendor-neutral $estool.search()/$estool.raw() "
-			+ "(or SearchAPI), which reads from OpenSearch. While templates are being migrated, setting "
-			+ "FEATURE_FLAG_OPEN_SEARCH_LEGACY_ES_SEARCH_RETURNS_NULL=true makes these calls return null "
-			+ "from Velocity instead of failing the page.";
+			+ "(or SearchAPI), which reads from OpenSearch. Velocity templates calling "
+			+ "$estool.esSearch()/$estool.esRaw() are not affected: they are served by the vendor-neutral "
+			+ "search in this phase.";
 
+	/**
+	 * Runs the JSON query on Elasticsearch and loads the matching contentlets from the database. The
+	 * query is lowercased first, except the Lucene operators and the values of {@code "format"}
+	 * members ({@link StringUtils#lowercaseJsonQueryExceptFormats}).
+	 *
+	 * @param esQuery              the JSON search query
+	 * @param live                 whether to search the live index rather than the working one
+	 * @param user                 the {@link User} running the search, for permissions
+	 * @param respectFrontendRoles whether front-end roles apply to the permission check
+	 * @return the Elasticsearch response, with the contentlets it matched
+	 * @throws DotSecurityException if the user cannot run the search
+	 * @throws DotDataException     if the search fails
+	 */
 	@Override
 	public ESSearchResults esSearch(String esQuery, boolean live, User user, boolean respectFrontendRoles)
 			throws DotSecurityException, DotDataException {
-		esQuery = (esQuery != null) ? StringUtils.lowercaseStringExceptMatchingTokens(esQuery,ESContentFactoryImpl.LUCENE_RESERVED_KEYWORDS_REGEX) : esQuery;
+		esQuery = (esQuery != null) ? StringUtils.lowercaseJsonQueryExceptFormats(esQuery, ESContentFactoryImpl.LUCENE_RESERVED_KEYWORDS_REGEX) : esQuery;
 		StringBuilder rewrittenESQuery = new StringBuilder(esQuery);
 		SearchResponse resp = esSearchRaw(esQuery, live, user, respectFrontendRoles);
 		ESSearchResults contents = new ESSearchResults(resp, new ArrayList());
@@ -111,6 +126,18 @@ public class ESSearchAPIImpl implements ESSeachAPI {
 		return contents;
 	}
 
+	/**
+	 * Runs the JSON query on Elasticsearch and returns its response without loading contentlets.
+	 * The query is lowercased first, as in {@link #esSearch}.
+	 *
+	 * @param esQuery              the JSON search query
+	 * @param live                 whether to search the live index rather than the working one
+	 * @param user                 the {@link User} running the search, for permissions
+	 * @param respectFrontendRoles whether front-end roles apply to the permission check
+	 * @return the Elasticsearch response
+	 * @throws DotSecurityException if the user cannot run the search
+	 * @throws DotDataException     if the search fails
+	 */
 	@Override
 	public SearchResponse esSearchRaw(String esQuery, boolean live, User user, boolean respectFrontendRoles)
 			throws DotSecurityException, DotDataException {
@@ -121,9 +148,9 @@ public class ESSearchAPIImpl implements ESSeachAPI {
 
         // Normalize the query the same way esSearch() does, so the raw path resolves mixed-case
         // field names (e.g. "contentType" -> the physical lower-case index field "contenttype").
-        // Reuses the existing lowercasing helper for parity with esSearch(); idempotent when the
-        // caller already lowercased (esSearch delegates here after lowercasing).
-        esQuery = StringUtils.lowercaseStringExceptMatchingTokens(
+        // Same helper as esSearch(); idempotent when the caller already lowercased (esSearch
+        // delegates here after lowercasing). Date/number "format" values keep their case.
+        esQuery = StringUtils.lowercaseJsonQueryExceptFormats(
                 esQuery, ESContentFactoryImpl.LUCENE_RESERVED_KEYWORDS_REGEX);
 
         JSONObject completeQueryJSON;
@@ -232,9 +259,8 @@ public class ESSearchAPIImpl implements ESSeachAPI {
 		// not depend on what the index store happens to hold. DotStateException is one of the few
 		// exception types Velocity's method-exception handler rethrows rather than turning into a null, so from
 		// a template the failure surfaces instead of printing unresolved Velocity onto the page.
-		// Templates can soften this to a null while they are migrated — see
-		// FeatureFlagName.FEATURE_FLAG_OPEN_SEARCH_LEGACY_ES_SEARCH_RETURNS_NULL and ESContentTool;
-		// Java callers always get the exception.
+		// Velocity templates never reach this in Phase 3: ESContentTool serves $estool.esSearch/esRaw
+		// with the vendor-neutral search (#38914). Java callers still get the exception.
 		if (IndexConfigHelper.MigrationPhase.current().isMigrationComplete()) {
 			throw new DotStateException(PHASE3_UNSUPPORTED_MESSAGE);
 		}
@@ -265,30 +291,81 @@ public class ESSearchAPIImpl implements ESSeachAPI {
 					live ? "live" : "working"));
 		}
 
-        List<Role> roles = new ArrayList<>();
 		if (user == null && !respectFrontendRoles) {
 			throw new DotSecurityException("You must specify a user if you are not respecting frontend roles");
 		}
 
-        boolean isAdmin = false;
-		if (user != null) {
-			if (!APILocator.getRoleAPI().doesUserHaveRole(user, APILocator.getRoleAPI().loadCMSAdminRole())) {
-				roles = APILocator.getRoleAPI().loadRolesForUser(user.getUserId());
-            } else {
-                isAdmin = true;
-            }
-        }
-
         final RestHighLevelClient client = RestHighLevelClientProvider.getInstance().getClient();
         final SearchRequest request = new SearchRequest(indexToHit);
 
+		applyPermissionsFilter(jsonObject, user, respectFrontendRoles);
+
+        final SearchResponse response;
+        try {
+			final SearchSourceBuilder searchSourceBuilder =  SearchSourceBuilderUtil
+					.getSearchSourceBuilder(jsonObject.toString())
+					.timeout(TimeValue.timeValueMillis(INDEX_OPERATIONS_TIMEOUT_IN_MS));
+
+			if(limit>0)
+				searchSourceBuilder.size(limit);
+			if(offset>0)
+				searchSourceBuilder.from(offset);
+
+			if(UtilMethods.isSet(sortBy) ) {
+                addBuilderSort(sortBy, searchSourceBuilder);
+			}
+
+            request.source(searchSourceBuilder);
+            response = client.search(request, RequestOptions.DEFAULT);
+        } catch (IOException e) {
+            throw new DotStateException(e.getMessage(), e);
+        }
+
+        return response;
+
+    }
+
+	/**
+	 * Adds the permission filter to a raw query for every non-administrator user, combining it
+	 * with the query the caller sent. Administrators are left untouched.
+	 *
+	 * <p>The filter holds the read-permission clause and the category read clause, the same two
+	 * clauses the Lucene and OpenSearch searches append, so content tagged with a category the
+	 * user's roles cannot read is left out of the results.</p>
+	 *
+	 * <p>The filter is built on the server side from the user's roles. Nothing in the request
+	 * body takes part in the decision, so a caller cannot influence whether it is applied.</p>
+	 *
+	 * @param jsonObject           the raw query body, modified in place
+	 * @param user                 the user the search runs as
+	 * @param respectFrontendRoles whether front-end roles count towards the permission check
+	 * @return the same {@code jsonObject}, so callers and tests can read the body that will be sent
+	 * @throws DotDataException if the roles of the user cannot be loaded
+	 * @throws DotSecurityException if the permission clauses cannot be built for the user
+	 */
+	@VisibleForTesting
+	static JSONObject applyPermissionsFilter(final JSONObject jsonObject, final User user,
+			final boolean respectFrontendRoles) throws DotDataException, DotSecurityException {
+
+		List<Role> roles = new ArrayList<>();
+		boolean isAdmin = false;
+		if (user != null) {
+			if (!APILocator.getRoleAPI().doesUserHaveRole(user, APILocator.getRoleAPI().loadCMSAdminRole())) {
+				roles = APILocator.getRoleAPI().loadRolesForUser(user.getUserId());
+			} else {
+				isAdmin = true;
+			}
+		}
+
         /*
-        Getting the permissions query but only for non admin users
-        and if the user is not already passing permissions on the query.
+        Getting the permissions query for non admin users. The filter is always built on the server
+        side, regardless of the keys present in the request body.
          */
 		StringBuffer perms = new StringBuffer();
-		if (!isAdmin && !jsonObject.has("permissions:")) {
-			APILocator.getContentletAPIImpl().addPermissionsToQuery(perms, user, roles, respectFrontendRoles);
+		if (!isAdmin) {
+			final ContentletAPI contentletAPI = APILocator.getContentletAPIImpl();
+			contentletAPI.addPermissionsToQuery(perms, user, roles, respectFrontendRoles);
+			contentletAPI.addCategoryPermissionsToQuery(perms, user, roles, respectFrontendRoles);
 		}
 
         //Verify if we have permissions to apply
@@ -379,28 +456,6 @@ public class ESSearchAPIImpl implements ESSeachAPI {
 			}
 		}
 
-        final SearchResponse response;
-        try {
-			final SearchSourceBuilder searchSourceBuilder =  SearchSourceBuilderUtil
-					.getSearchSourceBuilder(jsonObject.toString())
-					.timeout(TimeValue.timeValueMillis(INDEX_OPERATIONS_TIMEOUT_IN_MS));
-
-			if(limit>0)
-				searchSourceBuilder.size(limit);
-			if(offset>0)
-				searchSourceBuilder.from(offset);
-
-			if(UtilMethods.isSet(sortBy) ) {
-                addBuilderSort(sortBy, searchSourceBuilder);
-			}
-
-            request.source(searchSourceBuilder);
-            response = client.search(request, RequestOptions.DEFAULT);
-        } catch (IOException e) {
-            throw new DotStateException(e.getMessage(), e);
-        }
-
-        return response;
-
-    }
+		return jsonObject;
+	}
 }

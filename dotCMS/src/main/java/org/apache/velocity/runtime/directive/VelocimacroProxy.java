@@ -34,6 +34,7 @@ import org.apache.velocity.runtime.RuntimeServices;
 import org.apache.velocity.runtime.parser.node.Node;
 import org.apache.velocity.runtime.parser.node.SimpleNode;
 
+import com.dotcms.rendering.velocity.util.TemplateEditableObject;
 import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.VelocityUtil;
 
@@ -56,6 +57,8 @@ public class VelocimacroProxy extends Directive
     private boolean localContextScope = false;
     private int maxCallDepth;
     private String bodyReference;
+    /** How the body runs when called, set by whoever registers the macro; read-only until then. */
+    private TemplateEditableObject.DefinedScope definedScope = TemplateEditableObject.DefinedScope.READ_ONLY;
 
     /**
      * Return name of this Velocimacro.
@@ -116,6 +119,19 @@ public class VelocimacroProxy extends Directive
     public void setNodeTree(SimpleNode tree)
     {
         nodeTree = tree;
+    }
+
+    /**
+     * Records how this macro's body runs wherever it is called: as the code that defined it would have run if reached
+     * directly (see {@link TemplateEditableObject#scopeOfDefinition(String)}). Without this, a workflow script that
+     * calls a macro defined by a stored object or a field's value, possibly replacing one of its own, would run the
+     * body with the script's right to change the processed content.
+     *
+     * @param definedScope how the body runs when called
+     */
+    public void setDefinedScope(final TemplateEditableObject.DefinedScope definedScope)
+    {
+        this.definedScope = definedScope;
     }
 
     /**
@@ -215,7 +231,11 @@ public class VelocimacroProxy extends Directive
         {
             // render the velocity macro
             vmc.pushCurrentMacroName(macroName);
-            nodeTree.render(vmc, writer);
+            // The body runs as the code that defined the macro would have run
+            try (TemplateEditableObject ignored = definedScope.openForCall())
+            {
+                nodeTree.render(vmc, writer);
+            }
             vmc.popCurrentMacroName();
             return true;
         }

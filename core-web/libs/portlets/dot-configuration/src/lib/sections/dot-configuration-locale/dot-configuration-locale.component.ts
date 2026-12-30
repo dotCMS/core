@@ -9,7 +9,10 @@ import { TagModule } from 'primeng/tag';
 
 import { map, startWith } from 'rxjs/operators';
 
+import { DotSystemTimezone } from '@dotcms/dotcms-models';
 import { DotMessagePipe } from '@dotcms/ui';
+
+import { LEGACY_TIME_ZONES } from './legacy-time-zones';
 
 import { DotConfigurationCardComponent } from '../../components/dot-configuration-card/dot-configuration-card.component';
 import { DotConfigurationStore } from '../../store/dot-configuration.store';
@@ -22,6 +25,58 @@ const FALLBACK_TIME_ZONE = 'UTC';
 interface SelectOption {
     label: string;
     value: string;
+}
+
+/**
+ * Zone IDs in the `Area/Location` form of the IANA database. Java also lists the legacy short
+ * codes (`ACT`, `EST`) and aliases (`US/Mountain`, `Etc/UTC`, `Universal`, `Zulu`), which repeat
+ * these zones under other names.
+ */
+const CANONICAL_ZONE =
+    /^(?:Africa|America|Antarctica|Arctic|Asia|Atlantic|Australia|Europe|Indian|Pacific)\//;
+
+const MS_PER_MINUTE = 60_000;
+
+/**
+ * Formats a raw offset as `UTC+05:30` or `UTC-05:00`.
+ *
+ * @param offset - Offset from UTC in milliseconds, without daylight saving.
+ * @returns The offset as shown in the time zone list.
+ */
+export function formatUtcOffset(offset: number): string {
+    const totalMinutes = Math.round(Math.abs(offset) / MS_PER_MINUTE);
+    const hours = String(Math.floor(totalMinutes / 60)).padStart(2, '0');
+    const minutes = String(totalMinutes % 60).padStart(2, '0');
+
+    return `UTC${offset < 0 ? '-' : '+'}${hours}:${minutes}`;
+}
+
+/**
+ * The time zones offered in the Time zone list: one entry per IANA zone plus `UTC`, without the
+ * old names IANA keeps for backward compatibility, sorted by offset and then by name, each
+ * labelled with its offset. The zone in the form is always kept, even when it is a legacy code or
+ * an old name, so a configuration saved with one still shows its value.
+ *
+ * @param timezones - Every zone the server accepts.
+ * @param selectedId - The zone in the form.
+ * @returns The options of the Time zone list.
+ */
+export function toTimeZoneOptions(
+    timezones: DotSystemTimezone[],
+    selectedId: string | undefined
+): SelectOption[] {
+    return timezones
+        .filter(
+            ({ id }) =>
+                (CANONICAL_ZONE.test(id) && !LEGACY_TIME_ZONES.has(id)) ||
+                id === FALLBACK_TIME_ZONE ||
+                id === selectedId
+        )
+        .sort((a, b) => a.offset - b.offset || a.label.localeCompare(b.label))
+        .map(({ id, label, offset }) => ({
+            label: `(${formatUtcOffset(offset)}) ${label}`,
+            value: id
+        }));
 }
 
 /**
@@ -91,7 +146,7 @@ export class DotConfigurationLocaleComponent {
     );
 
     protected readonly $timeZoneOptions = computed<SelectOption[]>(() =>
-        this.store.timezones().map((timezone) => ({ label: timezone.label, value: timezone.id }))
+        toTimeZoneOptions(this.store.timezones(), this.store.draft()?.locale.timeZoneId)
     );
 
     protected readonly $locale = computed(() => this.store.draft()?.locale);

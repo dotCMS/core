@@ -96,7 +96,7 @@ public class HostVariableAjax {
 			this.hostVariableAPI.save(siteVariable, loggedInUser, respectFrontendRoles);
 		} catch (final DotSecurityException e) {
 			responseMsg = LanguageUtil.get(loggedInUser, "message.hostvariables.permission.error.save");
-			Logger.error(this, String.format("An error occurred when User ID '%s' attempted to save Site Variable " +
+			Logger.debug(this, String.format("An error occurred when User ID '%s' attempted to save Site Variable " +
 					"'%s': %s", loggedInUser.getUserId(), name, responseMsg), e);
 		}
 

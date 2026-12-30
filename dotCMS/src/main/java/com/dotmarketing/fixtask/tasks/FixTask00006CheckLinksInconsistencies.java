@@ -57,10 +57,10 @@ public class FixTask00006CheckLinksInconsistencies  implements FixTask {
 						+ "i.inode = c.inode and " + "lvi.working_inode = c.inode) and "						
 						+ "i.type = 'links' and " + "i.inode = c.inode";
 				Logger.debug(CMSMaintenanceFactory.class,
-						"Running query for links: " + query);
+						() -> "Running query for links: " + query);
 				db.setSQL(query);
 				List<HashMap<String, String>> linkIds = db.getResults();
-				Logger.debug(CMSMaintenanceFactory.class, "Found "
+				Logger.debug(CMSMaintenanceFactory.class, () -> "Found "
 						+ linkIds.size() + " Links");
 				int total = linkIds.size();
 
@@ -96,7 +96,7 @@ public class FixTask00006CheckLinksInconsistencies  implements FixTask {
 
 					Logger.debug(CMSMaintenanceFactory.class,
 							"identifier inode " + identifierInode);
-					Logger.debug(CMSMaintenanceFactory.class, "Running query: "
+					Logger.debug(CMSMaintenanceFactory.class, () -> "Running query: "
 							+ fix2LinksQuery);
 
 					db.setSQL(fix2LinksQuery);
@@ -113,7 +113,7 @@ public class FixTask00006CheckLinksInconsistencies  implements FixTask {
 						Logger.debug(CMSMaintenanceFactory.class,
 								"Non Working Link inode : " + inode);
 						Logger.debug(CMSMaintenanceFactory.class,
-								"Running query: " + fix3LinksQuery);
+								() -> "Running query: " + fix3LinksQuery);
 						db.setSQL(fix3LinksQuery);						
 						db.addParam(inode);
 						db.addParam(identifierInode);

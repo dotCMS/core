@@ -19,7 +19,6 @@ import { DotRolesStore } from '../../store/dot-roles.store';
 const MESSAGES = {
     'roles.tools.column.group': 'Tool Group',
     'roles.tools.column.included': 'Included Tools',
-    'roles.tools.column.granted-from': 'Granted From',
     'roles.tools.empty': 'No tool groups',
     'roles.tools.cannot-edit': 'Cannot edit',
     'roles.error.load-failed': 'Failed'
@@ -31,8 +30,6 @@ const row = (overrides: Partial<DotRoleToolGroupRow> = {}): DotRoleToolGroupRow 
     id: 'tg-1',
     name: 'Site',
     granted: true,
-    grantedFromRoleId: SELECTED_ROLE_ID,
-    grantedFromRoleName: 'Categories',
     ...overrides
 });
 
@@ -159,43 +156,58 @@ describe('DotRoleToolsTabComponent', () => {
         });
     });
 
-    describe('direct vs inherited grants', () => {
-        it('treats a grant from the selected role as direct', () => {
+    describe('locking', () => {
+        // Tool groups are not inherited, so every row is the selected role's
+        // own grant or no grant at all: nothing is locked because of an
+        // ancestor. Only the role's own flag and a save in flight lock rows.
+        const isLocked = (group: DotRoleToolGroupRow) =>
+            (
+                spectator.component as unknown as {
+                    isLocked: (g: DotRoleToolGroupRow) => boolean;
+                }
+            ).isLocked(group);
+
+        it('leaves a granted row editable', () => {
             (store().toolGroups as Mock).mockReturnValue([row()]);
             spectator.detectChanges();
 
-            const component = spectator.component as unknown as {
-                isDirectGrant: (g: DotRoleToolGroupRow) => boolean;
-                isLocked: (g: DotRoleToolGroupRow) => boolean;
-            };
-            expect(component.isDirectGrant(row())).toBe(true);
-            expect(component.isLocked(row())).toBe(false);
+            expect(isLocked(row())).toBe(false);
         });
 
-        it('locks an inherited row — it can only be revoked on the ancestor', () => {
-            const inherited = row({ grantedFromRoleId: 'r-parent', grantedFromRoleName: 'Parent' });
-            (store().toolGroups as Mock).mockReturnValue([inherited]);
+        it('leaves a row the role does not have editable', () => {
+            const ungranted = row({ granted: false });
+            (store().toolGroups as Mock).mockReturnValue([ungranted]);
             spectator.detectChanges();
 
-            const component = spectator.component as unknown as {
-                isDirectGrant: (g: DotRoleToolGroupRow) => boolean;
-                isLocked: (g: DotRoleToolGroupRow) => boolean;
-            };
-            expect(component.isDirectGrant(inherited)).toBe(false);
-            expect(component.isLocked(inherited)).toBe(true);
+            expect(isLocked(ungranted)).toBe(false);
         });
 
         it('locks every row while a save is in flight', () => {
             (store().toolGroupsSaving as Mock).mockReturnValue(true);
             spectator.detectChanges();
 
-            expect(
-                (
-                    spectator.component as unknown as {
-                        isLocked: (g: DotRoleToolGroupRow) => boolean;
-                    }
-                ).isLocked(row())
-            ).toBe(true);
+            expect(isLocked(row())).toBe(true);
+            expect(isLocked(row({ granted: false }))).toBe(true);
+        });
+
+        it('locks every row when the role does not allow editing its tool groups', () => {
+            (store().canEditRoleLayouts as Mock).mockReturnValue(false);
+            spectator.detectChanges();
+
+            expect(isLocked(row())).toBe(true);
+            expect(isLocked(row({ granted: false }))).toBe(true);
+        });
+    });
+
+    describe('columns', () => {
+        it('has no Granted From column: every granted row belongs to the selected role', () => {
+            (store().toolGroups as Mock).mockReturnValue([row(), row({ id: 'tg-2' })]);
+            spectator.detectChanges();
+
+            const table = spectator.query(byTestId('tools-table'));
+            expect(table?.querySelectorAll('th').length).toBe(3);
+            expect(table?.textContent).not.toContain('Granted From');
+            expect(table?.querySelector('p-tag')).toBeNull();
         });
     });
 
@@ -207,14 +219,9 @@ describe('DotRoleToolsTabComponent', () => {
                 }
             ).onToggle(group, checked);
 
-        it('sends the full direct-grant set plus the newly checked group', () => {
+        it('sends every granted group plus the newly checked one', () => {
             const granted = row({ id: 'tg-1' });
-            const ungranted = row({
-                id: 'tg-2',
-                granted: false,
-                grantedFromRoleId: null,
-                grantedFromRoleName: null
-            });
+            const ungranted = row({ id: 'tg-2', granted: false });
             (store().toolGroups as Mock).mockReturnValue([granted, ungranted]);
             spectator.detectChanges();
 
@@ -234,23 +241,14 @@ describe('DotRoleToolsTabComponent', () => {
             expect(store().saveToolGroups).toHaveBeenCalledWith(['tg-2']);
         });
 
-        it('never echoes an inherited grant back — that would promote it to direct', () => {
-            const direct = row({ id: 'tg-1' });
-            const inherited = row({
-                id: 'tg-2',
-                grantedFromRoleId: 'r-parent',
-                grantedFromRoleName: 'Parent'
-            });
-            const ungranted = row({
-                id: 'tg-3',
-                granted: false,
-                grantedFromRoleId: null,
-                grantedFromRoleName: null
-            });
-            (store().toolGroups as Mock).mockReturnValue([direct, inherited, ungranted]);
+        it('leaves out the groups the role does not have', () => {
+            const granted = row({ id: 'tg-1' });
+            const ungranted = row({ id: 'tg-2', granted: false });
+            const checked = row({ id: 'tg-3', granted: false });
+            (store().toolGroups as Mock).mockReturnValue([granted, ungranted, checked]);
             spectator.detectChanges();
 
-            toggle(ungranted, true);
+            toggle(checked, true);
 
             expect(store().saveToolGroups).toHaveBeenCalledWith(['tg-1', 'tg-3']);
         });

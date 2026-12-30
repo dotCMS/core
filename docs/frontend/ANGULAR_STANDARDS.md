@@ -26,6 +26,8 @@ Before creating a new component, verify a suitable one does not already exist:
 
 This is the norm, not a suggestion. A new component that duplicates an existing one is a defect, not a feature.
 
+The same applies to everything smaller than a component: helpers, mappings, types, constant sets, directives, store accessors and API clients. Search `libs/` for an existing one before writing it. Reuse it, adapt it, or say in the PR why it doesn't fit. An abstraction with a single consumer is not needed yet, except a set of runtime values (see [TYPESCRIPT_STANDARDS → One shared set per runtime value set](./TYPESCRIPT_STANDARDS.md#one-shared-set-per-runtime-value-set)).
+
 ## Angular Best Practices
 - Always use standalone components over `NgModules`
 - Do NOT set `standalone: true` inside the `@Component`, `@Directive` and `@Pipe` decorators (it is implied by default)
@@ -57,16 +59,8 @@ This is the norm, not a suggestion. A new component that duplicates an existing 
 - Do NOT use `ngStyle`, use `style` bindings instead: [CSS class and style bindings](https://angular.dev/guide/templates/binding#css-class-and-style-property-bindings)
 - Do NOT use `@HostBinding` and `@HostListener` decorators. Put host bindings inside the `host` object of the `@Component` or `@Directive` decorator instead
 
-## TypeScript Best Practices
-- Use strict type checking
-- Prefer type inference when the type is obvious
-- Avoid the `any` type; use `unknown` when the type is uncertain
-
-### TypeScript 6 transitional flag
-`core-web/tsconfig.base.json` sets `"ignoreDeprecations": "6.0"`. This flag is **transitional**: it unblocks APIs that TypeScript 6 deprecated so the existing codebase keeps compiling during the migration.
-
-- **New code must not rely on the deprecated APIs it unblocks.** Write against the current, non-deprecated TypeScript surface.
-- Do NOT remove the flag as part of unrelated work — retiring it is tracked separately.
+## TypeScript
+TypeScript rules (strict types, inference, `unknown` over `any`, `as const` sets, where types live, `#` private fields, the TypeScript 6 flag) live in [TYPESCRIPT_STANDARDS.md](./TYPESCRIPT_STANDARDS.md).
 
 ## Accessibility Requirements
 - **AXE**: All components must pass AXE accessibility checks
@@ -94,7 +88,7 @@ The icon name goes in the element's **text content**, not the class. Fonts are s
 
 ## State Management (Signals)
 - **Feature-level state**: Use NgRx Signal Store; see [STATE_MANAGEMENT.md](./STATE_MANAGEMENT.md). Avoid manual signal soup in components.
-- Use signals for local component state; use `computed()` for derived state.
+- Use signals for local component state; use `computed()` for derived state. Several related fields that belong to one component go in one `signalState` (see [STATE_MANAGEMENT.md → Component-local state](./STATE_MANAGEMENT.md#component-local-state-signalstate)), not a store.
 - Keep state transformations pure and predictable.
 - Do NOT use `mutate()` on signals; use `update()` or `set()` instead.
 
@@ -114,6 +108,27 @@ Every data path must handle errors. No silent failures, no unguarded `.subscribe
 - Services: use `catchError` and either rethrow a typed error or return a safe fallback — never swallow.
 - Components: subscribe with an `error` callback (or handle the error state coming from the store) and write it into an error signal that the template renders.
 - Never leave the user on a spinner: any failure must clear the loading state.
+- Every **new** async path handles its error, even if only with a log: an `rxMethod` with `tapResponse`, a `subscribe` with an `error` callback, an awaited call inside `try`/`catch`.
+- An `await` inside a loop handles each item's failure, so one failure doesn't leave the batch half applied.
+- Ask what happens when the data is null, empty or comes from another site. A request that depends on the current site sends its id.
+- A change to a public SDK API stays backward compatible, or the PR says it is breaking.
+
+## Keeping the Change Focused
+
+- **Remove what the change doesn't need**: commented-out or dead code, debug output (`console.log`), new TODOs, formatting-only changes to unrelated files, environment or lockfile changes the work didn't require, and comments the change made wrong.
+- **Follow the surrounding code.** When the feature already has a convention (error message format, file layout, naming), new code follows it, even where another convention would also be acceptable.
+- **Don't loosen the tooling.** No new `eslint-disable`, no relaxed `tsconfig` or lint rule to get a change through; fix the code instead.
+- **No new utility dependency for what the platform or `@dotcms/utils` already does.** lodash is not used; `@dotcms/utils` has small replacements for the few helpers the code needed. A build-only package goes in `devDependencies`.
+
+## Comments
+
+- Use comments for what the code can't show: the reason behind a choice, a workaround, a non-obvious behavior ("this does a `take(1)` under the hood"). Don't restate what the code already says.
+- Describe the pattern in neutral terms; don't name external products or companies in code comments.
+- A comment the change makes inaccurate is updated or removed in the same change.
+
+## User-Facing Text
+
+- Every string the user reads goes through a message key: add the key to `Language.properties` (English) and render it with the `dm` pipe or `DotMessageService`. No hardcoded labels, titles or messages in templates or components.
 
 ## Forms (Signal Forms First)
 
@@ -133,7 +148,7 @@ protected readonly userForm = form(this.$model);
 Use `@angular/forms/signals/compat` when a Signal Form has to interoperate with an existing Reactive Forms control.
 
 ## Template Rules
-- Keep templates simple; avoid complex logic in the template
+- Keep templates simple; avoid complex logic in the template. A status comparison (`status() === ...`) or a condition that combines several values becomes a `computed()` signal in the component, and the template binds to it. A `@switch` on a status whose `@case` labels name the shared constant is fine
 - Use native control flow (`@if`, `@for`, `@switch`) instead of `*ngIf`, `*ngFor`, `*ngSwitch`
 - Do not assume globals (e.g. `new Date()`) are available in templates
 - Do not write arrow functions in templates (not supported)
@@ -160,9 +175,10 @@ Use Angular's new control flow syntax instead of structural directives. This exa
 }
 
 <!-- Use @switch instead of [ngSwitch] — @default covers the remaining states -->
+<!-- Switching on a status is fine: compare against the constant, exposed on the component -->
 @switch ($status()) {
-  @case ('loading') { <dot-loading /> }
-  @case ('error') { <dot-error [message]="$errorMessage()" /> }
+  @case (status.LOADING) { <dot-loading /> }
+  @case (status.ERROR) { <dot-error [message]="$errorMessage()" /> }
   @default { <dot-content /> }
 }
 
@@ -214,6 +230,8 @@ feature/
 })
 ```
 
+Helpers and mappers don't accumulate in a component file: they go in the feature's `utils/`. In review this is a suggestion, not a blocker. Types are a firm rule with their own place, the feature's `models.ts` (see [TYPESCRIPT_STANDARDS → Where Types Live](./TYPESCRIPT_STANDARDS.md#where-types-live)).
+
 ## Component Architecture Requirements
 
 ### Component Structure Pattern
@@ -226,9 +244,9 @@ feature/
 })
 export class MyComponent implements OnInit {
   // 1. Dependency Injection
-  private readonly destroyRef = inject(DestroyRef);
-  private readonly store = inject(MyStore);
-  private readonly service = inject(MyService);
+  readonly #destroyRef = inject(DestroyRef);
+  readonly #store = inject(MyStore);
+  readonly #service = inject(MyService);
 
   // 2. Input/Output signals ($ prefix)
   readonly $name = input<string>();
@@ -238,18 +256,18 @@ export class MyComponent implements OnInit {
   // 3. State signals ($ prefix); observables ($ suffix)
   protected readonly $loading = signal(false);
   protected readonly $error = signal<string | null>(null);
-  protected readonly vm$ = this.store.vm$;
+  protected readonly vm$ = this.#store.vm$;
 
   // 4. Computed signals ($ prefix)
-  protected readonly $state = computed(() => this.store.state());
+  protected readonly $state = computed(() => this.#store.state());
 
   // 5. Lifecycle hooks
   ngOnInit(): void {
     this.$loading.set(true);
 
-    this.store
+    this.#store
       .loadData()
-      .pipe(takeUntilDestroyed(this.destroyRef))
+      .pipe(takeUntilDestroyed(this.#destroyRef))
       .subscribe({
         next: () => this.$loading.set(false),
         error: (err) => {
@@ -269,7 +287,7 @@ export class MyComponent implements OnInit {
 ```
 
 ### Subscription Teardown
-Use `inject(DestroyRef)` + `takeUntilDestroyed(this.destroyRef)` from `@angular/core/rxjs-interop` for every subscription that outlives a single emission. It removes the need for `OnDestroy` boilerplate entirely.
+Use `inject(DestroyRef)` + `takeUntilDestroyed(this.#destroyRef)` from `@angular/core/rxjs-interop` for every subscription that outlives a single emission. It removes the need for `OnDestroy` boilerplate entirely.
 
 > **Legacy pattern**: older code (concentrated in `apps/dotcms-ui`) still uses a `destroy$` subject with `takeUntil(this.destroy$)` and `ngOnDestroy()`. That code is NOT to be mass-migrated — leave it as you find it. All **new** code uses `takeUntilDestroyed()`.
 
@@ -306,8 +324,8 @@ import type { MyConfig } from './models/my.model';
   styleUrls: ['./my-component.component.scss']
 })
 export class MyComponent {
-  private readonly destroyRef = inject(DestroyRef);
-  private readonly service = inject(MyService);
+  readonly #destroyRef = inject(DestroyRef);
+  readonly #service = inject(MyService);
 
   // Input signals ($ prefix)
   readonly $data = input<string>();
@@ -328,9 +346,9 @@ export class MyComponent {
     this.$loading.set(true);
     this.$error.set(null);
 
-    this.service
+    this.#service
       .getItems()
-      .pipe(takeUntilDestroyed(this.destroyRef))
+      .pipe(takeUntilDestroyed(this.#destroyRef))
       .subscribe({
         next: (items) => {
           this.$items.set(items);

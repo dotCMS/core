@@ -73,7 +73,7 @@ public class ServletContainerHealthCheck extends HealthCheckBase {
             // Log at DEBUG level for operational checks unless it's during critical startup phase
             boolean isVerboseLogging = Config.getBooleanProperty("health.check.servlet-container.verbose-logging", false);
             
-            Logger.debug(this, String.format("dotCMS startup check: dotcms.started.up='%s', startupFinished=%s", 
+            Logger.debug(this, () -> String.format("dotCMS startup check: dotcms.started.up='%s', startupFinished=%s", 
                 startupComplete, startupFinished));
             
             // 3. Check basic servlet responsiveness
@@ -83,7 +83,7 @@ public class ServletContainerHealthCheck extends HealthCheckBase {
             
             // 4. Check HTTP connectors if configured
             boolean connectorsRequired = Config.getBooleanProperty("health.check.servlet-container.require-connectors", true);
-            Logger.debug(this, String.format("HTTP connectors required: %s", connectorsRequired));
+            Logger.debug(this, () -> String.format("HTTP connectors required: %s", connectorsRequired));
             
             if (connectorsRequired) {
                 boolean connectorsReady = checkHttpConnectorsReady();
@@ -104,7 +104,7 @@ public class ServletContainerHealthCheck extends HealthCheckBase {
                 if (!connectorsReady) {
                     // If startup is finished but connectors aren't ready, that's a real problem
                     if (startupFinished) {
-                        Logger.info(this, "HTTP connectors not ready (startup complete, JMX and self-check failed)");
+                        Logger.debug(this, "HTTP connectors not ready (startup complete, JMX and self-check failed)");
                         throw new Exception("HTTP connectors not ready to serve requests (startup complete, JMX and self-check failed)");
                     } else {
                         Logger.debug(this, "HTTP connectors not ready - waiting for startup completion");
@@ -117,7 +117,7 @@ public class ServletContainerHealthCheck extends HealthCheckBase {
             // 5. Perform self-check to prove HTTP serving capability
             boolean selfCheckEnabled = Config.getBooleanProperty("health.check.servlet-container.self-check-enabled", true);
             boolean operationalSelfCheck = Config.getBooleanProperty("health.check.servlet-container.operational-self-check", false);
-            Logger.debug(this, String.format("Self-check enabled: %s, operational self-check: %s, startup finished: %s", 
+            Logger.debug(this, () -> String.format("Self-check enabled: %s, operational self-check: %s, startup finished: %s", 
                 selfCheckEnabled, operationalSelfCheck, startupFinished));
             
             // During startup: always perform self-check if enabled
@@ -130,7 +130,7 @@ public class ServletContainerHealthCheck extends HealthCheckBase {
                     performSelfHttpCheck();
                     Logger.debug(this, "Self HTTP check passed");
                 } catch (Exception e) {
-                    Logger.info(this, String.format("Self HTTP check failed: %s", e.getMessage()));
+                    Logger.debug(this, () -> String.format("Self HTTP check failed: %s", e.getMessage()));
                     throw new Exception("Self HTTP check failed - cannot handle actual requests: " + e.getMessage());
                 }
             }
@@ -156,7 +156,7 @@ public class ServletContainerHealthCheck extends HealthCheckBase {
                 ? String.format("Servlet container responsive, HTTP connectors ready, self-check passed, dotCMS startup complete (%dms)", startupTimeMs)
                 : String.format("Servlet container responsive, self-check passed, dotCMS startup complete (%dms)", startupTimeMs);
                 
-            Logger.debug(this, String.format("ServletContainerHealthCheck SUCCESS: %s", message));
+            Logger.debug(this, () -> String.format("ServletContainerHealthCheck SUCCESS: %s", message));
             return message;
         });
     }
@@ -187,7 +187,7 @@ public class ServletContainerHealthCheck extends HealthCheckBase {
                 return false;
             }
             
-            Logger.debug(this, String.format("Found %d connectors via JMX", connectorNames.size()));
+            Logger.debug(this, () -> String.format("Found %d connectors via JMX", connectorNames.size()));
             
             // Check if at least one HTTP connector is in STARTED state
             for (ObjectName connectorName : connectorNames) {
@@ -197,7 +197,7 @@ public class ServletContainerHealthCheck extends HealthCheckBase {
                     Object scheme = beanServer.getAttribute(connectorName, "scheme");
                     Object state = beanServer.getAttribute(connectorName, "stateName");
                     
-                    Logger.debug(this, String.format("Connector found - port: %s, protocol: %s, scheme: %s, state: %s", 
+                    Logger.debug(this, () -> String.format("Connector found - port: %s, protocol: %s, scheme: %s, state: %s", 
                         port, protocol, scheme, state));
                     
                     // Check if this is an HTTP connector (not AJP)
@@ -214,7 +214,7 @@ public class ServletContainerHealthCheck extends HealthCheckBase {
                     }
                     
                     if (isHttpConnector && "STARTED".equals(state)) {
-                        Logger.debug(this, String.format("Found started HTTP connector on port %s", port));
+                        Logger.debug(this, () -> String.format("Found started HTTP connector on port %s", port));
                         return true; // At least one HTTP connector is ready
                     }
                 } catch (Exception e) {
@@ -227,7 +227,7 @@ public class ServletContainerHealthCheck extends HealthCheckBase {
             return false;
             
         } catch (Exception e) {
-            Logger.debug(this, "Could not check HTTP connector readiness: " + e.getMessage());
+            Logger.debug(this, () -> "Could not check HTTP connector readiness: " + e.getMessage());
             // In case of JMX issues, fall back to basic servlet context check
             return servletContext != null;
         }
@@ -323,7 +323,7 @@ public class ServletContainerHealthCheck extends HealthCheckBase {
             return tempDir != null && tempDir.exists() && tempDir.canWrite();
             
         } catch (Exception e) {
-            Logger.debug(this, "Could not check temp directory: " + e.getMessage());
+            Logger.debug(this, () -> "Could not check temp directory: " + e.getMessage());
             return true; // Don't fail liveness for temp dir issues
         }
     }
@@ -351,7 +351,7 @@ public class ServletContainerHealthCheck extends HealthCheckBase {
         // Any response (200, 404, etc.) proves the HTTP server is handling requests
         String url = String.format("%s://localhost:%d%s/favicon.ico", protocol, port, contextPath);
         
-        Logger.debug(this, "Performing self HTTP check to: " + url);
+        Logger.debug(this, () -> "Performing self HTTP check to: " + url);
         
         java.net.URL selfCheckUrl = new java.net.URL(url);
         java.net.HttpURLConnection connection = null;
@@ -374,7 +374,7 @@ public class ServletContainerHealthCheck extends HealthCheckBase {
             
             // We only care that we got a response, not what the response was
             // Any HTTP response (200, 503, etc.) proves the server is handling requests
-            Logger.debug(this, String.format("Self HTTP check completed: %d response in %dms", responseCode, duration));
+            Logger.debug(this, () -> String.format("Self HTTP check completed: %d response in %dms", responseCode, duration));
             
         } catch (java.net.ConnectException e) {
             throw new Exception("Cannot connect to local HTTP endpoint - server not accepting connections");
@@ -418,17 +418,17 @@ public class ServletContainerHealthCheck extends HealthCheckBase {
                                                 "https".equals(schemeStr);
                         
                         if (isHttpConnector) {
-                            Logger.debug(this, String.format("Found HTTP connector on port %s (protocol: %s, scheme: %s)", port, protocol, scheme));
+                            Logger.debug(this, () -> String.format("Found HTTP connector on port %s (protocol: %s, scheme: %s)", port, protocol, scheme));
                             return (Integer) port;
                         }
                     }
                 } catch (Exception e) {
                     // Skip this connector
-                    Logger.debug(this, "Could not query connector " + connectorName + ": " + e.getMessage());
+                    Logger.debug(this, () -> "Could not query connector " + connectorName + ": " + e.getMessage());
                 }
             }
         } catch (Exception e) {
-            Logger.debug(this, "Could not determine port via JMX: " + e.getMessage());
+            Logger.debug(this, () -> "Could not determine port via JMX: " + e.getMessage());
         }
         
         // Fallback to standard HTTP port

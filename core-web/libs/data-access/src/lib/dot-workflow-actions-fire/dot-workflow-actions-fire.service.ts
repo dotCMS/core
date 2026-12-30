@@ -27,6 +27,11 @@ export interface DotFireActionOptions<T> {
     inode?: string;
     identifier?: string;
     data?: T;
+    /**
+     * The experiment variant to fire in, sent as the `variantName` query param, never in the body.
+     * Absent means the default variant.
+     */
+    variantName?: string;
 }
 
 export interface DotFireDefaultActionOptions {
@@ -50,7 +55,8 @@ export class DotWorkflowActionsFireService {
         .set('Content-Type', 'application/json');
 
     /**
-     *  Fire a workflow action over a contentlet
+     * Fire a workflow action over a contentlet. The inode, identifier and experiment variant
+     * travel as query params; `data` is the request body.
      *
      * @template T
      * @param {DotFireActionOptions<T>} options
@@ -60,7 +66,29 @@ export class DotWorkflowActionsFireService {
     fireTo<T = Record<string, string>>(
         options: DotFireActionOptions<T>
     ): Observable<DotCMSContentlet> {
-        const { actionId, inode, data, identifier } = options;
+        return this.fire(`${this.BASE_URL}/actions/${options.actionId}/fire`, options);
+    }
+
+    /**
+     * Fires a system action (`EDIT` or `PUBLISH`, in `actionId`) over one contentlet, with the
+     * same params and body as {@link fireTo}. The backend maps it to a workflow action, or saves
+     * or publishes directly when the content has none, as sites do.
+     *
+     * @template T
+     * @param {DotFireActionOptions<T>} options
+     * @return {*}  {Observable<DotCMSContentlet>}
+     * @memberof DotWorkflowActionsFireService
+     */
+    fireSystemAction<T = Record<string, string>>(
+        options: DotFireActionOptions<T>
+    ): Observable<DotCMSContentlet> {
+        return this.fire(`${this.BASE_URL}/actions/default/fire/${options.actionId}`, options);
+    }
+
+    private fire<T>(
+        url: string,
+        { inode, data, identifier, variantName }: DotFireActionOptions<T>
+    ): Observable<DotCMSContentlet> {
         let urlParams = new HttpParams().set('indexPolicy', 'WAIT_FOR');
 
         if (inode) {
@@ -71,7 +99,9 @@ export class DotWorkflowActionsFireService {
             urlParams = urlParams.set('identifier', identifier);
         }
 
-        const url = `${this.BASE_URL}/actions/${actionId}/fire`;
+        if (variantName) {
+            urlParams = urlParams.set('variantName', variantName);
+        }
 
         return this.httpClient
             .put<{ entity: DotCMSContentlet }>(url, data, {

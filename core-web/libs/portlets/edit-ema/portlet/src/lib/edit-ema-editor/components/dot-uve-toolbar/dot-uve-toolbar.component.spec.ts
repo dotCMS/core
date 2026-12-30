@@ -1,3 +1,4 @@
+import { Dispatcher } from '@ngrx/signals/events';
 import {
     byTestId,
     createComponentFactory,
@@ -40,12 +41,14 @@ import {
     EXPERIMENT_RETURN_PORTLET
 } from '@dotcms/dotcms-models';
 import { DotExperimentsPanelStore } from '@dotcms/portlets/dot-experiments/data-access';
-import { UVE_MODE } from '@dotcms/types';
+import { DotCMSURLContentMap, UVE_MODE } from '@dotcms/types';
 import { DotLanguageSelectorComponent } from '@dotcms/ui';
 import {
     DotExperimentsServiceMock,
     DotLanguagesServiceMock,
     DotLicenseServiceMock,
+    createFakeContentlet,
+    createFakeLanguage,
     getRunningExperimentMock,
     mockDotDevices
 } from '@dotcms/utils-testing';
@@ -56,7 +59,6 @@ import { DotEmaInfoDisplayComponent } from './components/dot-ema-info-display/do
 import { DotEmaRunningExperimentComponent } from './components/dot-ema-running-experiment/dot-ema-running-experiment.component';
 import { DotToggleLockButtonComponent } from './components/dot-toggle-lock-button/dot-toggle-lock-button.component';
 import { DotUveDeviceSelectorComponent } from './components/dot-uve-device-selector/dot-uve-device-selector.component';
-import { DeviceSelectorChange } from './components/dot-uve-device-selector/dot-uve-device-selector.models';
 import { DotUveWorkflowActionsComponent } from './components/dot-uve-workflow-actions/dot-uve-workflow-actions.component';
 import { EditEmaPersonaSelectorComponent } from './components/edit-ema-persona-selector/edit-ema-persona-selector.component';
 import { DotUveToolbarComponent } from './dot-uve-toolbar.component';
@@ -76,6 +78,7 @@ import {
 } from '../../../shared/mocks';
 import { DotPageAssetParams } from '../../../shared/models';
 import { UVEStore } from '../../../store/dot-uve.store';
+import { DeviceSelectorState } from '../../../store/features/editor/models';
 import { WithPageApiMethods } from '../../../store/features/page-api/withPageApi';
 import { Orientation, PageType } from '../../../store/models';
 import {
@@ -84,6 +87,7 @@ import {
     getFullPageURL,
     sanitizeURL
 } from '../../../utils';
+import { uveContentEditorEvents } from '../dot-uve-content-editor/dot-uve-content-editor.events';
 
 /**
  * Stub used in tests to avoid ng-mocks auto-mocking `DotLanguageSelectorComponent`,
@@ -170,6 +174,11 @@ const deviceSignal = signal(
 );
 const socialMediaSignal = signal(null);
 const orientationSignal = signal(Orientation.LANDSCAPE);
+const deviceSelectorStateSignal = signal<DeviceSelectorState>({
+    device: deviceSignal() ?? null,
+    socialMedia: socialMediaSignal(),
+    orientation: orientationSignal()
+});
 const viewParamsSignal = signal({
     seo: undefined,
     device: undefined,
@@ -249,6 +258,7 @@ const baseUVEState = {
     viewSetDevice: vi.fn(),
     viewSetSEO: vi.fn(),
     viewSetOrientation: vi.fn(),
+    viewApplyDeviceSelectorChange: vi.fn(),
     pageParams: pageParamsSignal,
     pageAsset: pageSnapshotSignal,
     // View state signal
@@ -281,6 +291,7 @@ const baseUVEState = {
     viewDevice: deviceSignal,
     viewSocialMedia: socialMediaSignal,
     viewDeviceOrientation: orientationSignal,
+    $viewDeviceSelectorState: deviceSelectorStateSignal, // Mutable for tests
     workflowIsLoading: signal(false),
     workflowLockIsLoading: signal(false),
     // Both merge into `pageParams`, as the real store's do. A bare `vi.fn()` would let a test
@@ -440,6 +451,8 @@ describe('DotUveToolbarComponent', () => {
         ],
         providers: [
             UVEStore,
+            // A fresh one per test, so a spy on what the toolbar dispatches starts clean.
+            Dispatcher,
             provideHttpClientTesting(),
             {
                 provide: DotAnalyticsTrackerService,
@@ -562,14 +575,15 @@ describe('DotUveToolbarComponent', () => {
         });
 
         describe('Events', () => {
-            it('should emit editUrlContentMap', () => {
-                const contentlet = {
+            it("should ask the content editor to edit the URL-mapped page's contentlet", () => {
+                const contentlet = createFakeContentlet({
                     identifier: '123',
                     inode: '456',
                     title: 'My super awesome blog post',
                     contentType: 'Blog'
-                };
-                const spy = vi.spyOn(spectator.component.editUrlContentMap, 'emit');
+                }) as unknown as DotCMSURLContentMap;
+                const dispatcher = spectator.inject(Dispatcher);
+                vi.spyOn(dispatcher, 'dispatch');
 
                 // The edit URL content map button is only rendered in EDIT mode and when the map exists
                 baseUVEState.pageParams.set({ ...params, mode: UVE_MODE.EDIT });
@@ -580,7 +594,10 @@ describe('DotUveToolbarComponent', () => {
 
                 spectator.click(button);
 
-                expect(spy).toHaveBeenCalledWith(contentlet);
+                expect(dispatcher.dispatch).toHaveBeenCalledWith(
+                    uveContentEditorEvents.uveEditUrlContentMapRequested(contentlet),
+                    { scope: 'self' }
+                );
             });
         });
 
@@ -903,61 +920,37 @@ describe('DotUveToolbarComponent', () => {
                 expect(spyLoadPageAsset).toHaveBeenCalledWith({ language_id: '1' });
             });
 
-            it('should call confirmationService.confirm when selected language has no translation', () => {
-                const spyConfirmationService = vi.spyOn(confirmationService, 'confirm');
-                const languageWithoutTranslation = MOCK_PAGE_LANGUAGES[1]; // Spanish, id 2, translated: false
+            // dotCMS renders a page in a language it has no version in through language fallback,
+            // so the editor loads it straight away; creating that version is offered, not forced.
+            it.each([
+                ['the page has no version in', MOCK_PAGE_LANGUAGES[1]], // Spanish, translated: false
+                [
+                    'the page languages do not list yet',
+                    createFakeLanguage({ id: 4, language: 'German', languageCode: 'de' })
+                ]
+            ])(
+                'should load the page in a language %s, without asking anything',
+                (_case, language) => {
+                    const spyLoadPageAsset = vi.spyOn(baseUVEState, 'pageLoad');
+                    const dispatcher = spectator.inject(Dispatcher);
+                    vi.spyOn(dispatcher, 'dispatch');
+                    // The provider's spy is shared by every test in this file.
+                    (confirmationService.confirm as Mock).mockClear();
 
-                spectator.triggerEventHandler(
-                    StubDotLanguageSelectorComponent,
-                    'onLanguageChange',
-                    languageWithoutTranslation
-                );
-                spectator.detectChanges();
+                    spectator.triggerEventHandler(
+                        StubDotLanguageSelectorComponent,
+                        'onLanguageChange',
+                        language
+                    );
+                    spectator.detectChanges();
 
-                expect(spyConfirmationService).toHaveBeenCalled();
-            });
-
-            it('should emit translatePage with page and newLanguage when user confirms new translation', () => {
-                const translatePageSpy = vi.spyOn(spectator.component.translatePage, 'emit');
-                const languageWithoutTranslation = MOCK_PAGE_LANGUAGES[1]; // Spanish, id 2, translated: false
-
-                spectator.triggerEventHandler(
-                    StubDotLanguageSelectorComponent,
-                    'onLanguageChange',
-                    languageWithoutTranslation
-                );
-                spectator.detectChanges();
-
-                const acceptCallback = (confirmationService.confirm as Mock).mock.calls[0][0]
-                    .accept;
-                acceptCallback();
-
-                const expectedPage = pageSnapshotSignal().page;
-                expect(translatePageSpy).toHaveBeenCalledWith({
-                    page: expectedPage,
-                    newLanguage: 2
-                });
-            });
-
-            it('should reset language selector to current language when user rejects new translation', () => {
-                const languageWithoutTranslation = MOCK_PAGE_LANGUAGES[1]; // Spanish, id 2, translated: false
-                const currentLanguage = baseUVEState.pageLanguage();
-                const languageSelector = spectator.query(StubDotLanguageSelectorComponent);
-                const valueSetSpy = vi.spyOn(languageSelector!.value, 'set');
-
-                spectator.triggerEventHandler(
-                    StubDotLanguageSelectorComponent,
-                    'onLanguageChange',
-                    languageWithoutTranslation
-                );
-                spectator.detectChanges();
-
-                const rejectCallback = (confirmationService.confirm as Mock).mock.calls[0][0]
-                    .reject;
-                rejectCallback();
-
-                expect(valueSetSpy).toHaveBeenCalledWith(currentLanguage);
-            });
+                    expect(spyLoadPageAsset).toHaveBeenCalledWith({
+                        language_id: String(language.id)
+                    });
+                    expect(confirmationService.confirm).not.toHaveBeenCalled();
+                    expect(dispatcher.dispatch).not.toHaveBeenCalled();
+                }
+            );
         });
 
         it('should not show experiments button when no experiment is running', () => {
@@ -1353,86 +1346,15 @@ describe('DotUveToolbarComponent', () => {
         });
 
         describe('DotUveDeviceSelectorComponent', () => {
-            describe('Computed Properties', () => {
-                describe('$deviceSelectorState', () => {
-                    it('should build unified state object from store signals', () => {
-                        const testDevice = DEFAULT_DEVICES[1];
-                        baseUVEState.device.set(testDevice);
-                        baseUVEState.socialMedia.set('facebook');
-                        baseUVEState.orientation.set(Orientation.LANDSCAPE);
-                        spectator.detectChanges();
-
-                        const state = spectator.component.$deviceSelectorState();
-
-                        expect(state).toEqual({
-                            device: testDevice,
-                            socialMedia: 'facebook',
-                            orientation: Orientation.LANDSCAPE
-                        });
-                    });
-
-                    it('should react to device changes', () => {
-                        const defaultDevice = DEFAULT_DEVICES[0];
-                        baseUVEState.device.set(defaultDevice);
-                        spectator.detectChanges();
-
-                        expect(spectator.component.$deviceSelectorState().device).toBe(
-                            defaultDevice
-                        );
-
-                        const newDevice = DEFAULT_DEVICES[1];
-                        baseUVEState.device.set(newDevice);
-                        spectator.detectChanges();
-
-                        expect(spectator.component.$deviceSelectorState().device).toBe(newDevice);
-                    });
-
-                    it('should react to social media changes', () => {
-                        baseUVEState.socialMedia.set(null);
-                        spectator.detectChanges();
-
-                        expect(spectator.component.$deviceSelectorState().socialMedia).toBeNull();
-
-                        baseUVEState.socialMedia.set('twitter');
-                        spectator.detectChanges();
-
-                        expect(spectator.component.$deviceSelectorState().socialMedia).toBe(
-                            'twitter'
-                        );
-                    });
-
-                    it('should react to orientation changes', () => {
-                        baseUVEState.orientation.set(Orientation.PORTRAIT);
-                        spectator.detectChanges();
-
-                        expect(spectator.component.$deviceSelectorState().orientation).toBe(
-                            Orientation.PORTRAIT
-                        );
-
-                        baseUVEState.orientation.set(Orientation.LANDSCAPE);
-                        spectator.detectChanges();
-
-                        expect(spectator.component.$deviceSelectorState().orientation).toBe(
-                            Orientation.LANDSCAPE
-                        );
-                    });
-                });
-            });
-
-            describe('deviceSelectorChange output', () => {
-                let emittedChanges: DeviceSelectorChange[];
-
+            describe('applying the device selector change', () => {
                 beforeEach(() => {
-                    emittedChanges = [];
-                    spectator.component.deviceSelectorChange.subscribe((c) =>
-                        emittedChanges.push(c)
-                    );
+                    (baseUVEState.viewApplyDeviceSelectorChange as Mock).mockClear();
                     pageParamsSignal.set({ ...params, mode: UVE_MODE.PREVIEW });
                     baseUVEState.$isPreviewMode.set(true);
                     spectator.detectChanges();
                 });
 
-                it('should emit device change when device selector emits stateChange', () => {
+                it('should apply a device change through the store when the device selector emits stateChange', () => {
                     const testDevice = DEFAULT_DEVICES[1];
 
                     spectator.triggerEventHandler(DotUveDeviceSelectorComponent, 'stateChange', {
@@ -1440,37 +1362,40 @@ describe('DotUveToolbarComponent', () => {
                         device: testDevice
                     });
 
-                    expect(emittedChanges).toHaveLength(1);
-                    expect(emittedChanges[0]).toEqual({ type: 'device', device: testDevice });
+                    expect(baseUVEState.viewApplyDeviceSelectorChange).toHaveBeenCalledTimes(1);
+                    expect(baseUVEState.viewApplyDeviceSelectorChange).toHaveBeenCalledWith({
+                        type: 'device',
+                        device: testDevice
+                    });
                 });
 
-                it('should emit socialMedia change when device selector emits stateChange', () => {
+                it('should apply a socialMedia change through the store when the device selector emits stateChange', () => {
                     spectator.triggerEventHandler(DotUveDeviceSelectorComponent, 'stateChange', {
                         type: 'socialMedia',
                         socialMedia: 'facebook'
                     });
 
-                    expect(emittedChanges).toHaveLength(1);
-                    expect(emittedChanges[0]).toEqual({
+                    expect(baseUVEState.viewApplyDeviceSelectorChange).toHaveBeenCalledTimes(1);
+                    expect(baseUVEState.viewApplyDeviceSelectorChange).toHaveBeenCalledWith({
                         type: 'socialMedia',
                         socialMedia: 'facebook'
                     });
                 });
 
-                it('should emit orientation change when device selector emits stateChange', () => {
+                it('should apply an orientation change through the store when the device selector emits stateChange', () => {
                     spectator.triggerEventHandler(DotUveDeviceSelectorComponent, 'stateChange', {
                         type: 'orientation',
                         orientation: Orientation.PORTRAIT
                     });
 
-                    expect(emittedChanges).toHaveLength(1);
-                    expect(emittedChanges[0]).toEqual({
+                    expect(baseUVEState.viewApplyDeviceSelectorChange).toHaveBeenCalledTimes(1);
+                    expect(baseUVEState.viewApplyDeviceSelectorChange).toHaveBeenCalledWith({
                         type: 'orientation',
                         orientation: Orientation.PORTRAIT
                     });
                 });
 
-                it('should emit all change types in sequence', () => {
+                it('should apply every change type through the store in sequence', () => {
                     const testDevice = DEFAULT_DEVICES[0];
 
                     spectator.triggerEventHandler(DotUveDeviceSelectorComponent, 'stateChange', {
@@ -1486,13 +1411,16 @@ describe('DotUveToolbarComponent', () => {
                         orientation: Orientation.LANDSCAPE
                     });
 
-                    expect(emittedChanges).toHaveLength(3);
-                    expect(emittedChanges[0]).toEqual({ type: 'device', device: testDevice });
-                    expect(emittedChanges[1]).toEqual({
+                    expect(baseUVEState.viewApplyDeviceSelectorChange).toHaveBeenCalledTimes(3);
+                    expect(baseUVEState.viewApplyDeviceSelectorChange).toHaveBeenNthCalledWith(1, {
+                        type: 'device',
+                        device: testDevice
+                    });
+                    expect(baseUVEState.viewApplyDeviceSelectorChange).toHaveBeenNthCalledWith(2, {
                         type: 'socialMedia',
                         socialMedia: 'twitter'
                     });
-                    expect(emittedChanges[2]).toEqual({
+                    expect(baseUVEState.viewApplyDeviceSelectorChange).toHaveBeenNthCalledWith(3, {
                         type: 'orientation',
                         orientation: Orientation.LANDSCAPE
                     });
@@ -1506,11 +1434,13 @@ describe('DotUveToolbarComponent', () => {
                     spectator.detectChanges();
                 });
 
-                it('should pass state input to device selector', () => {
+                it("should pass the store's device selector state to device selector", () => {
                     const testDevice = DEFAULT_DEVICES[1];
-                    baseUVEState.device.set(testDevice);
-                    baseUVEState.socialMedia.set('facebook');
-                    baseUVEState.orientation.set(Orientation.LANDSCAPE);
+                    baseUVEState.$viewDeviceSelectorState.set({
+                        device: testDevice,
+                        socialMedia: 'facebook',
+                        orientation: Orientation.LANDSCAPE
+                    });
                     spectator.detectChanges();
 
                     const deviceSelectorDebugElement = spectator.debugElement.query(
@@ -1551,9 +1481,8 @@ describe('DotUveToolbarComponent', () => {
                     expect(deviceSelector.$isTraditionalPage()).toBe(true);
                 });
 
-                it('should forward stateChange from device selector as deviceSelectorChange output', () => {
-                    const emitted: DeviceSelectorChange[] = [];
-                    spectator.component.deviceSelectorChange.subscribe((c) => emitted.push(c));
+                it('should apply stateChange from the device selector through the store', () => {
+                    (baseUVEState.viewApplyDeviceSelectorChange as Mock).mockClear();
                     const testDevice = DEFAULT_DEVICES[1];
 
                     spectator.triggerEventHandler(DotUveDeviceSelectorComponent, 'stateChange', {
@@ -1561,8 +1490,11 @@ describe('DotUveToolbarComponent', () => {
                         device: testDevice
                     });
 
-                    expect(emitted).toHaveLength(1);
-                    expect(emitted[0]).toEqual({ type: 'device', device: testDevice });
+                    expect(baseUVEState.viewApplyDeviceSelectorChange).toHaveBeenCalledTimes(1);
+                    expect(baseUVEState.viewApplyDeviceSelectorChange).toHaveBeenCalledWith({
+                        type: 'device',
+                        device: testDevice
+                    });
                 });
             });
         });

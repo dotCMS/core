@@ -49,6 +49,7 @@ import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.StringUtils;
 import com.dotmarketing.util.UtilMethods;
 import com.dotmarketing.util.ZipUtil;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.hash.BloomFilter;
 import com.google.common.hash.Funnels;
@@ -64,10 +65,12 @@ import java.io.BufferedOutputStream;
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileFilter;
+import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.Serializable;
+import java.io.UncheckedIOException;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -89,6 +92,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorCompletionService;
 import java.util.concurrent.Future;
 import java.util.stream.Collectors;
+import java.util.zip.ZipException;
 import java.util.zip.ZipOutputStream;
 
 /**
@@ -130,6 +134,54 @@ public class ExportStarterUtil {
     /** Only 10,000,000 records of any given data type wil be exported. */
     private static final int MAX_EXPORTED_RECORDS = 10000000;
     private static final int EXPORTED_RECORDS_PAGE_SIZE = 1000;
+
+    /**
+     * Copies of the contentlet JSON mapper and of the REST mapper that leave the company's key out. The starter import
+     * generates a new key for the company, so the starter has no use for the current one. The shared mappers are not
+     * modified.
+     */
+    private static final Lazy<ObjectMapper> TABLE_DATA_MAPPER =
+            Lazy.of(() -> withoutCompanyKey(ContentletJsonHelper.INSTANCE.get().objectMapper()));
+    private static final Lazy<ObjectMapper> ADDITIONAL_DATA_MAPPER =
+            Lazy.of(() -> withoutCompanyKey(DotObjectMapperProvider.getInstance().getDefaultObjectMapper()));
+
+    /**
+     * Returns the object mapper that writes the records of the database tables into the starter. It writes them as
+     * the contentlet JSON mapper does, except for the company's key.
+     *
+     * @return the mapper for the table data files
+     */
+    static ObjectMapper tableDataMapper() {
+        return TABLE_DATA_MAPPER.get();
+    }
+
+    /**
+     * Returns the object mapper that writes the additional data files of the starter: the company, the users, the
+     * counters, the portlets, the variants and the experiments. It writes them as the REST mapper does, except for
+     * the company's key.
+     *
+     * @return the mapper for the additional data files
+     */
+    static ObjectMapper additionalDataMapper() {
+        return ADDITIONAL_DATA_MAPPER.get();
+    }
+
+    /**
+     * Returns a copy of a mapper that leaves the company's key out of every {@link Company} it writes.
+     *
+     * @param mapper the mapper to copy; it is not modified
+     * @return the copy
+     */
+    private static ObjectMapper withoutCompanyKey(final ObjectMapper mapper) {
+        return mapper.copy().addMixIn(Company.class, CompanyWithoutKey.class);
+    }
+
+    /**
+     * Leaves a company's key out of its JSON.
+     */
+    @JsonIgnoreProperties(value = {"key"}, ignoreUnknown = true)
+    private abstract static class CompanyWithoutKey {
+    }
 
     public File createStarterWithAssets() {
         throw new UnsupportedOperationException("This legacy Starter generation process is not supported anymore");
@@ -188,7 +240,7 @@ public class ExportStarterUtil {
      * structures in dotCMS.
      */
     public void getStarterDataAsJSON(final ZipOutputStream zip)  {
-        Logger.info(this, "Converting all repository data to JSON data...");
+        Logger.debug(this, "Converting all repository data to JSON data...");
         final Set<Class<?>> dotcmsTables = Try.of(this::getTableSet).getOrElse(new HashSet<>());
         final List<List<Class<?>>> dotcmsTablesSubset = this.splitTableList(dotcmsTables, SPLIT_VALUE.get());
         try {
@@ -197,7 +249,7 @@ public class ExportStarterUtil {
                     new DotConcurrentFactory.SubmitterConfigBuilder().poolSize(POOL_SIZE.get()).maxPoolSize(MAX_POOL_SIZE.get()).queueCapacity(QUEUE_CAPACITY.get()).build());
             final CompletionService<List<FileEntry>> completionService = new ExecutorCompletionService<>(dotSubmitter);
             final List<Future<List<FileEntry>>> futures = new ArrayList<>();
-            Logger.debug(this, String.format("Generating Starter Data JSON files for %d database tables", dotcmsTables.size()));
+            Logger.debug(this, () -> String.format("Generating Starter Data JSON files for %d database tables", dotcmsTables.size()));
             for (final List<Class<?>> dotCMSTables : dotcmsTablesSubset) {
                 final Future<List<FileEntry>> future = completionService.submit(() -> this.getStarterDataAsJSON(dotCMSTables));
                 futures.add(future);
@@ -208,7 +260,7 @@ public class ExportStarterUtil {
             Logger.error(this, e.getMessage(), e);
             Thread.currentThread().interrupt();
         } catch (final Exception e) {
-            Logger.error(this, e.getMessage(), e);
+            // Logged once, by streamCompressedData
             throw new DotRuntimeException(e);
         }
     }
@@ -226,7 +278,7 @@ public class ExportStarterUtil {
      */
     private void streamFilesToZip(final CompletionService<List<FileEntry>> completionService,
                                   final List<Future<List<FileEntry>>> futures, final ZipOutputStream zip) throws InterruptedException, ExecutionException {
-        Logger.info(this, "Streaming all JSON data files to starter file...");
+        Logger.debug(this, "Streaming all JSON data files to starter file...");
         for (int i = 0; i < futures.size(); i++) {
             Logger.debug(this, "Recovering result " + (i + 1) + " of " + futures.size());
             this.addFilesToZip(completionService.take().get(), zip);
@@ -245,24 +297,45 @@ public class ExportStarterUtil {
     }
 
     /**
-     * Adds the specified list of file entries to the resulting Starter ZIP file.
+     * Adds the specified list of file entries to the resulting Starter ZIP file. Nothing is logged here: the caller
+     * that handles the exception logs it. A failure to read a file and a failure to write into the ZIP are told apart
+     * by reading each file through a {@link SourceReadGuard}.
      *
      * @param fileEntries The list of {@link FileEntry} objects containing the information of the files being added
      *                    to the ZIP.
      * @param zip         The {@link ZipOutputStream} that will take the entry.
+     *
+     * @throws DotRuntimeException  A file could not be opened or read, or the ZIP refused its entry (for instance a
+     *                              duplicate name). If the read failed part-way, the ZIP keeps the part of the entry
+     *                              written so far, which is closed when the next entry starts or when the ZIP is
+     *                              finished.
+     * @throws UncheckedIOException A file could not be written into the ZIP, for instance because the client of the
+     *                              download has gone away. No later write can succeed, so the export must stop.
      */
     private void addFilesToZip(final List<FileEntry> fileEntries, final ZipOutputStream zip) {
-        fileEntries.stream().forEach(entry -> {
-
+        for (final FileEntry entry : fileEntries) {
+            final InputStream input;
             try {
-                ZipUtil.addZipEntry(zip, entry.fileName(), entry.getInputStream(), true);
+                input = new SourceReadGuard(entry.getInputStream());
             } catch (final IOException e) {
-                Logger.error(this, String.format("An error occurred when streaming file '%s' into starter file: " +
-                                                         "%s", entry.fileName(), e.getMessage()), e);
-                throw new DotRuntimeException(e);
+                throw new DotRuntimeException(String.format("Could not read file '%s' for the starter file: %s",
+                        entry.fileName(), e.getMessage()), e);
             }
-
-        });
+            try (input) {
+                ZipUtil.addZipEntry(zip, entry.fileName(), input, true);
+            } catch (final SourceReadException e) {
+                throw new DotRuntimeException(String.format("Could not read file '%s' for the starter file: %s",
+                        entry.fileName(), e.getMessage()), e.getCause());
+            } catch (final ZipException e) {
+                // ZipOutputStream rejects the entry itself (a duplicate name, for instance) with a ZipException;
+                // a failure of the output it writes to is a plain IOException.
+                throw new DotRuntimeException(String.format("Could not add file '%s' to the starter file: %s",
+                        entry.fileName(), e.getMessage()), e);
+            } catch (final IOException e) {
+                throw new UncheckedIOException(String.format("An error occurred when streaming file '%s' into " +
+                        "starter file: %s", entry.fileName(), e.getMessage()), e);
+            }
+        }
     }
 
     /**
@@ -304,9 +377,9 @@ public class ExportStarterUtil {
         HibernateUtil hibernateUtil;
         DotConnect dc;
         List<?> resultList;
-        final ObjectMapper defaultObjectMapper = ContentletJsonHelper.INSTANCE.get().objectMapper();
+        final ObjectMapper defaultObjectMapper = tableDataMapper();
         try {
-            Logger.debug(this, String.format("Retrieving data from tables: %s", dbTablesAsClasses));
+            Logger.debug(this, () -> String.format("Retrieving data from tables: %s", dbTablesAsClasses));
             for (final Class<?> clazz : dbTablesAsClasses) {
                 int i;
                 int step = EXPORTED_RECORDS_PAGE_SIZE;
@@ -414,7 +487,7 @@ public class ExportStarterUtil {
     @CloseDBIfOpened
     private List<FileEntry> getAdditionalDataAsJSON()  {
         final List<FileEntry> starterFiles = new ArrayList<>();
-        final ObjectMapper defaultObjectMapper = DotObjectMapperProvider.getInstance().getDefaultObjectMapper();
+        final ObjectMapper defaultObjectMapper = additionalDataMapper();
         try {
             List resultList = List.of(APILocator.getCompanyAPI().getDefaultCompany());
             String contentAsJson = defaultObjectMapper.writeValueAsString(resultList);
@@ -465,7 +538,7 @@ public class ExportStarterUtil {
             contentAsJson = defaultObjectMapper.writeValueAsString(experiments);
             starterFiles.add(new FileEntry("Experiment" + JSON_FILE_EXT, contentAsJson));
 
-            Logger.debug(this, String.format("Additional exportable entries added = %d", starterFiles.size()));
+            Logger.debug(this, () -> String.format("Additional exportable entries added = %d", starterFiles.size()));
             Logger.debug(this, "Additional exportable JSON files have been generated successfully!");
         } catch (final Exception e) {
             Logger.error(this, e.getMessage(), e);
@@ -485,7 +558,7 @@ public class ExportStarterUtil {
      */
     private void getAssets(final ZipOutputStream zip, final FileFilter fileFilter) {
 
-        Logger.info(this, "Adding all Assets into compressed file:");
+        Logger.debug(this, "Adding all Assets into compressed file:");
         // add all our b-tree directories
         for (int i = 0; i < assetDirs.length; i++) {
             for (int j = 0; j < assetDirs.length; j++) {
@@ -498,9 +571,20 @@ public class ExportStarterUtil {
         addFolderToZip(zip, fileFilter, source);
     }
 
+    /**
+     * Adds every file under the given asset folder to the Starter ZIP file. A file that cannot be opened or read, or
+     * whose entry the ZIP refuses, is logged and skipped, and the export goes on. A failure to write into the ZIP
+     * stops the export, since the output can take nothing more.
+     *
+     * @param zip        The {@link ZipOutputStream} which receives the files.
+     * @param fileFilter The {@link FileFilter} that selects the asset files.
+     * @param source     The asset folder.
+     *
+     * @throws UncheckedIOException A file could not be written into the ZIP.
+     */
     private void addFolderToZip(final ZipOutputStream zip, final FileFilter fileFilter, final File source){
         if(!source.exists() || ! source.isDirectory() || Files.isSymbolicLink(source.toPath())){
-            Logger.warn(this, String.format("-> Not a directory: %s", source));
+            Logger.debug(this, () -> String.format("-> Not a directory: %s", source));
             return;
         }
         FileUtil.listFilesRecursively(source, fileFilter).stream().filter(File::isFile).forEach(file -> {
@@ -522,9 +606,11 @@ public class ExportStarterUtil {
                 final FileEntry entry = new FileEntry(filePath, file);
                 this.addFileToZip(entry, zip);
 
+            } catch (final UncheckedIOException e) {
+                throw e;
             } catch (Exception e) {
                 Logger.error(this, String.format("Error processing file path for %s: %s",
-                        file.getPath(), e.getMessage()));
+                        file.getPath(), e.getMessage()), e);
             }
         });
 
@@ -657,6 +743,55 @@ public class ExportStarterUtil {
     }
 
     /**
+     * Reads a source file for the Starter ZIP and reports every failure of that file as a {@link SourceReadException},
+     * so that {@link #addFilesToZip(List, ZipOutputStream)} can tell a file that could not be read from a ZIP that
+     * could not be written.
+     */
+    private static final class SourceReadGuard extends FilterInputStream {
+
+        private SourceReadGuard(final InputStream source) {
+            super(source);
+        }
+
+        @Override
+        public int read() throws IOException {
+            try {
+                return super.read();
+            } catch (final IOException e) {
+                throw new SourceReadException(e);
+            }
+        }
+
+        @Override
+        public int read(final byte[] buffer, final int offset, final int length) throws IOException {
+            try {
+                return super.read(buffer, offset, length);
+            } catch (final IOException e) {
+                throw new SourceReadException(e);
+            }
+        }
+
+        @Override
+        public void close() throws IOException {
+            try {
+                super.close();
+            } catch (final IOException e) {
+                throw new SourceReadException(e);
+            }
+        }
+    }
+
+    /** A source file of the Starter ZIP could not be read; the cause is the original failure. */
+    private static final class SourceReadException extends IOException {
+
+        private static final long serialVersionUID = 1L;
+
+        private SourceReadException(final IOException cause) {
+            super(cause.getMessage(), cause);
+        }
+    }
+
+    /**
      * Represents a file entry in the generated compressed file, which can be in the form of a byte array or a file
      * reference.
      */
@@ -749,7 +884,7 @@ public class ExportStarterUtil {
                 .setSQL(SELECT_ALL_LIVE_WORKING_CONTENTLETS_COUNT)
                 .getInt("my_count");
 
-        Logger.info(this.getClass(), "Creating BloomFilter with " + contentCount + " expected size");
+        Logger.debug(this.getClass(), () -> "Creating BloomFilter with " + contentCount + " expected size");
 
         final BloomFilter<String> bloomFilter = BloomFilter.create(
                 Funnels.stringFunnel(Charset.defaultCharset()),
@@ -765,7 +900,7 @@ public class ExportStarterUtil {
                     bloomFilter.put(rs.getString("inode"));
                     i++;
                 }
-                Logger.info(this.getClass(), "Added " + i + " contentlets to the BloomFilter");
+                Logger.debug(this.getClass(), "Added " + i + " contentlets to the BloomFilter");
             }
         } catch (final SQLException e) {
             throw new DotRuntimeException(e);

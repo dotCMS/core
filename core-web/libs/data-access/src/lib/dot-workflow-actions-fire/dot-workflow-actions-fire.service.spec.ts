@@ -1,4 +1,5 @@
 import { createHttpFactory, HttpMethod, SpectatorHttp } from '@openng/spectator/vitest';
+import { vi } from 'vitest';
 
 import { HttpHeaders } from '@angular/common/http';
 
@@ -41,6 +42,24 @@ describe('DotWorkflowActionsFireService', () => {
         .set('Content-Type', 'application/json');
 
     beforeEach(() => (spectator = createHttp()));
+
+    it('should fire a system action over one contentlet', () => {
+        const data = { contentlet: { contentType: 'Host', hostName: 'demo.dotcms.com' } };
+        const next = vi.fn();
+
+        spectator.service
+            .fireSystemAction({ actionId: 'PUBLISH', inode: 'inode-1', data })
+            .subscribe(next);
+
+        const req = spectator.expectOne(
+            '/api/v1/workflow/actions/default/fire/PUBLISH?indexPolicy=WAIT_FOR&inode=inode-1',
+            HttpMethod.PUT
+        );
+        expect(req.request.body).toEqual(data);
+
+        req.flush({ entity: dotcmsContentletMock });
+        expect(next).toHaveBeenCalledWith(dotcmsContentletMock);
+    });
 
     it('should SAVE and return a new contentlet', () =>
         new Promise<void>((done) => {
@@ -385,6 +404,36 @@ describe('DotWorkflowActionsFireService', () => {
             expect(req.request.body).toEqual({ contentlet: [{ inode: '1' }, { inode: '2' }] });
 
             req.flush({ entity: mockResult });
+        }));
+
+    /**
+     * The experiment variant to save in (#38303, FR-022). Sent as the `variantName` query param, the
+     * way the default-action endpoint already takes it, so the server can keep or fork the
+     * contentlet's variant.
+     */
+    it('should send the variant to save in as a query param when fireTo is given one', () =>
+        new Promise<void>((done) => {
+            spectator.service
+                .fireTo({
+                    inode: '123',
+                    actionId: 'save',
+                    data: { contentlet: { title: 'x' } },
+                    variantName: 'variant-a'
+                })
+                .subscribe((res) => {
+                    expect(res).toEqual(dotcmsContentletMock);
+                    done();
+                });
+
+            const req = spectator.expectOne(
+                '/api/v1/workflow/actions/save/fire?indexPolicy=WAIT_FOR&inode=123&variantName=variant-a',
+                HttpMethod.PUT
+            );
+
+            // The variant travels on the URL, never inside the contentlet body.
+            expect(req.request.body).toEqual({ contentlet: { title: 'x' } });
+
+            req.flush({ entity: dotcmsContentletMock });
         }));
 
     afterEach(() => {

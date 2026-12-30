@@ -5,19 +5,23 @@ import static com.dotmarketing.util.Constants.DONT_RESPECT_FRONT_END_ROLES;
 import static com.dotmarketing.util.Constants.RESPECT_FRONT_END_ROLES;
 import static com.dotmarketing.util.CookieUtil.createJsonWebTokenCookie;
 
+import com.dotcms.adminsite.AdminSiteAPI;
 import com.dotcms.api.system.event.message.MessageSeverity;
 import com.dotcms.api.system.event.message.MessageType;
 import com.dotcms.api.system.event.message.SystemMessageEventUtil;
 import com.dotcms.api.system.event.message.builder.SystemMessageBuilder;
 import com.dotcms.api.web.HttpServletRequestThreadLocal;
+import com.dotcms.auth.LoginLockout;
+import com.dotcms.auth.providers.jwt.JsonWebTokenAuthCredentialProcessor;
 import com.dotcms.auth.providers.jwt.JsonWebTokenUtils;
 import com.dotcms.auth.providers.jwt.beans.ApiToken;
+import com.dotcms.auth.providers.jwt.beans.JWToken;
+import com.dotcms.auth.providers.jwt.beans.UserToken;
 import com.dotcms.auth.providers.jwt.factories.ApiTokenAPI;
 import com.dotcms.business.CloseDBIfOpened;
 import com.dotcms.concurrent.DotConcurrentFactory;
 import com.dotcms.cost.RequestCost;
 import com.dotcms.cost.RequestPrices.Price;
-import com.dotcms.enterprise.LicenseUtil;
 import com.dotcms.exception.ExceptionUtil;
 import com.google.common.annotations.VisibleForTesting;
 import com.dotcms.util.ReflectionUtils;
@@ -35,18 +39,15 @@ import com.dotmarketing.util.Config;
 import com.dotmarketing.util.DateUtil;
 import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.SecurityLogger;
-import com.dotmarketing.util.UUIDGenerator;
 import com.dotmarketing.util.UtilMethods;
 import com.liferay.portal.NoSuchUserException;
 import com.liferay.portal.PortalException;
 import com.liferay.portal.SystemException;
 import com.liferay.portal.auth.AuthException;
 import com.liferay.portal.auth.Authenticator;
-import com.liferay.portal.auth.PrincipalFinder;
 import com.liferay.portal.ejb.UserLocalManagerUtil;
 import com.liferay.portal.ejb.UserManagerUtil;
 import com.liferay.portal.events.EventsProcessor;
-import com.liferay.portal.language.LanguageException;
 import com.liferay.portal.language.LanguageUtil;
 import com.liferay.portal.model.Company;
 import com.liferay.portal.model.User;
@@ -55,11 +56,10 @@ import com.liferay.portal.util.CookieKeys;
 import com.liferay.portal.util.PortalUtil;
 import com.liferay.portal.util.PropsUtil;
 import com.liferay.portal.util.WebKeys;
-import com.liferay.util.InstancePool;
 import io.vavr.Lazy;
+import io.vavr.control.Try;
 import java.io.Serializable;
-import java.text.ParseException;
-import java.text.SimpleDateFormat;
+import java.time.Duration;
 import java.util.Date;
 import java.util.Iterator;
 import java.util.List;
@@ -68,6 +68,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
+import javax.servlet.http.Cookie;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import javax.servlet.http.HttpSession;
@@ -207,10 +209,16 @@ public class LoginServiceAPIFactory implements Serializable {
                     APILocator.getUserAPI());
         }
 
+        /**
+         * Logs out the user of this request: runs the logout events, expires the cookies,
+         * invalidates the HTTP session and its portlet sessions, and invalidates every login token
+         * issued to the user so a copy of the login cookie cannot be used afterwards.
+         */
         @Override
         public void doActionLogout(final HttpServletRequest req,
                 final HttpServletResponse res) throws Exception {
 
+            this.invalidateLoginTokens(req);
             final HttpSession session = req.getSession(false);
             if (null != session) {
                 log.debug("Logout - Events Processor Pre Logout events.");
@@ -267,90 +275,93 @@ public class LoginServiceAPIFactory implements Serializable {
         
         }
         
+        /**
+         * {@inheritDoc}
+         * Backend membership, including mixed-role accounts, is checked before creating a session.
+         */
         @CloseDBIfOpened
         @Override
         @RequestCost(Price.LOGIN_USERNAME_PASS)
-        public boolean doActionLogin(String userId,
+        public boolean doActionLogin(String emailOrUserId,
                                      final String password,
                                      final boolean rememberMe,
                                      final HttpServletRequest request,
                                      final HttpServletResponse response) throws Exception {
 
-            boolean authenticated = false;
-            int authResult = Authenticator.FAILURE;
+
 
             final Company company = PortalUtil.getCompany(request);
 
-            //Search for the system user
-            final User systemUser = APILocator.getUserAPI().getSystemUser();
-
-            if ( Company.AUTH_TYPE_EA.equals(company.getAuthType()) ) {
-
-                //Verify that the System User is not been use to log in inside the system
-                if ( systemUser.getEmailAddress().equalsIgnoreCase( userId ) ) {
-                    SecurityLogger.logInfo(this.getClass(),"An invalid attempt to login as a System User has been made  - you cannot login as the System User");
-                    throw new AuthException( "Unable to login as System User - you cannot login as the System User." );
-                }
-
-                authResult = UserManagerUtil.authenticateByEmailAddress( company.getCompanyId(), userId, password );
-                userId     = UserManagerUtil.getUserId( company.getCompanyId(), userId );
-            } else {
-
-                //Verify that the System User is not been use to log in inside the system
-                if ( systemUser.getUserId().equalsIgnoreCase( userId ) ) {
-                    SecurityLogger.logInfo(this.getClass(),"An invalid attempt to login as a System User has been made  - you cannot login as the System User");
-                    throw new AuthException( "Unable to login as System User - you cannot login as the System User." );
-                }
-
-                authResult = UserManagerUtil.authenticateByUserId( company.getCompanyId(), userId, password );
+            //Verify that the System User is not being used to log in inside the system
+            if (APILocator.systemUser().getEmailAddress().equalsIgnoreCase(emailOrUserId) ||
+                    APILocator.systemUser().getUserId().equalsIgnoreCase(emailOrUserId)) {
+                SecurityLogger.logInfo(this.getClass(),
+                        "1. An invalid attempt to login as a System User has been made  - you cannot login as the System User");
+                throw new AuthException("Unable to login as System User - you cannot login as the System User.");
             }
 
-            try {
-
-                final PrincipalFinder principalFinder =
-                        (PrincipalFinder) InstancePool.get(
-                                PropsUtil.get(PropsUtil.PRINCIPAL_FINDER));
-
-                userId = principalFinder.fromLiferay(userId);
-            }
-            catch (Exception e) {
-
-                // quiet
-            }
-
-            if (authResult == Authenticator.SUCCESS) {
-
-                this.doAuthentication(userId, rememberMe, request, response);
-                authenticated = true;
-                final User logInUser = APILocator.getUserAPI().loadUserById(userId);
-                LicenseUtil.licenseExpiresMessage(logInUser);
-                if (Config.getBooleanProperty("show.lts.eol.message", false)) {
-                    messageLTSVersionEOL(logInUser);
-                }
-                new Thread(() -> {
-                    try {
-                        Thread.sleep(3000);
-                    } catch (InterruptedException e) {
-                        throw new RuntimeException(e);
-                    }
-                    messageTokensToExpire(logInUser);
-                }).start();
-            }
+            int authResult = Company.AUTH_TYPE_EA.equals(company.getAuthType())
+                    ? UserManagerUtil.authenticateByEmailAddress(company.getCompanyId(), emailOrUserId, password)
+                    : UserManagerUtil.authenticateByUserId(company.getCompanyId(), emailOrUserId, password);
 
             if (authResult != Authenticator.SUCCESS) {
-                SecurityLogger.logInfo(this.getClass(), "An invalid attempt to login as " + userId + " has been made from IP: " + request.getRemoteAddr());
+                SecurityLogger.logInfo(this.getClass(),
+                        "4. An invalid attempt to login as " + emailOrUserId + " has been made from IP: "
+                                + request.getRemoteAddr());
                 throw new AuthException();
             }
 
-            SecurityLogger.logInfo(this.getClass(), "User " + userId + " has successfully login from IP: " + request.getRemoteAddr());
+            final String userId = Company.AUTH_TYPE_EA.equals(company.getAuthType())
+                    ? UserManagerUtil.getUserId(company.getCompanyId(), emailOrUserId) : emailOrUserId;
+            User loggedInUser = Try.of(() -> APILocator.getUserAPI().loadUserById(userId))
+                    .onFailure(e -> Logger.warnAndDebug(this.getClass(), "Failed to load user:" + e.getMessage(), e))
+                    .getOrNull();
 
-            return authenticated;
+            if (loggedInUser == null || loggedInUser.getUserId() == null || !loggedInUser.isActive()) {
+                SecurityLogger.logInfo(this.getClass(),
+                        "2. An invalid attempt to login with " + emailOrUserId + " has been made from IP: "
+                                + request.getRemoteAddr());
+                return false;
+            }
+
+            String userString = loggedInUser.getUserId() + "/" + loggedInUser.getEmailAddress();
+
+            final AdminSiteAPI adminSite = APILocator.getAdminSiteAPI();
+            if (!adminSite.isBackendLoginAllowed(loggedInUser, request)) {
+                SecurityLogger.logInfo(this.getClass(), "3. User: " + userString
+                        + " cannot login to dotCMS under the admin-site host/HTTPS policy from: '"
+                        + request.getHeader("host") + "'. Please use a secure admin URL: '"
+                        + adminSite.getAdminSiteUrl() + "'.");
+                return false;
+            }
+
+            try {
+                this.doAuthentication(loggedInUser.getUserId(), rememberMe, request, response);
+            }
+            catch (Exception e) {
+                SecurityLogger.logInfo(this.getClass(),
+                        "5. An invalid attempt to login as " + userString + " has been made from IP: "
+                                + request.getRemoteAddr());
+                Logger.warn(this.getClass(), "An invalid attempt to login as " + userString + ":" + e.getMessage(), e);
+                throw new AuthException(e.getMessage());
+            }
+
+            DotConcurrentFactory.getInstance().getSubmitter()
+                    .delay(() -> messageTokensToExpire(loggedInUser), 3, TimeUnit.SECONDS);
+
+            SecurityLogger.logInfo(this.getClass(),
+                    "User " + userString + " has successfully login from IP: " + request.getRemoteAddr());
+
+            return true;
         }
 
         /**
          * Executes the authentication process for the specified User ID. Several session-related
          * parameters are loaded as well. Additionally, users/developers can run their own Pre- and
-         * Post-Login code, if necessary.
+         * Post-Login code, if necessary. A user logging in for the first time gets a login token id
+         * through {@link UserAPI#invalidateLoginTokens(String)} before the login JWT is issued. The
+         * session stores the user id as it is in the user record, not as it was typed, so every
+         * later reader of the session matches it to the same user.
          *
          * @param userId     The ID of the user to authenticate.
          * @param rememberMe This parameter is no longer useful.
@@ -382,14 +393,16 @@ public class LoginServiceAPIFactory implements Serializable {
             }
 
             if(UtilMethods.isEmpty(user.getRememberMeToken())){
-               user.setRememberMeToken(UUIDGenerator.uuid());
+               // first login: the user has no login token id yet, so store one for the JWT below
+               user.setRememberMeToken(userAPI.invalidateLoginTokens(user.getUserId()));
             }
 
             user.setLastLoginDate(new Date());
             user.setFailedLoginAttempts(0);
             user.setLastLoginIP(request.getRemoteAddr());
             userAPI.save(user, userAPI.getSystemUser(), RESPECT_FRONT_END_ROLES);
-            session.setAttribute(WebKeys.USER_ID, userId);
+            // the id as stored, not as typed: the login name may differ in case or spacing
+            session.setAttribute(WebKeys.USER_ID, user.getUserId());
             this.loadSiteIntoSession(request, user);
 
             session.removeAttribute("_failedLoginName");
@@ -545,7 +558,7 @@ public class LoginServiceAPIFactory implements Serializable {
                                 PermissionAPI.PERMISSION_READ, user, DONT_RESPECT_FRONT_END_ROLES);
                 return hasPermission ? Optional.of(defaultSite) : Optional.empty();
             } catch (final DotSecurityException e) {
-                Logger.debug(this, String.format("User '%s' does not have permission to retrieve the Default Site: %s",
+                Logger.debug(this, () -> String.format("User '%s' does not have permission to retrieve the Default Site: %s",
                         user, ExceptionUtil.getErrorMessage(e)));
                 return Optional.empty();
             }
@@ -569,7 +582,7 @@ public class LoginServiceAPIFactory implements Serializable {
                     return APILocator.getPermissionAPI()
                             .doesUserHavePermission(site, PermissionAPI.PERMISSION_READ, user, DONT_RESPECT_FRONT_END_ROLES);
                 } catch (final DotDataException e) {
-                    Logger.debug(this, String.format("Failed to check READ permission of User " +
+                    Logger.debug(this, () -> String.format("Failed to check READ permission of User " +
                             "'%s' for Site '%s': %s", user, site, ExceptionUtil.getErrorMessage(e)));
                     return false;
                 }
@@ -594,29 +607,54 @@ public class LoginServiceAPIFactory implements Serializable {
 
 
 
+        /**
+         * Sets the login token cookie. With "remember me" the cookie is persistent and its token
+         * lasts {@link LoginServiceAPI#JSON_WEB_TOKEN_DAYS_MAX_AGE} days; otherwise it is a
+         * browser-session cookie holding a session login token (see
+         * {@link #setSessionLoginTokenCookie}).
+         */
         @Override
         public void doRememberMe(final HttpServletRequest req,
                                  final HttpServletResponse res,
                                  final User user,
                                  final boolean rememberMe) {
 
-
-            if(!rememberMe && !SET_JWT_SESSION_COOKIE.get()) {
+            if (!rememberMe) {
+                this.issueSessionLoginToken(req, res, user, user.getRememberMeToken());
                 return;
             }
 
-            // if rememberMe is false, the cookie will be created just for the session.
-            int cookieMaxAge = rememberMe ? JWT_TOKEN_MAX_AGE_DAYS.get() : 0;
-
-            // token is valid for one day
-            int tokenMaxAge = rememberMe ? JWT_TOKEN_MAX_AGE_DAYS.get() : 1;
-
-            final String rememberMeToken = this.jsonWebTokenUtils.createUserToken(user, tokenMaxAge);
-            createJsonWebTokenCookie(req, res, rememberMeToken, Optional.of(cookieMaxAge));
+            clearSessionLoginTokenRenewal(req);
+            final int maxAgeDays = JWT_TOKEN_MAX_AGE_DAYS.get();
+            final String rememberMeToken = this.jsonWebTokenUtils.createUserToken(user, maxAgeDays);
+            createJsonWebTokenCookie(req, res, rememberMeToken, Optional.of(maxAgeDays));
 
         } // doRememberMe.
 
+        /**
+         * Sets a session login token cookie carrying the given token id. With session cookies
+         * turned off ({@code SET_JWT_SESSION_COOKIE=false}) no cookie is set and any pending
+         * renewal is removed, since nothing is left to renew.
+         */
+        @Override
+        public void issueSessionLoginToken(final HttpServletRequest req,
+                                           final HttpServletResponse res,
+                                           final User user,
+                                           final String tokenId) {
 
+            if (SET_JWT_SESSION_COOKIE.get()) {
+                this.setSessionLoginTokenCookie(req, res, user, tokenId);
+            } else {
+                clearSessionLoginTokenRenewal(req);
+            }
+        }
+
+        /**
+         * Sets the login token cookie for the given number of days, capped at
+         * {@link LoginServiceAPI#JSON_WEB_TOKEN_DAYS_MAX_AGE}. When the result is a browser-session
+         * cookie (one day or less, or persistent cookies turned off) it holds a session login
+         * token instead (see {@link #setSessionLoginTokenCookie}).
+         */
         @Override
         public void doRememberMe(final HttpServletRequest req,
                                  final HttpServletResponse res,
@@ -627,6 +665,11 @@ public class LoginServiceAPIFactory implements Serializable {
             final int cookieMaxAge = SET_JWT_SESSION_COOKIE.get() == true && maxAge>1 ? maxAge : 0;
             try {
 
+                if (cookieMaxAge == 0) {
+                    this.setSessionLoginTokenCookie(req, res, user, user.getRememberMeToken());
+                    return;
+                }
+                clearSessionLoginTokenRenewal(req);
                 final String rememberMeToken = this.jsonWebTokenUtils.createUserToken(user, tokenMaxAge);
                 createJsonWebTokenCookie(req, res, rememberMeToken, Optional.of(cookieMaxAge));
             } catch (Exception e) {
@@ -635,6 +678,50 @@ public class LoginServiceAPIFactory implements Serializable {
             }
         } // doRememberMe.
 
+        /**
+         * Sets a browser-session login cookie whose token expires after
+         * {@link LoginServiceAPI#JSON_WEB_TOKEN_SESSION_MAX_AGE_MINUTES} minutes, and records on the
+         * HTTP session the time, half way through that lifetime, after which a back-end request
+         * renews it (see {@code DefaultAutoLoginWebInterceptor}). With session cookies turned off
+         * ({@code SET_JWT_SESSION_COOKIE=false}) a renewal could issue nothing, so none is
+         * scheduled and the cookie, set here by a plugin login, lasts its one lifetime.
+         */
+        private void setSessionLoginTokenCookie(final HttpServletRequest req,
+                                                final HttpServletResponse res,
+                                                final User user,
+                                                final String tokenId) {
+
+            final Duration lifetime = LoginServiceAPI.sessionLoginTokenLifetime();
+            final String sessionToken = this.jsonWebTokenUtils.createSessionLoginToken(user, tokenId, lifetime);
+            createJsonWebTokenCookie(req, res, sessionToken, Optional.of(0));
+
+            if (!SET_JWT_SESSION_COOKIE.get()) {
+                clearSessionLoginTokenRenewal(req);
+                return;
+            }
+            final HttpSession session = req.getSession(false);
+            if (null != session) {
+                session.setAttribute(SESSION_LOGIN_TOKEN_RENEW_AT,
+                        System.currentTimeMillis() + lifetime.toMillis() / 2);
+            }
+        }
+
+        /**
+         * Removes any pending session login token renewal, so a persistent "remember me" cookie
+         * set on this session is never replaced by a renewed session cookie.
+         */
+        private static void clearSessionLoginTokenRenewal(final HttpServletRequest req) {
+
+            final HttpSession session = req.getSession(false);
+            if (null != session) {
+                session.removeAttribute(SESSION_LOGIN_TOKEN_RENEW_AT);
+            }
+        }
+
+        /**
+         * {@inheritDoc}
+         * Clears an existing login cookie on rejection; SSO requests may have no cookies yet.
+         */
         @CloseDBIfOpened
         @Override
         public boolean doCookieLogin(final String encryptedId, final HttpServletRequest request, final HttpServletResponse response) {
@@ -642,8 +729,10 @@ public class LoginServiceAPIFactory implements Serializable {
             final boolean doCookieLogin = LoginServiceAPI.super.doCookieLogin(encryptedId, request, response);
 
             if (!doCookieLogin) {
+                if (request.getCookies() != null) {
                     com.liferay.util.CookieUtil.deleteCookie(request, response, CookieKeys.JWT_ACCESS_TOKEN);
-                    SecurityLogger.logInfo(this.getClass(), "Cookie login failed, deleting rMe cookie.");
+                }
+                SecurityLogger.logInfo(this.getClass(), "Cookie login failed; any existing login cookie was cleared.");
 
             }
 
@@ -675,16 +764,80 @@ public class LoginServiceAPIFactory implements Serializable {
             return LoginServiceAPI.super.doLogin(userName, password);
         }
 
+        /**
+         * Invalidates the login tokens of the user of this request, then invalidates the HTTP
+         * session.
+         */
         @Override
         public void doLogout(final HttpServletRequest request, final HttpServletResponse response) {
 
+            this.invalidateLoginTokens(request);
             LoginServiceAPI.super.doLogout(request, response);
+        }
+
+        /**
+         * Gives the user logging out a new login token id, so every login token issued to that
+         * user before the logout is rejected, on every node. This must run before the session is
+         * invalidated. A failure is logged and does not stop the logout.
+         *
+         * @param request the logout request
+         */
+        private void invalidateLoginTokens(final HttpServletRequest request) {
+
+            String userId = null;
+            try {
+                userId = this.loggingOutUserId(request);
+                if (UtilMethods.isSet(userId)) {
+                    this.userAPI.invalidateLoginTokens(userId);
+                }
+            } catch (final Exception e) {
+                Logger.warn(this, String.format("Unable to invalidate the login tokens of user '%s' on logout: %s",
+                        userId, e.getMessage()));
+            }
+        }
+
+        /**
+         * Resolves the user whose login tokens a logout invalidates. During "Login As" this is the
+         * administrator who started it, since the login cookie the browser holds is theirs; else it
+         * is the user of the request attribute or the session. When there is neither, for example
+         * because the session has already expired, it is the owner of a login token sent in the
+         * login cookie or as a Bearer header, but only if that token passes validation (signature,
+         * expiry and current token id).
+         *
+         * @param request the logout request
+         * @return the user id, or {@code null} if the request identifies no user
+         */
+        private String loggingOutUserId(final HttpServletRequest request) {
+
+            final HttpSession session = request.getSession(false);
+            final Object principalUserId = null != session ? session.getAttribute(WebKeys.PRINCIPAL_USER_ID) : null;
+            if (null != principalUserId) {
+                return principalUserId.toString();
+            }
+            final String userId = PortalUtil.getUserId(request);
+            if (UtilMethods.isSet(userId)) {
+                return userId;
+            }
+            final Cookie cookie = UtilMethods.getCookie(request.getCookies(), CookieKeys.REMEMBER_ME_COOKIE.get());
+            final String header = request.getHeader("Authorization");
+            final String bearer = null != header && header.startsWith(JsonWebTokenAuthCredentialProcessor.BEARER) ?
+                    header.substring(JsonWebTokenAuthCredentialProcessor.BEARER.length()).trim() : null;
+            return Stream.of(null != cookie ? cookie.getValue() : null, bearer)
+                    .filter(UtilMethods::isSet)
+                    .map(jwt -> APILocator.getApiTokenAPI().fromJwt(jwt, request.getRemoteAddr()))
+                    .flatMap(Optional::stream)
+                    .filter(UserToken.class::isInstance)
+                    .map(JWToken::getActiveUser)
+                    .flatMap(Optional::stream)
+                    .map(User::getUserId)
+                    .findFirst()
+                    .orElse(null);
         }
 
         @CloseDBIfOpened
         @Override
         public boolean passwordMatch(String password, User user) {
-            return LoginFactory.passwordMatch(password, user);
+            return LoginLockout.getInstance().passwordMatch(password, user);
         }
 
         /**
@@ -765,56 +918,14 @@ public class LoginServiceAPIFactory implements Serializable {
     private void sendMessage(SystemMessageBuilder message, User user) {
         try {
             SystemMessageEventUtil.getInstance().pushMessage(message.create(), list(user.getUserId()));
-            Logger.info("", message.create().getMessage().toString());
+            Logger.debug("", () -> message.create().getMessage().toString());
         } catch (Exception e) {
             Logger.error(this, "Error sending message: " + e.getMessage(), e);
         }
     }
-    
 
-    /**
-     * Message to show LTS version is reaching or already reached EOL.
-     * Must set the property date.lts.eol in dotmarketing-config.properties, the date should be in MM/dd/yyyy format.
-     * Must set the property show.lts.eol.message in dotmarketing-config.properties to true.
-     * If the user has the CMSAdmin role, show the message when the days left for LTS to EOL is less than 30.
-     * If the LTS already went EOL, show the message to everyone.
-     */
-    public static void messageLTSVersionEOL(final User user) throws DotDataException, LanguageException, ParseException {
-        final SimpleDateFormat dateFormat = new SimpleDateFormat("MM/dd/yyyy");
-        final Date dateLTSEOL = dateFormat.parse(Config.getStringProperty("date.lts.eol", "12/31/2099")); //LTS EOL Date
-        final long daysleftToEOL = DateUtil.diffDates(new Date(), dateLTSEOL).get("diffDays"); //days left for LTS to EOL
-        SystemMessageBuilder message = null;
-        if (APILocator.getRoleAPI().doesUserHaveRole(user, APILocator.getRoleAPI().loadCMSAdminRole()) && //check if user have CMSAdmin Role
-                (daysleftToEOL <= 30) && (daysleftToEOL > 0)) { //check if days left for LTS to EOL is less than 30 and over 0
-            //Message Admins that EOL is less than 30 days
-            message = new SystemMessageBuilder()
-                    .setMessage(LanguageUtil.format(
-                            user.getLocale(),
-                            "lts.expires.soon.message",
-                            daysleftToEOL))
-                    .setSeverity(MessageSeverity.WARNING)
-                    .setType(MessageType.SIMPLE_MESSAGE)
-                    .setLife(86400000);
-        }
-        //if LTS already EOL show message to everyone
-        if (daysleftToEOL <= 0) {
-            message = new SystemMessageBuilder()
-                    .setMessage(LanguageUtil.get(
-                            user.getLocale(),
-                            "lts.expired.message"))
-                    .setSeverity(MessageSeverity.ERROR)
-                    .setType(MessageType.SIMPLE_MESSAGE)
-                    .setLife(86400000);
-        }
-        if (null != message) {
-            final SystemMessageBuilder finalMessage = message;
-            DotConcurrentFactory.getInstance().getSubmitter().delay(() -> {
-                        SystemMessageEventUtil.getInstance().pushMessage(finalMessage.create(), list(user.getUserId()));
-                        Logger.info("", finalMessage.create().getMessage().toString());
-                    },
-                    3000, TimeUnit.MILLISECONDS);
-        }
-    }
+
+
 
 
 } // E:O:F:LoginServiceAPIFactory.

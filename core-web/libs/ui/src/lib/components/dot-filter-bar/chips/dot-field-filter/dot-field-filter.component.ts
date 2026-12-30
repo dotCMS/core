@@ -72,6 +72,7 @@ import { DotMessagePipe } from '../../../../dot-message/dot-message.pipe';
 import { CHIP_FILTER_LISTBOX_PT, CHIP_FILTER_POPOVER_PT } from '../../../dot-chip-filter/constants';
 import { DotChipFilterComponent } from '../../../dot-chip-filter/dot-chip-filter.component';
 import { DotFilterListItemComponent } from '../../../dot-filter-list-item/dot-filter-list-item.component';
+import { DotCloseOnFilterRequestDirective } from '../../close-on-filter-request.directive';
 import { DOT_FILTER_FACADE } from '../../filter-facade.token';
 
 /** Which control a field renders and how its value is stored. */
@@ -109,6 +110,7 @@ interface FieldFilterOption {
 @Component({
     selector: 'dot-field-filter',
     imports: [
+        DotCloseOnFilterRequestDirective,
         FormsModule,
         InputTextModule,
         ListboxModule,

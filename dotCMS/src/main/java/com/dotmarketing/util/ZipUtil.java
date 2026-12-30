@@ -136,7 +136,7 @@ public class ZipUtil {
 		ZipEntry ze = null;
 		try (ZipInputStream zin = new ZipInputStream(zipFile)) {
 			while ((ze = zin.getNextEntry()) != null) {
-				Logger.info(ZipUtil.class, "Unzipping " + ze.getName());
+				Logger.debug(ZipUtil.class, "Unzipping " + ze.getName());
 				final File newFile = new File(outputDir + File.separator + ze.getName());
 				if (newFile.getCanonicalPath().startsWith(outputDirStr)) {
 					try (OutputStream os = Files.newOutputStream(newFile.toPath())) {

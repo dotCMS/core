@@ -256,7 +256,7 @@ public final class SecurityThreatLogger {
             });
             
             Logger.debug(SecurityThreatLogger.class, 
-                "Cleaned up old rate limiting entries, remaining: " + THREAT_LOG_COUNTERS.size());
+                () -> "Cleaned up old rate limiting entries, remaining: " + THREAT_LOG_COUNTERS.size());
                 
         } catch (Exception e) {
             Logger.warn(SecurityThreatLogger.class, "Failed to cleanup rate limit entries: " + e.getMessage());

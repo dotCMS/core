@@ -25,9 +25,12 @@ import com.dotcms.rest.exception.BadRequestException;
 import com.dotcms.rest.exception.ConflictException;
 import com.dotcms.rest.exception.NotFoundException;
 import com.dotmarketing.business.APILocator;
+import com.dotmarketing.common.db.DotConnect;
+import com.dotmarketing.db.LocalTransaction;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.util.DateUtil;
 import com.dotmarketing.util.Logger;
+import com.dotmarketing.util.PortletID;
 import com.dotmarketing.util.UtilMethods;
 import com.google.common.annotations.VisibleForTesting;
 import com.liferay.portal.model.User;
@@ -72,6 +75,9 @@ import java.util.stream.Collectors;
 @Tag(name = "Publishing", description = "Push publishing job management endpoints")
 public class PublishingResource {
 
+    /** Portlets that give access to these operations: {@code publishing-queue} or {@code publishing-queue-beta}. */
+    private static final List<String> PUBLISHING_QUEUE_PORTLETS =
+            List.of(PortletID.PUBLISHING_QUEUE.toString(), PortletID.PUBLISHING_QUEUE_BETA.toString());
     private static final int DEFAULT_PAGE = 1;
     private static final int DEFAULT_PER_PAGE = 50;
     private static final int MAX_PER_PAGE = 500;
@@ -142,6 +148,8 @@ public class PublishingResource {
      *   <li>Search by name: {@code ?filter=staging}</li>
      * </ul>
      *
+     * <p>The caller needs the {@code publishing-queue} or {@code publishing-queue-beta} portlet.</p>
+     *
      * @param request   The HTTP request
      * @param response  The HTTP response
      * @param page      Page number (starts from 1, default: 1)
@@ -172,7 +180,7 @@ public class PublishingResource {
             ),
             @ApiResponse(
                     responseCode = "401",
-                    description = "Unauthorized - authentication required",
+                    description = "Unauthorized - authentication required, or no access to the Publishing Queue portlet",
                     content = @Content(mediaType = MediaType.APPLICATION_JSON)
             ),
             @ApiResponse(
@@ -222,6 +230,7 @@ public class PublishingResource {
         // Initialize request context and authenticate user
         new WebResource.InitBuilder(webResource)
                 .requiredBackendUser(true)
+                .requiredPortlet(PUBLISHING_QUEUE_PORTLETS.toArray(String[]::new))
                 .requiredFrontendUser(false)
                 .requestAndResponse(request, response)
                 .rejectWhenNoUser(true)
@@ -281,11 +290,13 @@ public class PublishingResource {
         // Contiguous-tier paging: the future block occupies [0, futureTotal), the due block
         // [futureTotal, scheduledTotal), the audit block follows. Exact offset math, no interleaving.
         final List<PublishingJobView> jobs = new ArrayList<>();
+        // Each user is named once per page, however many of its rows they pushed or created.
+        final PublishingJobsHelper.UserNames names = new PublishingJobsHelper.UserNames();
 
         if (wantsFuture && offset < futureTotal) {
             final int futureLimit = Math.min(perPage, futureTotal - offset);
             queueAPI.getScheduledBundleIds(futureLimit, offset, filter, QueuedTier.FUTURE).stream()
-                    .map(publishingJobsHelper::toScheduledJobView)
+                    .map(row -> publishingJobsHelper.toScheduledJobView(row, names))
                     .forEach(jobs::add);
         }
 
@@ -294,7 +305,7 @@ public class PublishingResource {
             final int dueLimit = Math.min(perPage - jobs.size(), dueTotal - dueOffset);
             if (dueLimit > 0) {
                 queueAPI.getScheduledBundleIds(dueLimit, dueOffset, filter, QueuedTier.DUE).stream()
-                        .map(publishingJobsHelper::toScheduledJobView)
+                        .map(row -> publishingJobsHelper.toScheduledJobView(row, names))
                         .forEach(jobs::add);
             }
         }
@@ -305,7 +316,7 @@ public class PublishingResource {
             publishAuditAPI.get().getPublishAuditStatus(
                             remaining, auditOffset, PublishingJobsHelper.ASSET_PREVIEW_LIMIT,
                             filter, auditStatusList).stream()
-                    .map(publishingJobsHelper::toPublishingJobView)
+                    .map(auditStatus -> publishingJobsHelper.toPublishingJobView(auditStatus, names))
                     .forEach(jobs::add);
         }
 
@@ -328,6 +339,8 @@ public class PublishingResource {
      *
      * <p>This endpoint provides complete environment/endpoint breakdown with individual
      * success/failure status, error messages, and stack traces for failed endpoints.</p>
+     *
+     * <p>The caller needs the {@code publishing-queue} or {@code publishing-queue-beta} portlet.</p>
      *
      * @param request   The HTTP request
      * @param response  The HTTP response
@@ -356,7 +369,7 @@ public class PublishingResource {
             ),
             @ApiResponse(
                     responseCode = "401",
-                    description = "Unauthorized - authentication required",
+                    description = "Unauthorized - authentication required, or no access to the Publishing Queue portlet",
                     content = @Content(mediaType = MediaType.APPLICATION_JSON)
             ),
             @ApiResponse(
@@ -383,11 +396,12 @@ public class PublishingResource {
                     required = true,
                     example = "01KJWNJM2C67DM56GHBJ4S7B89"
             )
-            @PathParam("bundleId") final String bundleId) throws DotPublisherException {
+            @PathParam("bundleId") final String bundleId) throws DotPublisherException, DotDataException {
 
         // Initialize request context and authenticate user
         new WebResource.InitBuilder(webResource)
                 .requiredBackendUser(true)
+                .requiredPortlet(PUBLISHING_QUEUE_PORTLETS.toArray(String[]::new))
                 .requiredFrontendUser(false)
                 .requestAndResponse(request, response)
                 .rejectWhenNoUser(true)
@@ -443,6 +457,8 @@ public class PublishingResource {
      *   <li>PUBLISHING_BUNDLE - Applying at receiver</li>
      * </ul>
      *
+     * <p>The caller needs the {@code publishing-queue} or {@code publishing-queue-beta} portlet.</p>
+     *
      * @param request   The HTTP request
      * @param response  The HTTP response
      * @param bundleId  The bundle identifier to delete
@@ -466,7 +482,7 @@ public class PublishingResource {
             ),
             @ApiResponse(
                     responseCode = "401",
-                    description = "Unauthorized - authentication required",
+                    description = "Unauthorized - authentication required, or no access to the Publishing Queue portlet",
                     content = @Content(mediaType = MediaType.APPLICATION_JSON)
             ),
             @ApiResponse(
@@ -503,6 +519,7 @@ public class PublishingResource {
         // Initialize request context and authenticate user (requires backend user)
         final InitDataObject initData = new WebResource.InitBuilder(webResource)
                 .requiredBackendUser(true)
+                .requiredPortlet(PUBLISHING_QUEUE_PORTLETS.toArray(String[]::new))
                 .requiredFrontendUser(false)
                 .requestAndResponse(request, response)
                 .rejectWhenNoUser(true)
@@ -562,6 +579,8 @@ public class PublishingResource {
      *   <li>WAITING_FOR_PUBLISHING - Already queued</li>
      * </ul>
      *
+     * <p>The caller needs the {@code publishing-queue} or {@code publishing-queue-beta} portlet.</p>
+     *
      * @param request   The HTTP request
      * @param response  The HTTP response
      * @param form      Request body containing bundleIds, forcePush, and deliveryStrategy
@@ -589,7 +608,7 @@ public class PublishingResource {
             ),
             @ApiResponse(
                     responseCode = "401",
-                    description = "Unauthorized - authentication required",
+                    description = "Unauthorized - authentication required, or no access to the Publishing Queue portlet",
                     content = @Content(mediaType = MediaType.APPLICATION_JSON)
             ),
             @ApiResponse(
@@ -620,6 +639,7 @@ public class PublishingResource {
         // Initialize request context and authenticate user
         final InitDataObject initData = new WebResource.InitBuilder(webResource)
                 .requiredBackendUser(true)
+                .requiredPortlet(PUBLISHING_QUEUE_PORTLETS.toArray(String[]::new))
                 .requiredFrontendUser(false)
                 .requestAndResponse(request, response)
                 .rejectWhenNoUser(true)
@@ -664,7 +684,7 @@ public class PublishingResource {
                         .build());
 
             } catch (final Exception e) {
-                Logger.debug(this, "Error retrying bundle " + retryBundleId + ": " + e.getMessage(), e);
+                Logger.debug(this, e, () -> "Error retrying bundle " + retryBundleId + ": " + e.getMessage());
 
                 // Build failure result
                 results.add(RetryBundleResultView.builder()
@@ -708,6 +728,11 @@ public class PublishingResource {
      * <p>All dates must be in ISO 8601 format with timezone offset:
      * {@code YYYY-MM-DDTHH:mm:ss±HH:MM} (e.g., {@code 2025-03-15T14:30:00-05:00})</p>
      *
+     * <p>The caller needs the {@code publishing-queue} or {@code publishing-queue-beta} portlet.
+     * The filter key must name an existing push publishing filter (400 otherwise), and a bundle
+     * can be pushed only once: pushing one that is already Scheduled or has a publishing status
+     * returns 409.</p>
+     *
      * @param request   The HTTP request
      * @param response  The HTTP response
      * @param bundleId  The existing bundle identifier
@@ -717,7 +742,7 @@ public class PublishingResource {
     @Operation(
             summary = "Push bundle to environments",
             description = "Queues an existing bundle for publishing to specified environments. " +
-                    "The bundle must exist and have assets already added. Supports publish, " +
+                    "The bundle must exist, have assets already added and not have been pushed yet (409 otherwise). Supports publish, " +
                     "expire, and publishexpire operations with ISO 8601 date/time format."
     )
     @ApiResponses(value = {
@@ -731,12 +756,12 @@ public class PublishingResource {
             ),
             @ApiResponse(
                     responseCode = "400",
-                    description = "Invalid request (missing required fields, invalid operation, invalid date format)",
+                    description = "Invalid request (missing required fields, invalid operation, invalid date format, unknown filterKey)",
                     content = @Content(mediaType = MediaType.APPLICATION_JSON)
             ),
             @ApiResponse(
                     responseCode = "401",
-                    description = "Unauthorized - authentication required",
+                    description = "Unauthorized - authentication required, or no access to the Publishing Queue portlet",
                     content = @Content(mediaType = MediaType.APPLICATION_JSON)
             ),
             @ApiResponse(
@@ -747,6 +772,11 @@ public class PublishingResource {
             @ApiResponse(
                     responseCode = "404",
                     description = "Bundle or environment not found",
+                    content = @Content(mediaType = MediaType.APPLICATION_JSON)
+            ),
+            @ApiResponse(
+                    responseCode = "409",
+                    description = "Bundle has already been pushed (it is Scheduled or has a publishing status)",
                     content = @Content(mediaType = MediaType.APPLICATION_JSON)
             )
     })
@@ -778,6 +808,7 @@ public class PublishingResource {
         // 1. Authenticate backend user
         final InitDataObject initData = new WebResource.InitBuilder(webResource)
                 .requiredBackendUser(true)
+                .requiredPortlet(PUBLISHING_QUEUE_PORTLETS.toArray(String[]::new))
                 .requiredFrontendUser(false)
                 .requestAndResponse(request, response)
                 .rejectWhenNoUser(true)
@@ -811,12 +842,18 @@ public class PublishingResource {
             default:
                 break; // checkValid() already validated operation
         }
+        if (!publisherAPI.get().existsFilterDescriptor(form.getFilterKey())) {
+            throw new BadRequestException(String.format(
+                    "Invalid filterKey: '%s'. No push publishing filter has that key",
+                    form.getFilterKey()));
+        }
 
-        // 5. Get and validate bundle exists
+        // 5. Get and validate bundle exists, and that it has not been pushed yet
         final Bundle bundle = bundleAPI.get().getBundleById(bundleId);
         if (bundle == null) {
             throw new NotFoundException(String.format("Bundle not found: %s", bundleId));
         }
+        checkNotPushedYet(bundle);
 
         // 6. Validate environments and permissions
         final List<Environment> validEnvs = publishingJobsHelper.validateEnvironmentPermissions(
@@ -825,38 +862,63 @@ public class PublishingResource {
             throw new NotFoundException("No valid environments found or user lacks permission");
         }
 
-        // 7. Get filter and extract forcePush (falls back to default filter if not found)
+        // 7. Get filter (its existence was checked in step 4) and extract forcePush
         final FilterDescriptor filter = publisherAPI.get().getFilterDescriptorByKey(form.getFilterKey());
         final boolean forcePush = (boolean) filter.getFilters()
                 .getOrDefault(FilterDescriptor.FORCE_PUSH_KEY, false);
 
-        // 8. Update bundle with settings
-        bundle.setForcePush(forcePush);
-        bundle.setFilterKey(form.getFilterKey());
-        bundleAPI.get().saveBundleEnvironments(bundle, validEnvs);
+        // 8 and 9 run in one transaction: when the operation is refused (an asset the user may
+        // not schedule for expiration), the bundle's environments and dates stay as they were.
+        // The bundle row is locked first and the check repeated, so of two pushes of the same
+        // bundle arriving together the second waits for the first and then gets a 409
+        final Date publishOn = publishDate;
+        final Date expireOn = expireDate;
+        try {
+            LocalTransaction.wrapReturn(() -> {
+                lockBundle(bundleId);
+                // a delete may have removed the bundle since it was first read
+                final Bundle lockedBundle = bundleAPI.get().getBundleById(bundleId);
+                if (lockedBundle == null) {
+                    throw new NotFoundException(String.format("Bundle not found: %s", bundleId));
+                }
+                checkNotPushedYet(lockedBundle);
 
-        // 9. Execute operation based on type (dates already parsed in step 4)
-        switch (operation) {
-            case "publish":
-                bundle.setPublishDate(publishDate);
-                bundleAPI.get().updateBundle(bundle);
-                publisherQueueAPI.get().publishBundleAssets(bundleId, publishDate);
-                break;
-            case "expire":
-                bundle.setExpireDate(expireDate);
-                bundleAPI.get().updateBundle(bundle);
-                publisherQueueAPI.get().unpublishBundleAssets(bundleId, expireDate);
-                break;
-            case "publishexpire":
-                bundle.setPublishDate(publishDate);
-                bundle.setExpireDate(expireDate);
-                bundleAPI.get().updateBundle(bundle);
-                publisherQueueAPI.get().publishAndExpireBundleAssets(bundleId, publishDate, expireDate, user);
-                break;
-            default:
-                throw new BadRequestException(String.format(
-                        "Invalid operation: '%s'. Valid values: publish, expire, publishexpire",
-                        form.getOperation()));
+                // 8. Update bundle with settings. The filter's own key is saved, since the lookup ignores case.
+                // The copy read under the lock is saved, so a change committed before it is kept.
+                lockedBundle.setForcePush(forcePush);
+                lockedBundle.setFilterKey(filter.getKey());
+                lockedBundle.setPushedBy(user.getUserId());
+                bundleAPI.get().saveBundleEnvironments(lockedBundle, validEnvs);
+
+                // 9. Execute operation based on type (dates already parsed in step 4)
+                switch (operation) {
+                    case "publish":
+                        lockedBundle.setPublishDate(publishOn);
+                        bundleAPI.get().updateBundle(lockedBundle);
+                        publisherQueueAPI.get().publishBundleAssets(bundleId, publishOn);
+                        break;
+                    case "expire":
+                        lockedBundle.setExpireDate(expireOn);
+                        bundleAPI.get().updateBundle(lockedBundle);
+                        publisherQueueAPI.get().unpublishBundleAssets(bundleId, expireOn);
+                        break;
+                    case "publishexpire":
+                        lockedBundle.setPublishDate(publishOn);
+                        lockedBundle.setExpireDate(expireOn);
+                        bundleAPI.get().updateBundle(lockedBundle);
+                        publisherQueueAPI.get().publishAndExpireBundleAssets(bundleId, publishOn, expireOn, user);
+                        break;
+                    default:
+                        throw new BadRequestException(String.format(
+                                "Invalid operation: '%s'. Valid values: publish, expire, publishexpire",
+                                form.getOperation()));
+                }
+                return null;
+            });
+        } catch (final DotDataException | DotPublisherException | RuntimeException e) {
+            throw e;
+        } catch (final Exception e) {
+            throw new DotDataException(e.getMessage(), e);
         }
 
         // 10. Fire publisher queue immediately (2-second delay for responsive UX)
@@ -873,13 +935,50 @@ public class PublishingResource {
                 .publishDate(form.getPublishDate())
                 .expireDate(form.getExpireDate())
                 .environments(validEnvIds)
-                .filterKey(form.getFilterKey())
+                .filterKey(filter.getKey())
                 .build();
 
         Logger.info(this, String.format("Pushed bundle '%s' to %d environment(s) by user '%s'",
                 bundleId, validEnvs.size(), user.getUserId()));
 
         return new ResponseEntityPushBundleResultView(result);
+    }
+
+    /**
+     * Locks the bundle's row until the current transaction ends, so that concurrent pushes of the
+     * same bundle run one after the other.
+     *
+     * @param bundleId the bundle about to be pushed
+     * @throws DotDataException if the row cannot be locked
+     */
+    private static void lockBundle(final String bundleId) throws DotDataException {
+        // nosemgrep: gitlab.find_sec_bugs.CUSTOM_INJECTION-2 -- static SQL, the id is a bound parameter
+        new DotConnect()
+                .setSQL("SELECT id FROM publishing_bundle WHERE id = ? FOR UPDATE")
+                .addParam(bundleId)
+                .loadResults();
+    }
+
+    /**
+     * Refuses to push a bundle again once it has been pushed. A second push would attach its
+     * environments a second time and, for Publish &amp; Expire, create another expire bundle.
+     * A bundle counts as pushed when it has a publish or expire date, when any of its queued
+     * assets has a publish date (Scheduled), or when it has a publishing status.
+     *
+     * @param bundle the {@link Bundle} about to be pushed
+     * @throws ConflictException if the bundle has already been pushed
+     */
+    private void checkNotPushedYet(final Bundle bundle) throws DotPublisherException {
+        final String bundleId = bundle.getId();
+        final PublishAuditStatus auditStatus = publishAuditAPI.get().getPublishAuditStatus(bundleId);
+        final boolean scheduled = publisherQueueAPI.get().getQueueElementsByBundleId(bundleId).stream()
+                .anyMatch(element -> element.getPublishDate() != null);
+        if (auditStatus != null || scheduled
+                || bundle.getPublishDate() != null || bundle.getExpireDate() != null) {
+            throw new ConflictException(String.format(
+                    "Bundle '%s' has already been pushed (%s). Only a bundle that has not been sent can be pushed",
+                    bundleId, auditStatus != null ? auditStatus.getStatus() : Status.SCHEDULED));
+        }
     }
 
     /**
@@ -901,6 +1000,8 @@ public class PublishingResource {
      *   <li>SENDING_TO_ENDPOINTS - Transmitting to targets</li>
      *   <li>PUBLISHING_BUNDLE - Applying at receiver</li>
      * </ul>
+     *
+     * <p>The caller needs the {@code publishing-queue} or {@code publishing-queue-beta} portlet.</p>
      *
      * @param request  The HTTP request
      * @param response The HTTP response
@@ -933,7 +1034,7 @@ public class PublishingResource {
             ),
             @ApiResponse(
                     responseCode = "401",
-                    description = "Unauthorized - authentication required",
+                    description = "Unauthorized - authentication required, or no access to the Publishing Queue portlet",
                     content = @Content(mediaType = MediaType.APPLICATION_JSON)
             ),
             @ApiResponse(
@@ -967,6 +1068,7 @@ public class PublishingResource {
         // Initialize request context and authenticate user (requires backend user)
         final InitDataObject initData = new WebResource.InitBuilder(webResource)
                 .requiredBackendUser(true)
+                .requiredPortlet(PUBLISHING_QUEUE_PORTLETS.toArray(String[]::new))
                 .requiredFrontendUser(false)
                 .requestAndResponse(request, response)
                 .rejectWhenNoUser(true)

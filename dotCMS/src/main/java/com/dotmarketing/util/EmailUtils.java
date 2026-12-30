@@ -6,19 +6,28 @@
 package com.dotmarketing.util;
 
 import com.dotcms.rest.api.v1.system.ConfigurationHelper;
+import com.dotcms.util.MimeTypeUtils;
 import com.dotmarketing.business.APILocator;
+import com.dotmarketing.exception.DotDataException;
+import com.dotmarketing.exception.DotSecurityException;
 import com.dotmarketing.portlets.structure.model.Field;
 import com.dotmarketing.portlets.structure.model.Structure;
 import com.google.common.annotations.VisibleForTesting;
+import com.liferay.portal.language.LanguageException;
+import com.liferay.portal.language.LanguageUtil;
 import com.liferay.portal.model.Company;
 import com.liferay.portal.model.User;
 import com.liferay.util.StringPool;
+import com.liferay.util.Xss;
 import com.sun.mail.pop3.POP3SSLStore;
 import io.vavr.Tuple2;
 import org.apache.velocity.context.Context;
+import org.jsoup.Jsoup;
+import org.jsoup.nodes.Element;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.text.SimpleDateFormat;
@@ -27,9 +36,12 @@ import java.util.Date;
 import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
 import javax.activation.DataHandler;
+import javax.activation.DataSource;
 import javax.mail.BodyPart;
 import javax.mail.FetchProfile;
 import javax.mail.Flags.Flag;
@@ -42,6 +54,7 @@ import javax.mail.Session;
 import javax.mail.Store;
 import javax.mail.URLName;
 import javax.mail.internet.MimeMultipart;
+import javax.mail.util.ByteArrayDataSource;
 
 /**
  * @author will
@@ -52,14 +65,28 @@ import javax.mail.internet.MimeMultipart;
  *
  */
 public class EmailUtils {
-   
+
+	private static final int MAX_EMAIL_LOGO_BYTES = 2 * 1024 * 1024;
+	private static final Set<String> EMAIL_LOGO_TYPES =
+			Set.of("image/png", "image/jpeg", "image/gif", "image/webp", "image/svg+xml");
+	private static final String EMAIL_LOGO_CID = "logo@dotcms";
+	private static final String ACTION_STYLE = "display:inline-block;padding:12px 24px;background-color:#2a2941;"
+			+ "color:#ffffff;border-radius:3px;font-size:14px;text-decoration:none";
+	private static final String ACTION_ROW_STYLE = "margin:20px 0;text-align:center";
+
 	@SuppressWarnings({ "unchecked"})
 
 	// Use a MailerWrapperFactory to create Mailer instances.
 	private static MailerWrapperFactory mailerFactory = new MailerWrapperFactoryImpl();
 
+	/**
+	 * Replaces the factory that creates the mailers used by {@link #sendMail}. Meant for tests that
+	 * need to capture outgoing mail; pass {@code new MailerWrapperFactoryImpl()} to restore the default.
+	 *
+	 * @param factory the factory that creates the mailers
+	 */
 	@VisibleForTesting
-	static void setMailerWrapperFactory(MailerWrapperFactory factory) {
+	public static void setMailerWrapperFactory(MailerWrapperFactory factory) {
 		mailerFactory = factory;
 	}
 
@@ -440,15 +467,116 @@ public class EmailUtils {
 		return subject;
 	}
 
-	public static void sendMail(final User user, final Company company, final String subject, final String body) {
+	public static void sendResetPassword(final User user, final Company company, final Locale locale,
+			final String url) throws LanguageException {
+		final String subject = LanguageUtil.get(locale, "reset-password-email-subject");
+		final DataSource logo = readEmailLogo();
+		final String body = resetPasswordBody(locale, url);
+		sendMail(user, company, subject, formatEmail(locale, subject, logo, body), logo);
+	}
 
+	public static void setTestEmailBody(final Mailer mail, final String adminUrl) {
+		final String message = "This email was successfully sent by dotCMS.";
+		final String body = """
+				<p>%s</p>
+				<p style="%s"><a href="%s" style="%s">Open dotCMS Admin</a></p>
+				""".formatted(message, ACTION_ROW_STYLE, Xss.escapeHTMLAttrib(adminUrl), ACTION_STYLE);
+		final DataSource logo = readEmailLogo();
+
+		mail.setTextBody(message + "\n\n" + adminUrl);
+		final String html = formatEmail(Locale.ENGLISH, "dotCMS Test Email", logo, body);
+		if (logo == null) {
+			mail.setHTMLBody(html);
+		} else {
+			mail.setHTMLBody(html, EMAIL_LOGO_CID, logo);
+		}
+	}
+
+	private static DataSource readEmailLogo() {
+		// Missing branding must not prevent email delivery.
+		try {
+			final File logo = APILocator.getCompanyAPI().getLoginLogoFile().orElse(null);
+			return logo == null ? null : logoDataSource(logo);
+		} catch (DotDataException | DotSecurityException | IOException | RuntimeException e) {
+			Logger.warn(EmailUtils.class, "Unable to read the configured login logo for email", e);
+			return null;
+		}
+	}
+
+	private static DataSource logoDataSource(final File logo) throws IOException {
+		try (InputStream input = Files.newInputStream(logo.toPath())) {
+			final byte[] bytes = input.readNBytes(MAX_EMAIL_LOGO_BYTES + 1);
+			if (bytes.length == 0 || bytes.length > MAX_EMAIL_LOGO_BYTES) {
+				return null;
+			}
+
+			final String mimeType = MimeTypeUtils.getMimeType(logo);
+			return EMAIL_LOGO_TYPES.contains(mimeType) ? new ByteArrayDataSource(bytes, mimeType) : null;
+		}
+	}
+
+	private static String resetPasswordBody(final Locale locale, final String url) throws LanguageException {
+		// Keep the existing localized instructions and style only the reset link.
+		final Element body = Jsoup.parse(LanguageUtil.format(
+				locale, "reset-password-email-body", Xss.escapeHTMLAttrib(url), false)).body();
+		for (final Element link : body.select("a[href]")) {
+			if (url.equals(link.attr("href"))) {
+				link.text(LanguageUtil.get(locale, "reset-password"));
+				link.attr("style", ACTION_STYLE);
+				final Element paragraph = link.parent();
+				if (paragraph != null && "p".equals(paragraph.tagName())) {
+					paragraph.attr("style", ACTION_ROW_STYLE);
+				}
+			}
+		}
+		return body.html();
+	}
+
+	private static String formatEmail(final Locale locale, final String subject, final DataSource logo,
+			final String body) {
+		final String header = logo == null ? "dotCMS"
+				: "<img src=\"cid:" + EMAIL_LOGO_CID
+						+ "\" width=\"128\" alt=\"dotCMS\" style=\"display:block;border:0;height:auto\">";
+		return """
+				<!doctype html>
+				<html lang="%s">
+				<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>
+				<body style="margin:0;background-color:#f5f8fa">
+				<table role="presentation" width="100%%" cellspacing="0" cellpadding="0" bgcolor="#f5f8fa">
+				  <tr><td align="center" style="padding:20px 12px">
+				    <table role="presentation" width="100%%" cellspacing="0" cellpadding="0" bgcolor="#ffffff"
+				           style="max-width:660px;font-family:Helvetica Neue,Helvetica,Arial,sans-serif;color:#425b76">
+				      <tr><td bgcolor="#eeeeee" style="padding:20px">%s</td></tr>
+				      <tr><td style="padding:40px 32px;font-size:16px;line-height:1.5">
+				        <h1 style="margin:0 0 20px;text-align:center;font-size:24px;font-weight:600">%s</h1>
+				        %s
+				      </td></tr>
+				    </table>
+				  </td></tr>
+				</table>
+				</body>
+				</html>
+				""".formatted(Xss.escapeHTMLAttrib(locale.toLanguageTag()), header,
+				Xss.escapeHTMLAttrib(subject), body);
+	}
+
+	public static void sendMail(final User user, final Company company, final String subject, final String body) {
+		sendMail(user, company, subject, body, null);
+	}
+
+	private static void sendMail(final User user, final Company company, final String subject, final String body,
+			final DataSource logo) {
 		final ConfigurationHelper helper = ConfigurationHelper.INSTANCE;
 
 		final MailerWrapper mailer = mailerFactory.createMailer();
 		mailer.setToEmail(user.getEmailAddress());
 		mailer.setToName(user.getFullName());
 		mailer.setSubject(subject);
-		mailer.setHTMLBody(body);
+		if (logo == null) {
+			mailer.setHTMLBody(body);
+		} else {
+			mailer.setHTMLBody(body, EMAIL_LOGO_CID, logo);
+		}
 
 		final Tuple2<String, String> mailAndSender = helper.parseMailAndSender(company.getEmailAddress());
 		mailer.setFromEmail(mailAndSender._1);

@@ -1,13 +1,16 @@
 import { createServiceFactory, mockProvider, SpectatorService } from '@openng/spectator/vitest';
+import { of } from 'rxjs';
 import { Mocked, vi } from 'vitest';
 
 import { signal } from '@angular/core';
 
-import { DotCMSContentTypeField } from '@dotcms/dotcms-models';
+import { DotCMSContentType, DotCMSContentTypeField } from '@dotcms/dotcms-models';
 import { DOT_FIELD_FILTER_HOST, DotFieldFilterHost } from '@dotcms/ui';
 
 import { provideContentDriveFieldFilterHost } from './content-drive-field-filter-host';
 import { DotContentDriveStore } from './dot-content-drive.store';
+
+import { DOT_CONTENT_TYPE_CHECK_STATUS } from '../shared/models';
 
 const field = (overrides: Partial<DotCMSContentTypeField> = {}): DotCMSContentTypeField =>
     ({
@@ -36,6 +39,7 @@ describe('provideContentDriveFieldFilterHost', () => {
             | 'setUserSearchableFields'
             | 'setShowInListFields'
             | 'clearUserSearchableFilters'
+            | 'checkContentType'
         >
     >;
 
@@ -51,7 +55,8 @@ describe('provideContentDriveFieldFilterHost', () => {
                 addUserSearchableField: vi.fn(),
                 setUserSearchableFields: vi.fn(),
                 setShowInListFields: vi.fn(),
-                clearUserSearchableFilters: vi.fn()
+                clearUserSearchableFilters: vi.fn(),
+                checkContentType: vi.fn()
             })
         ]
     });
@@ -72,6 +77,53 @@ describe('provideContentDriveFieldFilterHost', () => {
 
         expect(host.$activeFields()).toEqual(['body']);
         expect(host.$fields()).toEqual([expect.objectContaining({ variable: 'body' })]);
+    });
+
+    // The store asks for each type once; the field filters reuse that answer (#38089).
+    describe('the content type', () => {
+        const BLOG = { variable: 'Blog', fields: [field()] } as DotCMSContentType;
+
+        it("should hand over the store's answer", () => {
+            store.checkContentType.mockReturnValue(
+                of({
+                    status: DOT_CONTENT_TYPE_CHECK_STATUS.FOUND,
+                    contentType: BLOG,
+                    permissions: []
+                })
+            );
+            const next = vi.fn();
+
+            host.getContentType?.('Blog').subscribe({ next });
+
+            expect(store.checkContentType).toHaveBeenCalledWith('Blog');
+            expect(next).toHaveBeenCalledWith(BLOG);
+        });
+
+        // A type that does not exist is about to be dropped from the filter, which is not an
+        // error to report: it simply has no fields (FR-008c).
+        it('should give a type that does not exist no fields, without an error', () => {
+            store.checkContentType.mockReturnValue(
+                of({ status: DOT_CONTENT_TYPE_CHECK_STATUS.MISSING })
+            );
+            const next = vi.fn();
+            const error = vi.fn();
+
+            host.getContentType?.('Blog').subscribe({ next, error });
+
+            expect(next).toHaveBeenCalledWith(expect.objectContaining({ fields: [] }));
+            expect(error).not.toHaveBeenCalled();
+        });
+
+        it('should error when the type could not be checked', () => {
+            store.checkContentType.mockReturnValue(
+                of({ status: DOT_CONTENT_TYPE_CHECK_STATUS.FAILED })
+            );
+            const error = vi.fn();
+
+            host.getContentType?.('Blog').subscribe({ error });
+
+            expect(error).toHaveBeenCalled();
+        });
     });
 
     it('should add a chip through the store', () => {
@@ -97,7 +149,13 @@ describe('provideContentDriveFieldFilterHost', () => {
         it('should hand the eligible fields to the chips', () => {
             host.setFields({ eligible, all });
 
-            expect(store.setUserSearchableFields).toHaveBeenCalledWith(eligible);
+            expect(store.setUserSearchableFields).toHaveBeenCalledWith(eligible, true);
+        });
+
+        it('should tell the store the fetch worked when the type has no eligible field', () => {
+            host.setFields({ eligible: [], all });
+
+            expect(store.setUserSearchableFields).toHaveBeenCalledWith([], true);
         });
 
         it('should mine the raw list for the results table Show In List columns', () => {
@@ -112,10 +170,10 @@ describe('provideContentDriveFieldFilterHost', () => {
             ]);
         });
 
-        it('should clear both when the fetch produced nothing', () => {
+        it('should clear both, as a fetch that did not work, when the fetch produced nothing', () => {
             host.setFields({ eligible: [], all: [] });
 
-            expect(store.setUserSearchableFields).toHaveBeenCalledWith([]);
+            expect(store.setUserSearchableFields).toHaveBeenCalledWith([], false);
             expect(store.setShowInListFields).toHaveBeenCalledWith([]);
         });
     });

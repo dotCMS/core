@@ -15,7 +15,7 @@ const messages = new MockDotMessageService({
     'configuration.section.locale': 'Locale',
     'configuration.action-bar.restore-defaults': 'Restore Defaults',
     'configuration.action-bar.cancel': 'Cancel',
-    'configuration.action-bar.save': 'Save Changes'
+    'configuration.action-bar.save': 'Save'
 });
 
 describe('DotConfigurationActionBarComponent', () => {
@@ -91,7 +91,15 @@ describe('DotConfigurationActionBarComponent', () => {
             expect(button('configuration-action-bar-save-btn')).toBeDisabled();
         });
 
-        it('emits save when Save Changes is clicked', () => {
+        it('shows no spinner on Save while saving', () => {
+            render({ saveState: DotConfigurationSaveState.SAVING, dirty: true, canSave: false });
+
+            const saveButton = button('configuration-action-bar-save-btn');
+            expect(saveButton?.querySelector('[data-pc-section="loadingicon"]')).toBeNull();
+            expect(saveButton?.textContent).toContain('Save');
+        });
+
+        it('emits save when Save is clicked', () => {
             render({ saveState: DotConfigurationSaveState.UNSAVED, dirty: true, canSave: true });
             const spy = vi.spyOn(spectator.component.save, 'emit');
 

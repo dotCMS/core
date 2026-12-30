@@ -350,11 +350,11 @@ public class AppConfig implements Serializable {
      */
     public boolean isEnabled() {
         if (StringUtils.isBlank(providerConfig)) {
-            Logger.debug(AppConfig.class, "dotAI not enabled for host [" + host + "]: providerConfig is blank");
+            Logger.debug(AppConfig.class, () -> "dotAI not enabled for host [" + host + "]: providerConfig is blank");
             return false;
         }
         if (model == AIModel.NOOP_MODEL && imageModel == AIModel.NOOP_MODEL && embeddingsModel == AIModel.NOOP_MODEL) {
-            Logger.debug(AppConfig.class, "dotAI not enabled for host [" + host + "]: providerConfig set but no model section parsed successfully");
+            Logger.debug(AppConfig.class, () -> "dotAI not enabled for host [" + host + "]: providerConfig set but no model section parsed successfully");
             return false;
         }
         return true;

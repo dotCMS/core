@@ -25,6 +25,7 @@ This GitHub Action sets up and runs a Maven job with extensive configuration opt
 | `cache-sonar` | Cache the SonarQube files | No | `false` |
 | `dotcms-license` | The license key for dotCMS | No | `''` |
 | `artifacts-from` | Download artifacts from a previous job | No | `''` |
+| `needs-maven-repo` | Restore the dependency cache and download the `maven-repo` artifact (the dotCMS build). Turn off for suites that depend on none of it (Postman, E2E); they get a small plugin cache instead | No | `true` |
 | `github-token` | GitHub token for authentication | Yes | - |
 | `restore-classes` | Restore build classes | No | `false` |
 | `stage-name` | Stage name for the build | Yes | - |
@@ -63,6 +64,19 @@ To use this action in your workflow, add the following step:
 6. Handle Docker image generation (if required)
 7. Persist artifacts and update caches
 8. Generate build reports and test results
+
+## PR Docker bases
+
+[Prepare PR Docker bases](../../../workflows/cicd_prepare-pr-docker-bases.yml)
+runs on the default branch daily and when the image inputs change. To refill an
+evicted cache, run it manually on `main`. Only this workflow uses
+`DOCKER_USERNAME` and `DOCKER_READ_ONLY_TOKEN` to pull the public Java and
+Ubuntu bases. Compare its image IDs with **Load prepared Docker bases** in the
+PR build.
+
+Same-repository PRs restore the archive only for the matching runner architecture,
+SDKMAN configuration and Dockerfile. Forks, Java overrides, misses and archives
+older than two days use normal pulls. No login is added to PR builds.
 
 ## Example Workflow
 

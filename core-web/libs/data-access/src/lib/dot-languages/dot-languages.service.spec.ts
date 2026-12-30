@@ -19,6 +19,11 @@ describe('DotLanguagesService', () => {
         spectator.expectOne(LANGUAGE_API_URL_WITH_VARS, HttpMethod.GET);
     });
 
+    it('should list Languages without counting their variables', () => {
+        spectator.service.list().subscribe();
+        spectator.expectOne(LANGUAGE_API_URL, HttpMethod.GET);
+    });
+
     it('should get Languages by content indode', () => {
         const contentInode = '2';
         spectator.service.get(contentInode).subscribe();

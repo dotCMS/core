@@ -1,0 +1,9 @@
+@let origin = $origin();
+@if (origin.direction) {
+    <p-tag
+        [value]="'publishing-queue.direction.' + origin.direction | dm"
+        [severity]="$tagSeverity()"
+        data-testid="pq-bundles-direction" />
+}
+<!-- The column clips long hosts and names; the title keeps the whole text readable (FR-045). -->
+<span class="truncate" [title]="$text()" data-testid="pq-pushed-by-text">{{ $text() }}</span>

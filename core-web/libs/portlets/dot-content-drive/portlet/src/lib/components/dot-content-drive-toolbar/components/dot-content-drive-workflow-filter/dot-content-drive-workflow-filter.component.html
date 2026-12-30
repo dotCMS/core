@@ -5,7 +5,7 @@
     (removed)="onClearAll()"
     data-testid="workflow-filter-chip" />
 
-<p-popover #popover styleClass="dot-popover-flush">
+<p-popover dotCloseOnFilterRequest #popover styleClass="dot-popover-flush">
     <div
         class="grid w-160 grid-cols-[repeat(2,1fr)] grid-rows-[minmax(0,1fr)] overflow-hidden"
         [style.height]="LISTBOX_SCROLL_HEIGHT"
@@ -15,13 +15,13 @@
             <div class="px-4 py-3 text-xs font-bold tracking-wide text-slate-500 uppercase">
                 {{ 'content-drive.workflow-filter.column.scheme' | dm }}
             </div>
-            @if ($state.loadingSchemes()) {
+            @if ($loadingSchemes()) {
                 <div
                     class="flex flex-1 items-center justify-center text-slate-500"
                     data-testid="workflow-scheme-loading">
                     <i class="pi pi-spin pi-spinner text-2xl"></i>
                 </div>
-            } @else if (!$state.schemes().length) {
+            } @else if (!$schemes().length) {
                 <div
                     class="flex flex-1 flex-col items-center justify-center gap-2 px-4 text-center text-slate-500"
                     data-testid="workflow-scheme-empty">
@@ -33,7 +33,7 @@
             } @else {
                 <p-listbox
                     class="min-h-0 flex-1"
-                    [options]="$state.schemes()"
+                    [options]="$schemes()"
                     [ngModel]="$focusedScheme()"
                     (ngModelChange)="onFocusChange($event)"
                     [ngModelOptions]="{ standalone: true }"

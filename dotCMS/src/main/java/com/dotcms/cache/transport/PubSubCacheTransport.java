@@ -228,7 +228,7 @@ public class PubSubCacheTransport implements CacheTransport {
     @Override
     public void testCluster() throws CacheTransportException {
 
-        Logger.info(this.getClass(), "Sending PING to cluster ");
+        Logger.debug(this.getClass(), "Sending PING to cluster ");
         final DotPubSubEvent event = new DotPubSubEvent.Builder().withType(CacheTransportTopic.CacheEventType.PING.name())
                         .withTopic(this.topic)
 

@@ -11,7 +11,7 @@ public class TimeUtil {
 
         int addedTime = 0;
         while (addedTime<maxTime) {
-            Logger.info(TimeUtil.class, "addedTime: " + addedTime);
+            Logger.debug(TimeUtil.class, "addedTime: " + addedTime);
             if (breakCondition.get()) {
                 break;
             }

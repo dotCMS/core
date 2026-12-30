@@ -1,15 +1,23 @@
 package com.dotcms.company;
 
+import com.dotcms.business.CloseDBIfOpened;
 import com.dotcms.business.WrapInTransaction;
+import com.dotcms.contenttype.model.field.BinaryField;
+import com.dotcms.contenttype.model.field.Field;
 import com.dotcms.system.event.local.business.LocalSystemEventsAPI;
 import com.dotcms.system.event.local.type.security.CompanyKeyResetEvent;
+import com.dotcms.uuid.shorty.ShortType;
+import com.dotcms.variant.VariantAPI;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.db.HibernateUtil;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotRuntimeException;
 import com.dotmarketing.exception.DotSecurityException;
+import com.dotmarketing.portlets.contentlet.model.Contentlet;
+import com.dotmarketing.portlets.contentlet.model.ContentletVersionInfo;
 import com.dotmarketing.util.CompanyUtils;
 import com.dotmarketing.util.Config;
+import com.dotmarketing.util.UtilMethods;
 import com.google.common.annotations.VisibleForTesting;
 import com.liferay.portal.PortalException;
 import com.liferay.portal.SystemException;
@@ -23,10 +31,15 @@ import com.liferay.util.Base64;
 import com.liferay.util.Encryptor;
 import com.liferay.util.EncryptorException;
 import java.io.File;
+import java.io.IOException;
 import java.io.Serializable;
+import java.net.URI;
 import java.security.Key;
 import java.text.MessageFormat;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
+import java.util.StringTokenizer;
 import javax.servlet.ServletContext;
 import javax.servlet.http.HttpServletRequest;
 
@@ -158,6 +171,52 @@ public class CompanyAPIFactory implements Serializable {
             }
 
             return logoPath;
+        }
+
+        @Override
+        @CloseDBIfOpened
+        public Optional<File> getLoginLogoFile() throws DotDataException, DotSecurityException, IOException {
+            final Optional<String> logoPath = CompanyLogoPath.forwardPath(getDefaultCompany().getCity());
+            if (logoPath.isEmpty()) {
+                return Optional.empty();
+            }
+
+            final StringTokenizer tokens = new StringTokenizer(URI.create(logoPath.get()).getPath(), "/");
+            tokens.nextToken(); // dA
+            final var shorty = APILocator.getShortyAPI().getShorty(tokens.nextToken()).orElse(null);
+            if (shorty == null || (shorty.type != ShortType.IDENTIFIER && shorty.type != ShortType.INODE)) {
+                return Optional.empty();
+            }
+
+            // Email must not expose private or unpublished binaries.
+            final String variant = VariantAPI.DEFAULT_VARIANT.name();
+            final String inode = shorty.type == ShortType.INODE ? shorty.longId
+                    : APILocator.getVersionableAPI().findContentletVersionInfos(shorty.longId, variant)
+                            .stream()
+                            .filter(info -> !info.isDeleted() && UtilMethods.isSet(info.getLiveInode()))
+                            .min(Comparator.comparingLong(ContentletVersionInfo::getLang))
+                            .map(ContentletVersionInfo::getLiveInode)
+                            .orElse(null);
+            if (inode == null) {
+                return Optional.empty();
+            }
+
+            final User anonymous = APILocator.getUserAPI().getAnonymousUser();
+            final Contentlet logo = APILocator.getContentletAPI().find(inode, anonymous, true);
+            if (logo == null || !variant.equals(logo.getVariantId())
+                    || (shorty.type == ShortType.INODE && (!logo.isLive() || logo.isArchived()))) {
+                return Optional.empty();
+            }
+
+            final Field field = tokens.hasMoreTokens()
+                    ? logo.getContentType().fieldMap().get(tokens.nextToken()) : null;
+            final String fieldName = field instanceof BinaryField ? field.variable()
+                    : logo.getContentType().fields().stream()
+                            .filter(BinaryField.class::isInstance)
+                            .map(Field::variable)
+                            .findFirst()
+                            .orElse(null);
+            return fieldName == null ? Optional.empty() : Optional.ofNullable(logo.getBinary(fieldName));
         }
 
         @Override

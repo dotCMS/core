@@ -16,6 +16,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.mockingDetails;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
@@ -971,7 +972,14 @@ public class JobQueueManagerAPITest {
                 });
 
         // Verify the job was not retried
-        verify(mockRetryStrategy, times(1)).shouldRetry(any(), any());
+        try {
+            verify(mockRetryStrategy, times(1)).shouldRetry(any(), any());
+        } catch (AssertionError e) {
+            throw new AssertionError(String.format("Expected one retry decision for job123, "
+                    + "job state=%s, shouldRetry invocations=%s, process invocations=%d: %s",
+                    jobState.get(), mockingDetails(mockRetryStrategy).getInvocations(),
+                    mockingDetails(mockJobProcessor).getInvocations().size(), e.getMessage()), e);
+        }
         verify(mockJobQueue, times(1)).putJobBackInQueue(any());
 
         // Capture and verify the error details

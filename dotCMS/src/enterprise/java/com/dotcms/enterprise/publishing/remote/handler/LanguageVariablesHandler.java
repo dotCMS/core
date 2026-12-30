@@ -105,11 +105,11 @@ public class LanguageVariablesHandler implements IHandler {
 	}
 
 	private void removeLanguageKeys(String languageCode, String countryCode){
-		Logger.debug(this, "BEGIN: Remove Language Key: languageCode: " + languageCode + ", countryCode: " + countryCode);
+		Logger.debug(this, () -> "BEGIN: Remove Language Key: languageCode: " + languageCode + ", countryCode: " + countryCode);
 		DotCacheAdministrator cache = CacheLocator.getCacheAdministrator();
         String languageKey = CacheLocator.getLanguageCache().getPrimaryGroup() + "_Keys_" + (countryCode != null?languageCode + "_" + countryCode:languageCode);
         cache.remove(languageKey, CacheLocator.getLanguageCache().getPrimaryGroup());
-        Logger.debug(this, "END:   Remove Language Key: languageCode: " + languageCode + ", countryCode: " + countryCode);
+        Logger.debug(this, () -> "END:   Remove Language Key: languageCode: " + languageCode + ", countryCode: " + countryCode);
 	}
 
 	/**

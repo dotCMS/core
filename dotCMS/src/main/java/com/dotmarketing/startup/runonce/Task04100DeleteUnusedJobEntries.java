@@ -77,7 +77,7 @@ public class Task04100DeleteUnusedJobEntries extends AbstractJDBCStartupTask {
             sb.append(String.format(DELETE_QRTZ_EXCL_JOB, key));
         }
 
-        Logger.debug(this, "Executing delete statements: " + sb.toString());
+        Logger.debug(this, () -> "Executing delete statements: " + sb.toString());
         return sb.toString();
     }
 }

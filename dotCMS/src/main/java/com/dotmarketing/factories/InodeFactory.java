@@ -102,7 +102,7 @@ public class InodeFactory {
 
 			dh.setSQLQuery(sql);
 
-			Logger.debug(InodeFactory.class, "inode:  " + p + "\n");
+			Logger.debug(InodeFactory.class, () -> "inode:  " + p + "\n");
 
 			dh.setParam(p);
 
@@ -134,7 +134,7 @@ public class InodeFactory {
 		}else if( c.equals(Folder.class)){
 			throw new DotStateException("You should use the FolderAPI to get folder information");
 		}else if(c.equals(Inode.class)){
-			Logger.debug(InodeFactory.class, "You should not send Inode.class to getInode.  Send the extending class instead (inode:" + x + ")" );
+			Logger.debug(InodeFactory.class, () -> "You should not send Inode.class to getInode.  Send the extending class instead (inode:" + x + ")" );
 			//Thread.dumpStack();
 			DotConnect dc = new DotConnect();
 			dc.setSQL("select type from inode where inode = ?");
@@ -149,12 +149,12 @@ public class InodeFactory {
 					c = InodeUtils.getClassByDBType(type);
 				}
 				else{
-					Logger.debug(InodeFactory.class,  x + " is not an Inode " );
+					Logger.debug(InodeFactory.class,  () -> x + " is not an Inode " );
 					return new Inode();
 				}
 			} catch (DotDataException e) {
 				// this is not an INODE
-				Logger.debug(InodeFactory.class,  x + " is not an Inode", e );
+				Logger.debug(InodeFactory.class,  e, () -> x + " is not an Inode" );
 				return new Inode();
 			}
 		}

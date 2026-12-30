@@ -60,7 +60,7 @@ public class CleanAssetsJobProcessor implements JobProcessor, Cancellable {
         SecurityLogger.logInfo(this.getClass(), String.format(
                 "User '%s' running clean orphan assets (jobId=%s) from ip: %s",
                 userId, job.id(), remoteAddr));
-        Logger.info(this, String.format(
+        Logger.debug(this, () -> String.format(
                 "Executing clean-assets job %s for user %s", job.id(), userId));
 
         final String assetsPath = APILocator.getFileAssetAPI().getRealAssetsRootPath();

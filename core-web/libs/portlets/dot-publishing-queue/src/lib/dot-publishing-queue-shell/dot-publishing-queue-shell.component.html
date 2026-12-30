@@ -1,8 +1,11 @@
 <dot-publishing-queue-toolbar
     (uploadClick)="openUpload()"
-    (selectBundleClick)="openSelectBundle()"
+    (environmentsClick)="openEnvironments()"
     (deleteClick)="confirmDeleteBundles()" />
 
 <dot-publishing-queue-table />
 
 <p-confirmDialog [draggable]="false" [position]="'center'" styleClass="w-[500px]" />
+
+<!-- Toasts from a side panel reopened over the list, on this component's MessageService. -->
+<dot-toast position="top-right" />

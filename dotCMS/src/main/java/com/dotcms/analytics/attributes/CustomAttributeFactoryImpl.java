@@ -80,7 +80,7 @@ public class CustomAttributeFactoryImpl implements CustomAttributeFactory {
 
         final java.util.List<java.util.Map<String, Object>> rows = new DotConnect().setSQL(GET_ALL_QUERY).loadObjectResults();
 
-        Logger.info(CustomAttributeFactoryImpl.class, () -> "Retrieved " + rows.size() + " row(s) from analytic_custom_attributes");
+        Logger.debug(CustomAttributeFactoryImpl.class, () -> "Retrieved " + rows.size() + " row(s) from analytic_custom_attributes");
 
         return rows.stream()
                 .collect(Collectors.toMap(

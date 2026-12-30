@@ -1,9 +1,12 @@
 package com.dotmarketing.business;
 
+import com.dotcms.contenttype.model.field.DateTimeField;
+import com.dotcms.contenttype.model.field.Field;
 import com.dotcms.contenttype.model.type.ContentType;
 import com.dotcms.datagen.ContainerDataGen;
 import com.dotcms.datagen.ContentTypeDataGen;
 import com.dotcms.datagen.ContentletDataGen;
+import com.dotcms.datagen.FieldDataGen;
 import com.dotcms.datagen.HTMLPageDataGen;
 import com.dotcms.datagen.LanguageDataGen;
 import com.dotcms.datagen.SiteDataGen;
@@ -14,6 +17,8 @@ import com.dotcms.util.IntegrationTestInitService;
 import com.dotcms.variant.VariantAPI;
 import com.dotcms.variant.model.Variant;
 import com.dotmarketing.beans.Host;
+import com.dotmarketing.beans.Identifier;
+import com.dotmarketing.db.LocalTransaction;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotSecurityException;
 import com.dotmarketing.portlets.containers.model.Container;
@@ -27,8 +32,14 @@ import com.dotmarketing.portlets.templates.model.Template;
 import com.dotmarketing.util.Config;
 import com.liferay.portal.model.User;
 
+import java.util.Date;
 import java.util.List;
 import java.util.Random;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import graphql.Assert;
 import org.junit.BeforeClass;
@@ -583,5 +594,148 @@ public class VersionableAPITest {
 		Assert.assertFalse(myContentletIt.isWorking());
 
 		Assert.assertTrue(APILocator.getVersionableAPI().hasWorkingVersionInAnyOtherLanguage(myContentletIt, languageIt.getId()));
+	}
+
+	private static final long TEN_DAYS_MS = TimeUnit.DAYS.toMillis(10);
+
+	/**
+	 * Loads the identifier through {@link IdentifierAPI#find(String)} on a separate thread, and so
+	 * on a separate database connection, the way the reindex thread does while a publish is in
+	 * progress. That connection only sees committed rows, so when it runs inside another thread's
+	 * open transaction it puts the pre-transaction identifier into the cache.
+	 *
+	 * @param identifierId the identifier to load
+	 * @return the identifier as the other connection read (and cached) it
+	 */
+	private static Identifier loadIdentifierOnAnotherConnection(final String identifierId) throws DotDataException {
+		final ExecutorService executor = Executors.newSingleThreadExecutor();
+		try {
+			return executor.submit(() -> APILocator.getIdentifierAPI().find(identifierId))
+					.get(30, TimeUnit.SECONDS);
+		} catch (final InterruptedException e) {
+			Thread.currentThread().interrupt();
+			throw new DotDataException("Interrupted loading identifier " + identifierId, e);
+		} catch (final ExecutionException | TimeoutException e) {
+			throw new DotDataException("Could not load identifier " + identifierId + " on another connection", e);
+		} finally {
+			executor.shutdown();
+		}
+	}
+
+	/**
+	 * Inside the caller's transaction, sets the identifier's publish and expire dates the way
+	 * {@code ESContentletAPIImpl.updatePublishAndExpireDates} does during a checkin, then lets
+	 * another connection re-fill the identifier cache with the committed row. This is the window
+	 * from issue #38802: the reindex thread loading the identifier between the identifier update
+	 * and {@code setLive}/{@code removeLive}.
+	 *
+	 * @param identifierId the identifier to update
+	 * @param publishDate  the new publish date, or null
+	 * @param expireDate   the new expire date, or null
+	 */
+	private static void updateDatesAndCacheStaleIdentifier(final String identifierId,
+			final Date publishDate, final Date expireDate) throws DotDataException {
+		final Identifier identifier = APILocator.getIdentifierAPI().loadFromDb(identifierId);
+		identifier.setSysPublishDate(publishDate);
+		identifier.setSysExpireDate(expireDate);
+		APILocator.getIdentifierAPI().save(identifier);
+
+		final Identifier cachedByOtherConnection = loadIdentifierOnAnotherConnection(identifierId);
+		assertNull("precondition: the other connection must cache the identifier without the new publish date",
+				cachedByOtherConnection.getSysPublishDate());
+		assertNull("precondition: the other connection must cache the identifier without the new expire date",
+				cachedByOtherConnection.getSysExpireDate());
+	}
+
+	/**
+	 * Method to test: {@link VersionableAPI#setLive(Versionable)}
+	 * When: in one transaction the identifier gets a publish date ten days ahead, another connection
+	 * re-fills the identifier cache with the committed row (no publish date), and then setLive runs
+	 * on the working version. The steps are driven directly rather than through a checkin so the
+	 * ordering is forced instead of depending on the reindex thread's timing (issue #38802).
+	 * Should: leave the version not live, and once committed the identifier cache must return the
+	 * future publish date rather than the copy cached during the transaction.
+	 */
+	@Test
+	public void test_setLive_future_publish_date_not_live_when_identifier_cache_refilled_mid_transaction()
+			throws Exception {
+		final Field publishField = new FieldDataGen().defaultValue(null).type(DateTimeField.class).next();
+		final ContentType contentType = new ContentTypeDataGen().field(publishField)
+				.publishDateFieldVarName(publishField.variable()).nextPersisted();
+		try {
+			final Contentlet contentlet = new ContentletDataGen(contentType).nextPersisted();
+			final Date futurePublishDate = new Date(System.currentTimeMillis() + TEN_DAYS_MS);
+
+			LocalTransaction.wrap(() -> {
+				updateDatesAndCacheStaleIdentifier(contentlet.getIdentifier(), futurePublishDate, null);
+				APILocator.getVersionableAPI().setLive(contentlet);
+			});
+
+			final ContentletVersionInfo info = APILocator.getVersionableAPI()
+					.getContentletVersionInfo(contentlet.getIdentifier(), contentlet.getLanguageId())
+					.orElseThrow();
+			assertEquals(contentlet.getInode(), info.getWorkingInode());
+			assertNull("a version with a future publish date must not go live", info.getLiveInode());
+
+			final Date cachedPublishDate = APILocator.getIdentifierAPI()
+					.find(contentlet.getIdentifier()).getSysPublishDate();
+			assertNotNull("the identifier cached during the transaction must be evicted after commit",
+					cachedPublishDate);
+			assertTrue(cachedPublishDate.after(new Date()));
+		} finally {
+			ContentTypeDataGen.remove(contentType);
+		}
+	}
+
+	/**
+	 * Method to test: {@link VersionableAPI#setLive(Versionable)}
+	 * When: in one transaction the identifier gets an expire date in the past, another connection
+	 * re-fills the identifier cache with the committed row (no expire date), and then setLive runs.
+	 * Should: refuse to publish with {@link ExpiredContentletPublishStateException}.
+	 */
+	@Test
+	public void test_setLive_past_expire_date_rejected_when_identifier_cache_refilled_mid_transaction()
+			throws Exception {
+		final Field expireField = new FieldDataGen().defaultValue(null).type(DateTimeField.class).next();
+		final ContentType contentType = new ContentTypeDataGen().field(expireField)
+				.expireDateFieldVarName(expireField.variable()).nextPersisted();
+		try {
+			final Contentlet contentlet = new ContentletDataGen(contentType).nextPersisted();
+			final Date pastExpireDate = new Date(System.currentTimeMillis() - TEN_DAYS_MS);
+
+			assertThrows(ExpiredContentletPublishStateException.class, () -> LocalTransaction.wrap(() -> {
+				updateDatesAndCacheStaleIdentifier(contentlet.getIdentifier(), null, pastExpireDate);
+				APILocator.getVersionableAPI().setLive(contentlet);
+			}));
+		} finally {
+			ContentTypeDataGen.remove(contentType);
+		}
+	}
+
+	/**
+	 * Method to test: {@link VersionableAPI#removeLive(Contentlet)}
+	 * When: a live version's identifier gets an expire date ten days ahead in one transaction,
+	 * another connection re-fills the identifier cache with the committed row (no expire date),
+	 * and then removeLive runs.
+	 * Should: refuse to unpublish with {@link PublishStateException}, as it does when the expire
+	 * date is read without the concurrent cache load.
+	 */
+	@Test
+	public void test_removeLive_future_expire_date_rejected_when_identifier_cache_refilled_mid_transaction()
+			throws Exception {
+		final Field expireField = new FieldDataGen().defaultValue(null).type(DateTimeField.class).next();
+		final ContentType contentType = new ContentTypeDataGen().field(expireField)
+				.expireDateFieldVarName(expireField.variable()).nextPersisted();
+		try {
+			final Contentlet contentlet = new ContentletDataGen(contentType).nextPersistedAndPublish();
+			final Date futureExpireDate = new Date(System.currentTimeMillis() + TEN_DAYS_MS);
+
+			assertThrows(PublishStateException.class, () -> LocalTransaction.wrap(() -> {
+				updateDatesAndCacheStaleIdentifier(contentlet.getIdentifier(), null, futureExpireDate);
+				APILocator.getVersionableAPI().removeLive(contentlet);
+			}));
+		} finally {
+			ContentTypeDataGen.remove(contentType);
+		}
 	}
 }

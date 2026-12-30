@@ -66,7 +66,6 @@ import com.dotmarketing.util.PushPublishLogger;
 import com.dotmarketing.util.UtilMethods;
 import com.liferay.portal.language.LanguageException;
 import com.liferay.portal.language.LanguageUtil;
-import org.apache.commons.io.FileUtils;
 import org.apache.logging.log4j.ThreadContext;
 import org.glassfish.jersey.client.ClientProperties;
 import org.quartz.JobDetail;
@@ -82,7 +81,10 @@ import java.io.BufferedInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
@@ -122,6 +124,8 @@ public class PushPublisher extends Publisher {
 
 	private static final String BUNDLE_ID      = "BundleId";
 	private static final String ENDPOINT_NAME  = "EndpointName";
+	/** A key file larger than this is not a key, and is not read further. */
+	static final int MAX_KEY_FILE_BYTES = 64 * 1024;
 
 	@Override
 	public PublisherConfig init ( PublisherConfig config ) throws DotPublishingException {
@@ -174,8 +178,6 @@ public class PushPublisher extends Publisher {
 			//Updating audit table
 			currentStatusHistory = pubAuditAPI.getPublishAuditStatus(this.config.getId()).getStatusPojo();
 			Map<String, Map<String, EndpointDetail>> endpointsMap = currentStatusHistory.getEndpointsMap();
-			// If not empty, don't overwrite publish history already set via the PublisherQueueJob
-			boolean isHistoryEmpty = endpointsMap.isEmpty();
 			currentStatusHistory.setPublishStart(new Date());
 			PushPublishLogger.log(this.getClass(), "Status Update: Sending to all environments");
 			pubAuditAPI.updatePublishAuditStatus(this.config.getId(), PublishAuditStatus.Status.SENDING_TO_ENDPOINTS, currentStatusHistory);
@@ -200,9 +202,10 @@ public class PushPublisher extends Publisher {
 								endpoints.add(ep);
 							} else {
 								EndpointDetail epDetail = endpointsDetail.get(ep.getId());
-								// If re-trying a bundle or just re-attempting to install a bundle,
+								// An endpoint with no entry never received the bundle, so it is sent
+								// to. If re-trying a bundle or just re-attempting to install a bundle,
 								// send it only to those end-points whose status IS NOT success
-								if (DeliveryStrategy.ALL_ENDPOINTS.equals(this.config.getDeliveryStrategy())
+								if (null == epDetail || DeliveryStrategy.ALL_ENDPOINTS.equals(this.config.getDeliveryStrategy())
 										|| (DeliveryStrategy.FAILED_ENDPOINTS.equals(this.config.getDeliveryStrategy())
 										&& PublishAuditStatus.Status.SUCCESS.getCode() != epDetail.getStatus()
 										&& Status.SUCCESS_WITH_WARNINGS.getCode() != epDetail.getStatus()
@@ -232,7 +235,30 @@ public class PushPublisher extends Publisher {
 						ThreadContext.put(ENDPOINT_NAME, ENDPOINT_NAME + "=" + endpoint.getServerName());
 						ThreadContext.put(BUNDLE_ID, BUNDLE_ID + "=" + bundle.getName());
 
-						if (endpoint.hasAuthKey()) {
+						// The key is resolved once, so the check below and the Authorization header
+						// always come from the same read of the key.
+						final Optional<String> requestToken = endpoint.hasAuthKey()
+								? AuthCredentialPushPublishUtil.INSTANCE.getRequestToken(endpoint)
+								: Optional.empty();
+
+						if (endpoint.hasAuthKey() && requestToken.isEmpty()) {
+							// A value is stored but it holds no key (empty, blank, or a key file that cannot be
+							// used or read). Fail this attempt with a clear message instead of letting the token
+							// lookup fail; the stored key and the queue are left alone, so the bundle is
+							// retried once a key is saved.
+							if (currentStatusHistory.getNumTries() >= PublisherQueueJob.MAX_NUM_TRIES) {
+								APILocator.getPushedAssetsAPI().deletePushedAssets(this.config.getId(), environment.getId());
+							}
+							detail.setStatus(PublishAuditStatus.Status.FAILED_TO_SENT.getCode());
+							detail.setInfo("The endpoint " + endpoint.getServerName() + " with address "
+									+ endpoint.getAddress() + getFormattedPort(endpoint.getPort())
+									+ " has no usable key; set a key for it to send");
+							Logger.warn(this.getClass(), "Bundle not sent: " + detail.getInfo());
+							PushPublishLogger.log(this.getClass(), "Status Update: Failed to send bundle. " + detail.getInfo());
+							failedEnvironment = true;
+							errorCounter++;
+							failureDetails.add(buildFailureDetail(environment, endpoint, detail, null, null));
+						} else if (endpoint.hasAuthKey()) {
 							PushPublishLogger.log(this.getClass(), "Status Update: Sending Bundle");
 							final String filterKey = bundle.getFilterKey();
 							WebTarget webTarget = client.target(endpoint.toURL() + "/api/bundlePublisher/publish")
@@ -241,7 +267,7 @@ public class PushPublisher extends Publisher {
 
 							Response response = webTarget.request(MediaType.APPLICATION_JSON)
 									.header("Content-Disposition", contentDisposition)
-									.header("Authorization", AuthCredentialPushPublishUtil.INSTANCE.getRequestToken(endpoint).get())
+									.header("Authorization", requestToken.get())
 									.post(Entity.entity(bundleStream, MediaType.APPLICATION_OCTET_STREAM_TYPE));
 
 							if (response.getStatus() == HttpStatus.SC_OK) {
@@ -305,7 +331,11 @@ public class PushPublisher extends Publisher {
 						ThreadContext.remove(ENDPOINT_NAME);
 						ThreadContext.remove(BUNDLE_ID);
 					}
-					if (isHistoryEmpty || failedEnvironment) {
+					// Record the result when this endpoint has no entry yet, when it failed, or when the
+					// entry is a failure from an earlier attempt that this run replaces. Any other
+					// existing entry is left alone so a result merged by the PublisherQueueJob is not
+					// overwritten (issue #34434).
+					if (failedEnvironment || !currentStatusHistory.hasEndpointWithoutFailure(environment.getId(), endpoint.getId())) {
 						currentStatusHistory.addOrUpdateEndpoint(environment.getId(), endpoint.getId(), detail);
 					}
 				}
@@ -478,21 +508,62 @@ public class PushPublisher extends Publisher {
 		return key.isPresent() ? Optional.of(PublicEncryptionFactory.digestString(key.get())) : Optional.empty();
 	}
 
+	/**
+	 * Returns the key configured for an endpoint: the stored value itself, or the content of the
+	 * file it names when it is a path. An endpoint whose key (or key file) is empty or made only of
+	 * spaces has no key, and neither has one whose key file is larger than
+	 * {@link #MAX_KEY_FILE_BYTES}, nor one whose key contains a path separator but is not a valid
+	 * path, nor one whose key was replaced by the expired or invalid marker after the receiver
+	 * refused it, so push publishing neither sends a token for it nor accepts one from it.
+	 *
+	 * @param endpoint the endpoint, may be {@code null}
+	 * @return the key, or empty when the endpoint has none
+	 * @throws IOException the key file could not be read
+	 */
 	public static Optional<String> retriveEndpointKey(final PublishingEndPoint endpoint) throws IOException { // todo: create a method that allows to receives a key and use the com.dotcms.util.security.Encryptor instead PublicEncryptionFactory
 
 		if(endpoint==null || endpoint.getAuthKey() ==null) {
 			Logger.warn(PushPublisher.class,"Endpoint or endpoint key is null:" + endpoint);
 			return Optional.empty();
 		}
+		if (!endpoint.hasAuthKey()) {
+			// empty, or the unencrypted expired/invalid marker stored after the receiver refused the key
+			return Optional.empty();
+		}
 
 		String token = PublicEncryptionFactory.decryptString(endpoint.getAuthKey().toString());
 		String key = null;
 		if(token.contains(File.separator)) {
-			File tokenFile = new File(token);
-			if(tokenFile != null && tokenFile.exists())
-				key = FileUtils.readFileToString(tokenFile, "UTF-8").trim();
+			final Path keyPath;
+			try {
+				keyPath = Path.of(token);
+			} catch (final InvalidPathException e) {
+				// not logged: the exception message carries the stored key
+				Logger.warn(PushPublisher.class, String.format(
+						"The key of push publishing endpoint '%s' (id %s) looks like a file path but is not a valid one, so it is not used as a key.",
+						endpoint.getServerName(), endpoint.getId()));
+				return Optional.empty();
+			}
+			if (Files.isRegularFile(keyPath)) {
+				try (InputStream input = Files.newInputStream(keyPath)) {
+					final byte[] bytes = input.readNBytes(MAX_KEY_FILE_BYTES + 1);
+					if (bytes.length > MAX_KEY_FILE_BYTES) {
+						Logger.warn(PushPublisher.class, String.format(
+								"The key file of push publishing endpoint '%s' (id %s) is larger than %d bytes, so it is not used as a key.",
+								endpoint.getServerName(), endpoint.getId(), MAX_KEY_FILE_BYTES));
+						return Optional.empty();
+					}
+					key = new String(bytes, StandardCharsets.UTF_8).trim();
+				}
+			}
 		} else {
 			key = token;
+		}
+		if (key != null && key.isBlank()) {
+			Logger.debug(PushPublisher.class, String.format(
+					"Push publishing endpoint '%s' (id %s) has no key, so it is not used to send or receive bundles. Save a key for it to use it again.",
+					endpoint.getServerName(), endpoint.getId()));
+			return Optional.empty();
 		}
 		return key==null ? Optional.empty() : Optional.of(key);
 	}

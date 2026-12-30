@@ -1,25 +1,23 @@
-import { race, Subscription, timer } from 'rxjs';
+import { Subscription } from 'rxjs';
 
 import { animate, style, transition, trigger } from '@angular/animations';
 import { NgTemplateOutlet } from '@angular/common';
 import {
-    ApplicationRef,
     ChangeDetectionStrategy,
     ChangeDetectorRef,
     Component,
     computed,
     DestroyRef,
-    DOCUMENT,
     effect,
     ElementRef,
     inject,
     OnInit,
-    output,
     signal,
     untracked
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
+    AbstractControl,
     FormBuilder,
     FormGroup,
     ReactiveFormsModule,
@@ -28,11 +26,13 @@ import {
 } from '@angular/forms';
 import { Router } from '@angular/router';
 
+import { MessageService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { MessageModule } from 'primeng/message';
 import { TabsModule } from 'primeng/tabs';
+import { TagModule } from 'primeng/tag';
 
-import { filter, take } from 'rxjs/operators';
+import { take } from 'rxjs/operators';
 
 import {
     DotMessageService,
@@ -58,12 +58,19 @@ import { resolveFieldValue } from './dot-edit-content-form-resolutions';
 import { TabViewInsertDirective } from '../../directives/tab-view-insert/tab-view-insert.directive';
 import { DISABLED_WYSIWYG_FIELD } from '../../models/disabledWYSIWYG.constant';
 import { CONTENT_SEARCH_ROUTE } from '../../models/dot-edit-content-field.constant';
-import { FormValues } from '../../models/dot-edit-content-form.interface';
+import {
+    FIELD_INTERACTION_EVENT,
+    FIELD_USER_EVENTS,
+    FieldInteractionDetail,
+    FormValues,
+    NAVIGATION_KEYS
+} from '../../models/dot-edit-content-form.interface';
 import { DotWorkflowActionParams } from '../../models/dot-edit-content.model';
 import { DotEditContentStore } from '../../store/edit-content.store';
 import {
     generatePageEditUrl,
     generatePreviewUrl,
+    getTabErrorCounts,
     isFilteredType,
     isSingleColumnLayout,
     processFieldValue
@@ -96,10 +103,10 @@ import { DotEditContentFieldComponent } from '../dot-edit-content-field/dot-edit
 @Component({
     selector: 'dot-edit-content-form',
     templateUrl: './dot-edit-content-form.component.html',
-    styleUrl: './dot-edit-content-form.component.scss',
     imports: [
         ReactiveFormsModule,
         DotEditContentFieldComponent,
+        TagModule,
         ButtonModule,
         TabsModule,
         DotContentletStatusBadgeComponent,
@@ -120,7 +127,9 @@ import { DotEditContentFieldComponent } from '../dot-edit-content-field/dot-edit
         ])
     ],
     host: {
-        class: 'min-w-0 max-w-full overflow-auto overflow-x-hidden'
+        // The host never scrolls: the tab panels inside the form are the scroll container,
+        // so the scrollbar does not run alongside the tab bar (#38724).
+        class: 'min-w-0 max-w-full overflow-hidden'
     }
 })
 export class DotEditContentFormComponent implements OnInit {
@@ -133,16 +142,7 @@ export class DotEditContentFormComponent implements OnInit {
     readonly #dotWorkflowEventHandlerService = inject(DotWorkflowEventHandlerService);
     readonly #dotWizardService = inject(DotWizardService);
     readonly #dotMessageService = inject(DotMessageService);
-    readonly #document = inject(DOCUMENT);
-    readonly #appRef = inject(ApplicationRef);
-
-    /**
-     * Output event emitter that informs when the form has changed.
-     * Emits an object of type Record<string, string> containing the updated form values.
-     *
-     * @memberof DotEditContentFormComponent
-     */
-    changeValue = output<FormValues>();
+    readonly #messageService = inject(MessageService);
 
     /**
      * Computed property that retrieves the filtered fields from the store.
@@ -198,6 +198,34 @@ export class DotEditContentFormComponent implements OnInit {
     );
 
     /**
+     * Bumped on every status change of the form, and when the form is rebuilt. `FormGroup` is
+     * not a signal, so this is what lets {@link $tabErrorCounts} follow the form's validity.
+     */
+    readonly #$formStatusRevision = signal(0);
+
+    /**
+     * Error count of each tab with errors the author can see, shown as a red tag on the tab.
+     * Every broken validation rule counts (see {@link getTabErrorCounts}).
+     *
+     * Empty until a save has been attempted, the same gate the fields use for their errors, and
+     * updated live as the fields are fixed. Fields hidden by a custom field script do not count.
+     *
+     * @memberof DotEditContentFormComponent
+     */
+    readonly $tabErrorCounts = computed<ReadonlyMap<number, number>>(() => {
+        // Read for the dependency only.
+        this.#$formStatusRevision();
+        const tabs = this.$store.tabs();
+        const hiddenFields = this.$store.hiddenFields();
+
+        if (!this.$store.hasAttemptedSubmit() || !this.form) {
+            return new Map<number, number>();
+        }
+
+        return getTabErrorCounts(tabs, this.form, hiddenFields);
+    });
+
+    /**
      * FormGroup instance that contains the form controls for the fields in the content type
      *
      * @type {FormGroup}
@@ -209,12 +237,20 @@ export class DotEditContentFormComponent implements OnInit {
     protected readonly $shouldRenderPreservedFields = signal(true);
 
     /**
-     * True once the user has genuinely interacted with a field (see the capture-phase listeners set
-     * up in the constructor). While false, any form value change is async-CVA populate noise, so
-     * {@link initializeFormListener} re-marks the form pristine — decoupling "the user edited
-     * something" from load timing. Reset on each (re)build of the form in {@link initializeForm}.
+     * The validators this form set on each field control from the content type (required,
+     * regex), so an in-place apply can replace exactly those and keep any a field added itself.
      */
-    #userTouched = false;
+    readonly #schemaValidators = new WeakMap<AbstractControl, ValidatorFn[]>();
+
+    /**
+     * True while a user event inside a field (pointer, key, input, change, paste, drop) is being
+     * handled, cleared on the next task. A value change in that window is the author's doing even
+     * when it lands in another field than the one interacted with (a custom field script setting a
+     * second field), so every field it changes counts as edited (see {@link onFormChange}).
+     */
+    #userEventInFlight = false;
+
+    #userEventTimeoutId: ReturnType<typeof setTimeout> | undefined;
 
     /**
      * Subscription for form value changes - using this to manage the listener lifecycle
@@ -224,15 +260,40 @@ export class DotEditContentFormComponent implements OnInit {
      */
     private formValueSubscription?: Subscription;
 
+    /** Subscription to the status changes of the current form, see {@link #$formStatusRevision}. */
+    #formStatusSubscription?: Subscription;
+
     /**
-     * Tracks the last contentlet version used to build the form. The effect that
-     * reinitializes the form compares this against the current contentlet's
-     * identifier|inode|modDate so that state-only updates (e.g. lock/unlock)
-     * don't discard in-flight field state.
+     * Tracks the last contentlet revision used to build the form (see {@link #revisionKeyOf}).
+     * The effect that reinitializes the form compares this against the current contentlet's
+     * key so that state-only updates (e.g. lock/unlock) don't discard in-flight field state.
      */
     #lastContentletRevisionKey: string | null = null;
 
-    #flushTimeoutId: ReturnType<typeof setTimeout> | null = null;
+    /**
+     * Key of the contentlet revision the form is built from.
+     *
+     * `identifier|inode|modDate` alone is not enough: a workflow action such as Move changes
+     * the contentlet's data (host, folder, path) without a new inode or modDate, so the
+     * refetched contentlet never rebuilt the form and the Site or Folder field kept its old
+     * value until a manual reload (#38724 R3). The key therefore also carries the value each
+     * form field starts from, resolved exactly as {@link createFormControl} does, and nothing
+     * else: lock fields (lock/unlock must not rebuild the form, #35388) and server-computed
+     * keys no field reads (`*Version` URLs, `__icon__`, metadata) stay out, so a refetch that
+     * only changes those does not drop the user's unsaved edits.
+     */
+    #revisionKeyOf(contentlet: DotCMSContentlet): string {
+        const isManualTranslation = this.$store.isManualTranslation();
+        const values = this.$formFields().map((field) =>
+            this.getInitialFieldValue({ field, contentlet, isManualTranslation })
+        );
+
+        return `${contentlet.identifier}|${contentlet.inode}|${contentlet.modDate}|${JSON.stringify(
+            [values, contentlet.disabledWYSIWYG ?? []]
+        )}`;
+    }
+
+    #flushTimeoutId: ReturnType<typeof setTimeout> | undefined;
 
     /**
      * Computed property that determines if the content type has only one tab.
@@ -292,38 +353,16 @@ export class DotEditContentFormComponent implements OnInit {
         if (this.$store.tabs().length) {
             const contentlet = this.$store.contentlet();
             if (contentlet) {
-                this.#lastContentletRevisionKey = `${contentlet.identifier}|${contentlet.inode}|${contentlet.modDate}`;
+                this.#lastContentletRevisionKey = this.#revisionKeyOf(contentlet);
             }
             this.initializeForm();
             this.initializeFormListener();
-            this.#scheduleMarkPristineAfterInit();
+            this.#initFormState();
         }
     }
 
     constructor() {
-        // Detect the first REAL user interaction (pointer/keyboard/input from any field) in the
-        // CAPTURE phase, so `#userTouched` is set BEFORE the field's value-accessor emits
-        // `valueChanges` (which runs in the target/bubble phase) — only then can
-        // initializeFormListener tell a genuine edit apart from async-CVA populate noise.
-        // Programmatic `writeValue` on load never dispatches these DOM events, so it never trips it.
-        const host = this.#elementRef.nativeElement as HTMLElement;
-        const markTouched = () => {
-            this.#userTouched = true;
-        };
-        // `drop` is included because dragging a file in from the OS (e.g. onto the binary/file
-        // field) sets the control value programmatically via `(fileDropped)` — the drag starts
-        // outside the window, so no `pointerdown` precedes it. Without latching here, that first
-        // interaction would look like async-CVA populate and the edit would be marked pristine.
-        const interactionEvents = ['pointerdown', 'keydown', 'input', 'drop'] as const;
-        const listenerOptions: AddEventListenerOptions = { capture: true };
-        interactionEvents.forEach((type) =>
-            host.addEventListener(type, markTouched, listenerOptions)
-        );
-        this.#destroyRef.onDestroy(() =>
-            interactionEvents.forEach((type) =>
-                host.removeEventListener(type, markTouched, listenerOptions)
-            )
-        );
+        this.#listenForFieldInteractions();
 
         /**
          * Effect that reinitializes the form when contentlet changes (e.g., when viewing historical versions)
@@ -337,51 +376,37 @@ export class DotEditContentFormComponent implements OnInit {
 
             // Only reinitialize if we have both contentlet and tabs, and form exists
             if (contentlet && tabs.length > 0 && this.form) {
-                const revisionKey = `${contentlet.identifier}|${contentlet.inode}|${contentlet.modDate}`;
+                const revisionKey = this.#revisionKeyOf(contentlet);
 
                 // Skip rebuild when only lock/volatile state changed — rebuilding the
                 // form here races with async child components (e.g. category field)
-                // and can wipe the user's current selection.
+                // and can wipe the user's current selection. A refetch after a workflow
+                // action that changed data (e.g. Move) has a new key even with the same
+                // inode and modDate, so it does rebuild.
                 if (revisionKey === this.#lastContentletRevisionKey) {
                     return;
                 }
 
                 this.#lastContentletRevisionKey = revisionKey;
-                this.initializeForm();
-                this.initializeFormListener();
-                this.#scheduleMarkPristineAfterInit();
+                // Untracked: the rebuild reads and writes the store's form state, which must not
+                // become a dependency of this effect.
+                untracked(() => {
+                    this.initializeForm();
+                    this.initializeFormListener();
+                    this.#initFormState();
+                });
             }
         });
 
         /**
-         * Effect that enables or disables the form based on the loading state.
-         *
-         * `isViewingHistoricalVersion` was intentionally dropped from the condition for now;
-         * it will be restored once all fields support a disabled state (see the TODO below).
-         *
-         * `contentlet()` is read with `untracked` as a mere existence guard, so the effect is
-         * driven only by `isLoading`: a lock/unlock that replaces the contentlet reference
-         * without changing any field must not re-run it. The enable/disable is also kept
-         * idempotent (toggle only when the current state differs) and uses `{ emitEvent: false }`,
-         * because a redundant `form.enable()` makes async field CVAs (e.g. the date field)
-         * re-emit their value and wrongly mark the form dirty, triggering the unsaved-changes
-         * guard on a plain lock toggle (#35754).
+         * Effect that enables or disables the fields when the store's `isFormEditable` changes
+         * (permission known and granted, and not loading or saving). It is driven by that one
+         * signal only, so a lock/unlock that replaces the contentlet reference doesn't re-run
+         * it, and it runs for new content and manual translation too (no contentlet needed).
          */
         effect(() => {
-            const isLoading = this.$store.isLoading();
-            // const isViewingHistoricalVersion = this.$store.isViewingHistoricalVersion();
-            const hasContentlet = untracked(() => !!this.$store.contentlet());
-
-            // Only apply state changes if form exists
-            if (this.form && hasContentlet) {
-                // TODO: put back isViewingHistoricalVersion in the
-                // condition after all fields have disabled state
-                if (isLoading && this.form.enabled) {
-                    this.form.disable({ emitEvent: false });
-                } else if (!isLoading && this.form.disabled) {
-                    this.form.enable({ emitEvent: false });
-                }
-            }
+            this.$store.isFormEditable();
+            this.#applyEditableState();
         });
 
         /**
@@ -411,17 +436,19 @@ export class DotEditContentFormComponent implements OnInit {
 
                 this.initializeForm();
                 this.initializeFormListener();
-                this.#scheduleMarkPristineAfterInit();
 
                 if (preserved) {
                     this.#restorePreservedFields(preserved);
                 }
 
+                // After the restore, so the preserved values are part of the baseline.
+                this.#initFormState();
+
                 // Keep the revision key in sync so the main reinit effect
                 // doesn't rebuild the form again for the same contentlet.
                 const contentlet = this.$store.contentlet();
                 if (contentlet) {
-                    this.#lastContentletRevisionKey = `${contentlet.identifier}|${contentlet.inode}|${contentlet.modDate}`;
+                    this.#lastContentletRevisionKey = this.#revisionKeyOf(contentlet);
                 }
 
                 if (isManualTranslation) {
@@ -435,52 +462,110 @@ export class DotEditContentFormComponent implements OnInit {
             });
         });
 
-        this.#destroyRef.onDestroy(() => clearTimeout(this.#flushTimeoutId));
+        this.#destroyRef.onDestroy(() => {
+            clearTimeout(this.#flushTimeoutId);
+            clearTimeout(this.#userEventTimeoutId);
+        });
     }
 
     /**
-     * Marks the form pristine once the app finishes its initial async work.
+     * Listens, in the capture phase on the form's host, for the events a person makes, and records
+     * which field each one happened in (the closest `[data-field-variable]`). That field's later
+     * value changes are edits; a change to a field nobody interacted with is a load-time write.
+     * Events outside any field (a tab, the command bar, empty space) record nothing and don't
+     * flag a user event, so clicking around the form never turns a load-time write into an edit,
+     * in the same task or later.
      *
-     * Async ControlValueAccessors — most notably the Block Editor — call
-     * their registered `onChange` callback during their own initialization
-     * cycle (`writeValue` → editor `create` event → `setEditorContent` →
-     * `ngModelChange` → `onChange?.(...)`). Angular Forms treats that as a
-     * user edit and marks the corresponding control dirty, which would
-     * trigger the unsaved-changes guard / `beforeunload` prompt the moment
-     * the user opens a contentlet, before they have touched anything.
-     *
-     * Wait for `ApplicationRef.isStable` (with a 500 ms safety fallback in
-     * case the app has already settled) and reset the form to pristine.
-     * Real user interactions happen well after this window — they will
-     * re-mark the form dirty as expected.
+     * Capture phase so the field is recorded before its value accessor emits. Programmatic writes
+     * (`writeValue`, a load) dispatch none of these events. Focus and navigation keys (Tab, arrows,
+     * Escape...) change no value and are ignored. `pointerdown` latches the field because pickers
+     * write later from an overlay appended to `body` (select, calendar, multiselect) or a dialog.
+     * `drop` covers a file dragged in from the OS, which has no `pointerdown` before it.
+     * An iframe custom field re-dispatches its document's events on its host as
+     * {@link FIELD_INTERACTION_EVENT}, since they never reach this host.
      */
-    #scheduleMarkPristineAfterInit(): void {
-        race(this.#appRef.isStable.pipe(filter(Boolean)), timer(500))
-            .pipe(take(1), takeUntilDestroyed(this.#destroyRef))
-            .subscribe(() => {
-                // Gate on `#userTouched` for the same reason `initializeFormListener` does: if the
-                // user genuinely edited a field within the isStable/500ms window, clearing dirty
-                // here would silently drop that edit. Only clear load-time (untouched) CVA noise.
-                if (!this.#userTouched) {
-                    this.form?.markAsPristine();
-                }
-            });
+    #listenForFieldInteractions(): void {
+        const host = this.#elementRef.nativeElement as HTMLElement;
+        const listenerOptions: AddEventListenerOptions = { capture: true };
+        const onInteraction = (event: Event) => {
+            const key =
+                event instanceof KeyboardEvent
+                    ? event.key
+                    : (event as CustomEvent<FieldInteractionDetail | undefined>).detail?.key;
+            if (key !== undefined && NAVIGATION_KEYS.has(key)) {
+                return;
+            }
+
+            const variable =
+                event.target instanceof Element
+                    ? event.target
+                          .closest('[data-field-variable]')
+                          ?.getAttribute('data-field-variable')
+                    : null;
+
+            // Only events inside a field count: a tab or command-bar click must not turn a write
+            // in the same task (a field initialising as its tab panel shows) into an edit.
+            if (variable) {
+                this.$store.markFieldEdited(variable);
+                this.#markUserEventInFlight();
+            }
+        };
+
+        const eventTypes = [...FIELD_USER_EVENTS, FIELD_INTERACTION_EVENT];
+        eventTypes.forEach((type) => host.addEventListener(type, onInteraction, listenerOptions));
+        this.#destroyRef.onDestroy(() =>
+            eventTypes.forEach((type) =>
+                host.removeEventListener(type, onInteraction, listenerOptions)
+            )
+        );
     }
 
     /**
-     * Handles form value changes and emits the processed value.
+     * Flags that a user event is being handled, until the next task (see {@link #userEventInFlight}).
+     */
+    #markUserEventInFlight(): void {
+        this.#userEventInFlight = true;
+        clearTimeout(this.#userEventTimeoutId);
+        this.#userEventTimeoutId = setTimeout(() => {
+            this.#userEventInFlight = false;
+        });
+    }
+
+    /**
+     * Starts the store's form state from the form as just built or applied: its values are both
+     * the current values and the baseline, and no field is edited. Called after every (re)build.
+     */
+    #initFormState(): void {
+        if (!this.form) {
+            return;
+        }
+
+        this.$store.initFormState(
+            this.processFormValue(this.form.getRawValue()),
+            untracked(() => this.$store.contentlet()?.identifier) ?? null
+        );
+    }
+
+    /**
+     * Sends the form's current values to the store, which decides whether each change is an edit
+     * or a load-time write (see `withForm.onFormChange`). The raw value is used, disabled controls
+     * included, so the values have the same keys as the baseline from {@link #initFormState}.
      *
-     * @param {Record<string, any>} value The raw form value
      * @memberof DotEditContentFormComponent
      */
-    onFormChange(value: Record<string, string>) {
-        const processedValue = this.processFormValue(value);
-        this.changeValue.emit(processedValue);
+    onFormChange(): void {
+        this.$store.onFormChange(
+            this.processFormValue(this.form.getRawValue()),
+            this.#userEventInFlight
+        );
     }
 
     /**
-     * Initializes a listener for form value changes.
+     * Initializes the listeners for the form's value and status changes.
      * Automatically handles cleanup of previous subscriptions to avoid memory leaks.
+     *
+     * Status changes bump {@link #$formStatusRevision}, so the tab error tags follow the form's
+     * validity. It is also bumped once here, because the form may just have been rebuilt.
      *
      * @private
      * @memberof DotEditContentFormComponent
@@ -488,20 +573,17 @@ export class DotEditContentFormComponent implements OnInit {
     private initializeFormListener() {
         // Clean up any existing subscription before creating a new one
         this.formValueSubscription?.unsubscribe?.();
+        this.#formStatusSubscription?.unsubscribe();
+
+        this.#formStatusSubscription = this.form.statusChanges
+            .pipe(takeUntilDestroyed(this.#destroyRef))
+            .subscribe(() => this.#$formStatusRevision.update((revision) => revision + 1));
+        this.#$formStatusRevision.update((revision) => revision + 1);
 
         // Create new subscription
         this.formValueSubscription = this.form.valueChanges
             .pipe(takeUntilDestroyed(this.#destroyRef))
-            .subscribe((value) => {
-                // Until the user has actually interacted, a value change is async-CVA populate,
-                // not an edit — keep the form pristine so the unsaved-changes guard never fires
-                // for load-time noise (independent of how slow the fields load).
-                if (!this.#userTouched) {
-                    this.form.markAsPristine();
-                }
-
-                this.onFormChange(value);
-            });
+            .subscribe(() => this.onFormChange());
     }
 
     /**
@@ -511,6 +593,10 @@ export class DotEditContentFormComponent implements OnInit {
      * 1. If no action inputs are required, executes the action directly
      * 2. If push publish is required, checks for available environments first
      * 3. For other cases, opens the workflow wizard
+     *
+     * An invalid form is not sent. Its errors are shown instead: if the active tab has none, the
+     * first tab that has one is opened, then the editor scrolls to the first error and focuses it,
+     * and an error toast explains why nothing was saved.
      *
      * @param {DotWorkflowActionParams} params - Parameters needed for the workflow action
      * @param {DotCMSWorkflowAction} params.workflow - The workflow action to execute
@@ -532,11 +618,18 @@ export class DotEditContentFormComponent implements OnInit {
             // much the author has tabbed around. See BaseWrapperField.$hasError.
             this.$store.markSubmitAttempted();
             this.form.markAllAsTouched();
+            this.#openFirstTabWithErrors();
+            // The panel to scroll must be visible before anything is measured.
             this.changeDetectorRef.detectChanges();
-            this.$store.setFormStatus('invalid');
             requestAnimationFrame(() => {
                 this.scrollToFirstError();
             });
+            this.#messageService.add({
+                severity: 'error',
+                summary: this.#dotMessageService.get('edit.content.form.invalid.title'),
+                detail: this.#dotMessageService.get('edit.content.form.invalid.message')
+            });
+
             return;
         }
 
@@ -662,36 +755,101 @@ export class DotEditContentFormComponent implements OnInit {
     }
 
     /**
-     * Creates form controls for each field in the content type.
+     * Builds the form on the first call, and applies the current contentlet to that same form on
+     * every later call (after a save, a Move, a locale copy). There is one FormGroup per editor:
+     * field components, `FormGroupDirective` and the custom-field bridges keep the group and the
+     * controls they saw first, so replacing them would leave their reads and writes on a dead group.
      *
-     * This method:
-     * 1. Filters out non-form fields
-     * 2. Creates form controls with appropriate initial values and validators
-     * 3. Adds disabledWYSIWYG as a form control to track WYSIWYG editor preferences
-     * 4. Combines all controls into a FormGroup
-     *
-     * @private
+     * For each content type field (plus `disabledWYSIWYG`): an existing control gets its new
+     * content-type validators (see {@link #replaceSchemaValidators}; validators a field added
+     * itself stay) and value (`emitEvent: false`; the value still reaches the field's view), a
+     * missing one is added, and a control whose field is gone is removed. The controls end
+     * untouched and pristine, as a freshly built form, and enabled or disabled by
+     * {@link #applyEditableState}. The caller then seeds the store's form state
+     * ({@link #initFormState}).
      */
-    private initializeForm() {
-        // A fresh (re)build starts a new populate window: until the user interacts, changes are
-        // programmatic CVA noise, not edits.
-        this.#userTouched = false;
+    private initializeForm(): void {
+        const form = this.form ?? (this.form = this.#fb.group({}));
+        const fields = this.$formFields();
+        const isManualTranslation = this.$store.isManualTranslation();
+        const contentlet = this.$store.contentlet();
+        const wanted = new Set([...fields.map(({ variable }) => variable), DISABLED_WYSIWYG_FIELD]);
 
-        const controls = this.$formFields().reduce(
-            (acc, field) => ({
-                ...acc,
-                [field.variable]: this.createFormControl(field)
-            }),
-            {}
+        Object.keys(form.controls)
+            .filter((name) => !wanted.has(name))
+            .forEach((name) => form.removeControl(name, { emitEvent: false }));
+
+        fields.forEach((field) => {
+            const control = form.controls[field.variable];
+            if (!control) {
+                form.addControl(field.variable, this.createFormControl(field), {
+                    emitEvent: false
+                });
+
+                return;
+            }
+
+            this.#replaceSchemaValidators(control, field);
+            control.setValue(
+                this.getInitialFieldValue({ field, contentlet, isManualTranslation }),
+                { emitEvent: false }
+            );
+        });
+
+        // disabledWYSIWYG tracks the WYSIWYG editor preferences of the contentlet.
+        const disabledWYSIWYG = contentlet?.disabledWYSIWYG || [];
+        const disabledWYSIWYGControl = form.controls[DISABLED_WYSIWYG_FIELD];
+        if (disabledWYSIWYGControl) {
+            disabledWYSIWYGControl.setValue(disabledWYSIWYG, { emitEvent: false });
+        } else {
+            form.addControl(DISABLED_WYSIWYG_FIELD, this.#fb.control(disabledWYSIWYG), {
+                emitEvent: false
+            });
+        }
+
+        form.markAsUntouched();
+        form.markAsPristine();
+
+        // Bring every control in line with the store's editable state (permission and busy)
+        // and the content type's read-only fields.
+        this.#applyEditableState();
+    }
+
+    /**
+     * Enables or disables each control to match the store's `isFormEditable` and the content
+     * type: a field is disabled when the form isn't editable or the field is read-only on the
+     * content type. `disabledWYSIWYG` follows `isFormEditable` alone.
+     *
+     * The decision is made per control, never from the group: it never calls `form.enable()`
+     * (which would also enable read-only fields) and never reads `form.disabled`, which can be
+     * stale (children disabled while the group reports VALID). A control is toggled only when
+     * its state differs, with `{ emitEvent: false }`, because a redundant enable makes async
+     * field CVAs (e.g. the date field) re-emit and wrongly mark the form dirty (#35754).
+     *
+     * Reads the store untracked, so callers inside the rebuild effects don't start depending
+     * on the editable state.
+     */
+    #applyEditableState(): void {
+        if (!this.form) {
+            return;
+        }
+
+        const isFormEditable = untracked(() => this.$store.isFormEditable());
+        const readOnlyFields = new Set(
+            untracked(() => this.$formFields())
+                .filter((field) => field.readOnly)
+                .map((field) => field.variable)
         );
 
-        // Add disabledWYSIWYG as a form control to track WYSIWYG editor preferences
-        const contentlet = this.$store.contentlet();
-        const disabledWYSIWYG = contentlet?.disabledWYSIWYG || [];
+        Object.entries(this.form.controls).forEach(([variable, control]) => {
+            const shouldDisable = !isFormEditable || readOnlyFields.has(variable);
 
-        controls[DISABLED_WYSIWYG_FIELD] = this.#fb.control(disabledWYSIWYG);
-
-        this.form = this.#fb.group(controls);
+            if (shouldDisable && !control.disabled) {
+                control.disable({ emitEvent: false });
+            } else if (!shouldDisable && control.disabled) {
+                control.enable({ emitEvent: false });
+            }
+        });
     }
 
     /**
@@ -713,8 +871,31 @@ export class DotEditContentFormComponent implements OnInit {
             isManualTranslation: this.$store.isManualTranslation()
         });
         const validators = this.getFieldValidators(field);
+        const control = this.#fb.control(
+            { value: initialValue, disabled: field.readOnly },
+            { validators }
+        );
+        this.#schemaValidators.set(control, validators);
 
-        return this.#fb.control({ value: initialValue, disabled: field.readOnly }, { validators });
+        return control;
+    }
+
+    /**
+     * Swaps the validators this form set on `control` from the content type (required, regex)
+     * for the ones `field` asks for now, leaving every other validator on the control in place.
+     * A field can add its own when it mounts (the JSON field's editor adds its syntax check), and
+     * an in-place apply keeps the `[formControl]` binding, so nothing would ever add it back.
+     * The caller's `setValue` recomputes the control's validity.
+     *
+     * @param control The reused control of `field`
+     * @param field The field, as the content type defines it now
+     */
+    #replaceSchemaValidators(control: AbstractControl, field: DotCMSContentTypeField): void {
+        const validators = this.getFieldValidators(field);
+
+        control.removeValidators(this.#schemaValidators.get(control) ?? []);
+        control.addValidators(validators);
+        this.#schemaValidators.set(control, validators);
     }
 
     /**
@@ -837,15 +1018,15 @@ export class DotEditContentFormComponent implements OnInit {
     }
 
     /**
-     * Updates the active tab index in the store.
+     * Shows the tab the author picked. The store's `activeTab` is the only source of the shown
+     * tab, for new content too, and the store remembers it for a saved contentlet (#38858).
      *
-     * This method is triggered by the PrimeNG Tabs component when the active tab changes.
-     * It synchronizes the UI state with the store to maintain tab selection across renders.
+     * Triggered by the PrimeNG Tabs component, which emits the tab's value.
      *
-     * @param value - The index of the active tab
+     * @param value - The index of the picked tab
      * @memberof DotEditContentFormComponent
      */
-    onActiveIndexChange(value: number | string) {
+    onActiveIndexChange(value: number | string): void {
         const numberValue = Number(value);
         if (isNaN(numberValue)) {
             return;
@@ -854,22 +1035,41 @@ export class DotEditContentFormComponent implements OnInit {
     }
 
     /**
-     * Handles changes to the disabledWYSIWYG attribute from field components.
+     * Opens the first tab, left to right, with an error the author can see, unless the active
+     * tab already has one. Nothing moves when every error is in a field hidden by a script.
+     * Called after the save attempt is marked, so {@link $tabErrorCounts} already holds them.
+     */
+    #openFirstTabWithErrors(): void {
+        const tabsWithErrors = [...this.$tabErrorCounts().keys()];
+
+        if (tabsWithErrors.length && !tabsWithErrors.includes(this.$store.activeTab())) {
+            this.$store.setActiveTab(tabsWithErrors[0]);
+        }
+    }
+
+    /**
+     * Stores the editor mode the author picked for a WYSIWYG or textarea field in the
+     * `disabledWYSIWYG` control, so it is saved with the contentlet.
      *
-     * This method is triggered when any field component (WYSIWYG or textarea) changes
-     * the disabledWYSIWYG configuration. It updates the form control to keep the form
-     * data synchronized with the latest WYSIWYG editor preferences.
+     * Both fields emit the change only when the author picks a mode in the dropdown (after
+     * confirming the switch, for a WYSIWYG field with content); setting the initial mode on load
+     * does not emit. The dropdown and the confirmation render outside the form, so the form's
+     * interaction listener never sees the author's click: the control is marked edited here,
+     * before its value changes, so the change makes the form dirty instead of becoming part of
+     * the saved baseline.
      *
-     * Note: The contentlet in the store is already updated by the field components,
-     * this method only ensures the form control reflects those changes.
-     *
-     * @param {string[]} disabledWYSIWYG - The updated disabledWYSIWYG array
+     * @param {string[]} disabledWYSIWYG The fields' editor modes after the switch
      * @memberof DotEditContentFormComponent
      */
-    onDisabledWYSIWYGChange(disabledWYSIWYG: string[]) {
-        if (this.form && this.form.get('disabledWYSIWYG')) {
-            this.form.get('disabledWYSIWYG')?.setValue(disabledWYSIWYG, { emitEvent: true });
+    onDisabledWYSIWYGChange(disabledWYSIWYG: string[]): void {
+        const control = this.form?.get(DISABLED_WYSIWYG_FIELD);
+
+        if (!control) {
+            return;
         }
+
+        this.$store.markFieldEdited(DISABLED_WYSIWYG_FIELD);
+        control.setValue(disabledWYSIWYG, { emitEvent: true });
     }
 
     /**
@@ -942,31 +1142,58 @@ export class DotEditContentFormComponent implements OnInit {
     }
 
     /**
-     * Scrolls to the first field with validation errors and focuses on it for better accessibility.
-     * Uses smooth scrolling with proper offset calculation and fallback mechanisms.
+     * Scrolls to the first visible field with validation errors and focuses its first control.
+     *
+     * Markers inside a hidden tab panel or a field hidden by a custom field script are skipped:
+     * they measure as zero and would send the scroll to a meaningless position. The focus uses
+     * `preventScroll` so it does not fight the smooth scroll; a field with nothing focusable
+     * (some custom fields, Monaco) is only scrolled to.
      */
     scrollToFirstError(): void {
-        const errorElements =
-            this.#document.querySelectorAll<HTMLDivElement>('.field-error-marker');
-
-        if (errorElements.length === 0) {
+        // Searched from this form's own element, not the document: the side-panel editor
+        // opens over the full-screen one, and the first match in the document would belong
+        // to the editor behind it.
+        const host = this.#elementRef.nativeElement as HTMLElement;
+        // Called from a timeout: the editor may have closed in the meantime.
+        if (!host.isConnected) {
             return;
         }
 
-        const firstErrorField = errorElements[0];
+        // Tab panels are not lazy, so the inactive ones hold markers too. PrimeNG hides them with
+        // the `hidden` attribute; the template hides fields with the `hidden` class.
+        const firstErrorField = Array.from(
+            host.querySelectorAll<HTMLDivElement>('.field-error-marker')
+        ).find((marker) => !marker.closest('[hidden], .hidden'));
+
         if (!firstErrorField) {
             return;
         }
 
-        // Try multiple container selectors for better compatibility
-        const scrollContainer = this.#document.querySelector<HTMLElement>(
-            '.edit-content-layout__body'
-        );
+        // The tab panels are the scroll container (see the template); the body cell is kept
+        // as a fallback for a host that renders the form without them.
+        const scrollContainer =
+            host.querySelector<HTMLElement>('[data-testid="edit-content-form-scroll"]') ??
+            host.closest<HTMLElement>('.edit-content-layout__body');
         if (!scrollContainer) {
             return;
         }
 
         this.#scrollToElement(firstErrorField, scrollContainer);
+        this.#focusField(firstErrorField);
+    }
+
+    /**
+     * Focuses the first focusable control of the field the error marker belongs to. The marker is
+     * the first child of `dot-card-field`, which wraps the field's label and control.
+     */
+    #focusField(marker: HTMLElement): void {
+        const control = marker
+            .closest('dot-card-field')
+            ?.querySelector<HTMLElement>(
+                'input, textarea, select, button, [contenteditable="true"], [tabindex]:not([tabindex="-1"])'
+            );
+
+        control?.focus({ preventScroll: true });
     }
 
     /**

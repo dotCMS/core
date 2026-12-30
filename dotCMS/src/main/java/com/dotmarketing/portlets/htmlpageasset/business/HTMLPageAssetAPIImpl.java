@@ -1,10 +1,12 @@
 package com.dotmarketing.portlets.htmlpageasset.business;
 
+import com.dotcms.auth.SystemUserScope;
 import com.dotcms.api.system.event.Payload;
 import com.dotcms.api.system.event.SystemEventType;
 import com.dotcms.api.system.event.SystemEventsAPI;
 import com.dotcms.api.system.event.Visibility;
 import com.dotcms.api.system.event.verifier.ExcludeOwnerVerifierBean;
+import com.dotcms.api.web.HttpServletRequestThreadLocal;
 import com.dotcms.business.CloseDBIfOpened;
 import com.dotcms.business.WrapInTransaction;
 import com.dotcms.contenttype.model.type.BaseContentType;
@@ -253,7 +255,7 @@ public class HTMLPageAssetAPIImpl implements HTMLPageAssetAPI {
     @CloseDBIfOpened
     @Override
     public IHTMLPage getPageByPath(final String uri, final Host site, final Long languageId, final Boolean live) {
-        Logger.debug(this.getClass(), "HTMLPageAssetAPIImpl_getPageByPath URI: " + uri + " Site: " + site + " LanguageId: " + languageId + " Live: " + live);
+        Logger.debug(this.getClass(), () -> "HTMLPageAssetAPIImpl_getPageByPath URI: " + uri + " Site: " + site + " LanguageId: " + languageId + " Live: " + live);
         Identifier id;
         if(!UtilMethods.isSet(uri)){
             return null;
@@ -271,7 +273,7 @@ public class HTMLPageAssetAPIImpl implements HTMLPageAssetAPI {
                 return null;
             }
         }
-        Logger.debug(this.getClass(), "HTMLPageAssetAPIImpl_getPageByPath Identifier: " + (id== null? "Not Found" : id.toString()));
+        Logger.debug(this.getClass(), () -> "HTMLPageAssetAPIImpl_getPageByPath Identifier: " + (id== null? "Not Found" : id.toString()));
         if (id == null || id.getId() == null) {
             return null;
         }
@@ -279,7 +281,7 @@ public class HTMLPageAssetAPIImpl implements HTMLPageAssetAPI {
         if (Identifier.ASSET_TYPE_CONTENTLET.equals(id.getAssetType())) {
             try {
                 final String currentVariantId = WebAPILocator.getVariantWebAPI().currentVariantId();
-                Logger.debug(this.getClass(), "HTMLPageAssetAPIImpl_getPageByPath currentVariantId: " + currentVariantId);
+                Logger.debug(this.getClass(), () -> "HTMLPageAssetAPIImpl_getPageByPath currentVariantId: " + currentVariantId);
                 Optional<ContentletVersionInfo> cinfo = versionableAPI
                         .getContentletVersionInfo( id.getId(), languageId, currentVariantId);
                 Logger.debug(this.getClass(), "HTMLPageAssetAPIImpl_getPageByPath contentletVersionInfo: " + (cinfo.isEmpty() ? "Not Found" : cinfo.toString()));
@@ -295,7 +297,7 @@ public class HTMLPageAssetAPIImpl implements HTMLPageAssetAPI {
 
                 final Contentlet contentlet = this.contentletAPI.find(live ? cinfo.get().getLiveInode()
                         : cinfo.get().getWorkingInode(), this.userAPI.getSystemUser(), false);
-                Logger.debug(this.getClass(), "HTMLPageAssetAPIImpl_getPageByPath contentlet: " + contentlet.toString());
+                Logger.debug(this.getClass(), () -> "HTMLPageAssetAPIImpl_getPageByPath contentlet: " + contentlet.toString());
                 if (BaseContentType.HTMLPAGE.getType() == contentlet.getContentType().baseType().getType()) {
                     return fromContentlet(contentlet);
                 }
@@ -798,7 +800,7 @@ public class HTMLPageAssetAPIImpl implements HTMLPageAssetAPI {
         boolean signedIn = (user != null);
 
 
-        Logger.debug(HTMLPageAssetAPIImpl.class, "Page Permissions for URI=" + uri);
+        Logger.debug(HTMLPageAssetAPIImpl.class, () -> "Page Permissions for URI=" + uri);
 
         IHTMLPage pageProxy = new HTMLPageAsset();
         pageProxy.setIdentifier(ident.getInode());
@@ -821,11 +823,11 @@ public class HTMLPageAssetAPIImpl implements HTMLPageAssetAPI {
                     requestProxy.getSession().setAttribute(com.dotmarketing.util.WebKeys.REDIRECT_AFTER_LOGIN, uri);
 
                     Logger.debug(HTMLPageAssetAPIImpl.class,
-                            "VELOCITY CHECKING PERMISSION: Page doesn't have anonymous access" + uri);
+                            () -> "VELOCITY CHECKING PERMISSION: Page doesn't have anonymous access" + uri);
 
-                    Logger.debug(HTMLPageAssetAPIImpl.class, "401 URI = " + uri);
+                    Logger.debug(HTMLPageAssetAPIImpl.class, () -> "401 URI = " + uri);
 
-                    Logger.debug(HTMLPageAssetAPIImpl.class, "Unauthorized URI = " + uri);
+                    Logger.debug(HTMLPageAssetAPIImpl.class, () -> "Unauthorized URI = " + uri);
                     responseProxy.sendError(401, "The requested page/file is unauthorized");
                     return "An SYSTEM ERROR OCCURED !";
 
@@ -860,7 +862,14 @@ public class HTMLPageAssetAPIImpl implements HTMLPageAssetAPI {
             requestProxy.getSession().setAttribute(com.liferay.portal.util.WebKeys.USER, user);
             requestProxy.getSession().setAttribute(com.liferay.portal.util.WebKeys.USER_ID, user.getUserId());
             requestProxy.setAttribute(com.liferay.portal.util.WebKeys.USER, user);
-            return VelocityModeHandler.modeHandler(mode, requestProxy, responseProxy).eval();
+            // The render binds its own server-built request to the thread and does not put the caller's back;
+            // restore it so the caller does not carry on with this request's identity.
+            final HttpServletRequest callerRequest = HttpServletRequestThreadLocal.INSTANCE.getRequest();
+            try (SystemUserScope ignored = SystemUserScope.openIfSystemUser(user)) {
+                return VelocityModeHandler.modeHandler(mode, requestProxy, responseProxy).eval();
+            } finally {
+                HttpServletRequestThreadLocal.INSTANCE.setRequest(callerRequest);
+            }
 
         } catch (Exception e1) {
             Logger.error(this, e1.getMessage(), e1);

@@ -91,7 +91,6 @@ int periodData = dAPI.checkPeriodData(0,0);
 <%@ include file="/html/portlet/ext/contentlet/field/edit_field_js.jsp" %>  
 <script type='text/javascript' src='/dwr/engine.js'></script>
 <script type='text/javascript' src='/dwr/util.js'></script>
-<script type='text/javascript' src='/dwr/interface/TagAjax.js'></script>
 <script type='text/javascript' src='/dwr/interface/DashboardAjax.js'></script>
 <script type="text/javascript">
 

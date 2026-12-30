@@ -148,7 +148,7 @@ public class WebdavRootResourceImpl implements Resource, PropFindableResource, C
 			Logger.error(WebdavRootResourceImpl.class, e.getMessage(), e);
 			throw new DotRuntimeException(e.getMessage(), e);
 		} catch (DotSecurityException e) {
-			Logger.error(WebdavRootResourceImpl.class, e.getMessage(), e);
+			Logger.warnAndDebug(WebdavRootResourceImpl.class, "Permission denied listing the sites for WebDAV", e);
 			throw new DotRuntimeException(e.getMessage(), e);
 		}
 		return hosts;

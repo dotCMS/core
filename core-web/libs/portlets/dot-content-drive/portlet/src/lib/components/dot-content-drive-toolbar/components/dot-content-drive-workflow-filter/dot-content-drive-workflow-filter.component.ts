@@ -1,4 +1,4 @@
-import { patchState, signalState } from '@ngrx/signals';
+import { patchState, signalMethod, signalState } from '@ngrx/signals';
 import { EMPTY } from 'rxjs';
 
 import {
@@ -6,11 +6,9 @@ import {
     Component,
     DestroyRef,
     computed,
-    effect,
     inject,
     linkedSignal,
-    signal,
-    untracked
+    signal
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
@@ -23,18 +21,20 @@ import { RadioButtonModule } from 'primeng/radiobutton';
 import { catchError, take } from 'rxjs/operators';
 
 import { DotHttpErrorManagerService, DotWorkflowService } from '@dotcms/data-access';
-import { DotCMSWorkflow, WorkflowStep } from '@dotcms/dotcms-models';
+import { ComponentStatus, DotCMSWorkflow, WorkflowStep } from '@dotcms/dotcms-models';
 import {
     CHIP_FILTER_LISTBOX_PT,
     CHIP_FILTER_POPOVER_PT,
     DOT_FILTER_FACADE,
     DotChipFilterComponent,
+    DotCloseOnFilterRequestDirective,
     DotFilterListItemComponent,
     DotMessagePipe
 } from '@dotcms/ui';
 
 import { PANEL_SCROLL_HEIGHT } from '../../../../shared/constants';
 import { WorkflowFilterEntry } from '../../../../shared/models';
+import { DotContentDriveStore } from '../../../../store/dot-content-drive.store';
 import { parseWorkflowToken, workflowEntryToToken } from '../../../../utils/functions';
 
 /**
@@ -45,9 +45,7 @@ import { parseWorkflowToken, workflowEntryToToken } from '../../../../utils/func
 type WorkflowSelection = WorkflowFilterEntry;
 
 interface State {
-    schemes: DotCMSWorkflow[];
     steps: WorkflowStep[];
-    loadingSchemes: boolean;
     loadingSteps: boolean;
 }
 
@@ -77,6 +75,7 @@ interface State {
 @Component({
     selector: 'dot-content-drive-workflow-filter',
     imports: [
+        DotCloseOnFilterRequestDirective,
         FormsModule,
         CheckboxModule,
         ListboxModule,
@@ -86,13 +85,13 @@ interface State {
         DotFilterListItemComponent,
         DotMessagePipe
     ],
-    providers: [DotWorkflowService],
     templateUrl: './dot-content-drive-workflow-filter.component.html',
     changeDetection: ChangeDetectionStrategy.OnPush,
     host: { 'data-filter-chip': 'workflow' }
 })
 export class DotContentDriveWorkflowFilterComponent {
     readonly #filters = inject(DOT_FILTER_FACADE);
+    readonly #store = inject(DotContentDriveStore);
     readonly #destroyRef = inject(DestroyRef);
     readonly #workflowService = inject(DotWorkflowService);
     readonly #httpErrorManager = inject(DotHttpErrorManagerService);
@@ -102,22 +101,27 @@ export class DotContentDriveWorkflowFilterComponent {
     protected readonly LISTBOX_SCROLL_HEIGHT = PANEL_SCROLL_HEIGHT;
 
     readonly $state = signalState<State>({
-        schemes: [],
         steps: [],
-        loadingSchemes: true,
         loadingSteps: false
+    });
+
+    /**
+     * The schemes to choose from, loaded by the store with the content types it checked, which
+     * also drops the schemes in the filter that do not exist (#38089, FR-008c).
+     */
+    protected readonly $schemes = this.#store.workflowSchemes;
+
+    /** Whether the schemes are still loading. */
+    protected readonly $loadingSchemes = computed(() => {
+        const status = this.#store.workflowSchemesStatus();
+
+        return status === ComponentStatus.INIT || status === ComponentStatus.LOADING;
     });
 
     /** Monotonic id→scheme cache so the chip can resolve names across refetches. */
     readonly #schemeCache = signal<Record<string, DotCMSWorkflow>>({});
     /** Monotonic schemeId→steps cache; steps are loaded on demand per scheme. */
     readonly #stepCache = signal<Record<string, WorkflowStep[]>>({});
-
-    /**
-     * Bumped on every `#loadSchemes` call so a late response from a superseded
-     * load (e.g. rapid content-type toggles) can't overwrite a newer one.
-     */
-    #schemesRequestId = 0;
 
     /** Flat stepId→name lookup over every cached step, for chip labels. */
     readonly #stepNameById = computed(() => {
@@ -146,25 +150,13 @@ export class DotContentDriveWorkflowFilterComponent {
     });
 
     /**
-     * Content-type filter value, read reactively. Returns the raw value (possibly
-     * `undefined`) rather than normalizing to `[]`, so the equality check below
-     * stays stable — normalizing would mint a new array on every unrelated filter
-     * change and re-trigger the scheme reload effect in a loop.
-     */
-    readonly #contentTypeFilter = computed(() => {
-        // Keep the raw array reference (stable identity) or undefined — never mint a
-        // fresh `[]`, which would re-trigger the reload effect on every filter change.
-        const raw = this.#filters.getFilterValue('contentType');
-        return Array.isArray(raw) ? raw : undefined;
-    });
-
-    /**
      * Empty-schemes message key. With content type(s) selected, the schemes came
      * up empty because those types have no workflows (singular vs plural by
      * count). With none selected, it's the unfiltered "no schemes at all" case.
      */
     protected readonly $noSchemesMessageKey = computed(() => {
-        const count = this.#contentTypeFilter()?.length ?? 0;
+        const contentTypes = this.#filters.getFilterValue('contentType');
+        const count = Array.isArray(contentTypes) ? contentTypes.length : 0;
         if (count === 0) return 'content-drive.workflow-filter.no-schemes';
         return count === 1
             ? 'content-drive.workflow-filter.no-workflows'
@@ -186,14 +178,28 @@ export class DotContentDriveWorkflowFilterComponent {
         });
     });
 
+    /** The schemes once the store has loaded them, `null` while it has not. */
+    readonly #loadedSchemes = computed(() =>
+        this.#store.workflowSchemesStatus() === ComponentStatus.LOADED
+            ? this.#store.workflowSchemes()
+            : null
+    );
+
+    /**
+     * Each time the store loads the schemes: caches them for the chip's names, and focuses a
+     * selected scheme so its steps show.
+     */
+    readonly #onSchemesLoaded = signalMethod<DotCMSWorkflow[] | null>((schemes) => {
+        if (!schemes) {
+            return;
+        }
+
+        this.#cacheSchemes(schemes);
+        this.#reconcileFocus(schemes);
+    });
+
     constructor() {
-        // Loads schemes on init and whenever the content-type selection changes
-        // (cases: no content types → all schemes; content types selected →
-        // schemes for those content types; base-type-only falls through to all).
-        effect(() => {
-            this.#contentTypeFilter();
-            untracked(() => this.#loadSchemes());
-        });
+        this.#onSchemesLoaded(this.#loadedSchemes);
     }
 
     protected isSchemeSelected(schemeId: string): boolean {
@@ -252,56 +258,15 @@ export class DotContentDriveWorkflowFilterComponent {
         this.#syncStore();
     }
 
-    #loadSchemes(): void {
-        const rawContentTypes = this.#filters.getFilterValue('contentType');
-        const contentTypes = Array.isArray(rawContentTypes) ? rawContentTypes : [];
-        const requestId = ++this.#schemesRequestId;
-        patchState(this.$state, { loadingSchemes: true });
-
-        const source$ = contentTypes.length
-            ? this.#workflowService.getSchemesByContentTypes(contentTypes)
-            : this.#workflowService.get();
-
-        source$
-            .pipe(
-                take(1),
-                catchError((error) => {
-                    this.#httpErrorManager.handle(error);
-                    // Only the current request should clear the spinner — a
-                    // superseded load's failure must not touch a newer one.
-                    if (requestId === this.#schemesRequestId) {
-                        patchState(this.$state, { loadingSchemes: false });
-                    }
-                    // Keep the existing selection: returning EMPTY skips the
-                    // subscribe below, so we don't reconcile against an empty list
-                    // and silently drop a URL-restored workflow filter on a
-                    // transient backend failure.
-                    return EMPTY;
-                }),
-                takeUntilDestroyed(this.#destroyRef)
-            )
-            .subscribe((schemes) => {
-                // A newer load (e.g. a later content-type change) supersedes this one.
-                if (requestId !== this.#schemesRequestId) return;
-                patchState(this.$state, { schemes, loadingSchemes: false });
-                this.#cacheSchemes(schemes);
-                this.#reconcileSelection(schemes);
-            });
-    }
-
     /**
-     * After a (re)fetch, drop selections whose scheme no longer exists, focus the
-     * first remaining scheme, and load steps for any pinned scheme so the chip can
-     * label the step even for schemes the user hasn't focused yet.
+     * After the schemes load, focus the first selected scheme that exists, and load steps for any
+     * pinned scheme so the chip can label the step even for schemes the user hasn't focused yet.
+     * The store has already dropped the selected schemes that do not exist.
      */
-    #reconcileSelection(schemes: DotCMSWorkflow[]): void {
+    #reconcileFocus(schemes: DotCMSWorkflow[]): void {
         const available = new Set(schemes.map((scheme) => scheme.id));
 
         const kept = this.$selection().filter((entry) => available.has(entry.scheme));
-        if (kept.length !== this.$selection().length) {
-            this.$selection.set(kept);
-            this.#syncStore();
-        }
 
         const focused = this.$focusedScheme();
         const nextFocus = focused && available.has(focused) ? focused : (kept[0]?.scheme ?? null);

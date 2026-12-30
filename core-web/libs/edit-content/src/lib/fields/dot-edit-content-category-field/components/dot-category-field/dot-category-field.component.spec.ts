@@ -6,7 +6,7 @@ import {
     SpyObject
 } from '@openng/spectator/vitest';
 import { MockComponent } from 'ng-mocks';
-import { of } from 'rxjs';
+import { of, Subject } from 'rxjs';
 import { vi } from 'vitest';
 
 import { Component } from '@angular/core';
@@ -27,6 +27,8 @@ import { CategoriesService } from './../../services/categories.service';
 import { CategoryFieldStore } from './../../store/content-category-field.store';
 import { DotCategoryFieldDialogComponent } from './../dot-category-field-dialog/dot-category-field-dialog.component';
 import { DotCategoryFieldComponent } from './dot-category-field.component';
+
+import { expectFieldLoading } from '../../../shared/testing/field-loading.testing';
 
 @Component({
     standalone: false,
@@ -400,5 +402,108 @@ describe('DotCategoryFieldComponent', () => {
             expect(categoryValue).toEqual(expectedInodes);
         }));
         */
+    });
+    describe('Loading state', () => {
+        let hierarchy$: Subject<typeof CATEGORY_HIERARCHY_MOCK>;
+
+        const render = (contentlet: DotCMSContentlet = CATEGORY_FIELD_CONTENTLET_MOCK) => {
+            spectator = createHost(
+                `<form [formGroup]="formGroup">
+                    <dot-category-field
+                        [field]="field"
+                        [contentlet]="contentlet"
+                        formControlName="categorias"
+                        [hasError]="hasError" />
+                </form>`,
+                {
+                    hostProps: {
+                        formGroup: new FormGroup({
+                            [CATEGORY_FIELD_VARIABLE_NAME]: new FormControl()
+                        }),
+                        field: CATEGORY_FIELD_MOCK,
+                        contentlet,
+                        hasError: false
+                    },
+                    detectChanges: false
+                }
+            );
+            service = spectator.inject(CategoriesService, true);
+        };
+
+        const selectButton = () => spectator.query<HTMLButtonElement>(byTestId('show-dialog-btn'));
+        const clearAllButton = () => spectator.query<HTMLButtonElement>(byTestId('clear-all-btn'));
+        /** The widget renders without `dot-card-field`, so there is no `aria-busy` to check. */
+        const SKELETON = { busyOn: null, skeleton: 'category-chips-skeleton' } as const;
+
+        describe('while the stored categories load', () => {
+            beforeEach(() => {
+                hierarchy$ = new Subject();
+                render();
+                service.getSelectedHierarchy.mockReturnValue(hierarchy$);
+                spectator.detectChanges();
+            });
+
+            afterEach(() => {
+                service.getSelectedHierarchy.mockReturnValue(of(CATEGORY_HIERARCHY_MOCK));
+            });
+
+            it('should show chip skeletons, look busy and disable "Clear all" and "Select"', () => {
+                expectFieldLoading(spectator, { ...SKELETON, busy: true });
+                expect(spectator.query(byTestId('category-chip-list'))).toBeNull();
+                expect(spectator.element).toHaveClass(
+                    [
+                        'dot-category-field__container--has-categories',
+                        'dot-category-field__container--disabled'
+                    ],
+                    { strict: false }
+                );
+                expect(clearAllButton()?.disabled).toBe(true);
+                expect(selectButton()?.disabled).toBe(true);
+            });
+
+            it('should not open the dialog', () => {
+                spectator.component.openCategoriesDialog();
+
+                expect(spectator.component.store.isDialogOpen()).toBe(false);
+            });
+
+            it('should leave the loading state once the categories arrive', () => {
+                hierarchy$.next(CATEGORY_HIERARCHY_MOCK);
+                spectator.detectChanges();
+
+                expectFieldLoading(spectator, { ...SKELETON, busy: false });
+                expect(spectator.query(byTestId('category-chip-list'))).toBeTruthy();
+                expect(selectButton()?.disabled).toBe(false);
+                expect(clearAllButton()?.disabled).toBe(false);
+            });
+
+            it('should leave the loading state when the request fails', () => {
+                hierarchy$.error(new Error('boom'));
+                spectator.detectChanges();
+
+                expectFieldLoading(spectator, { ...SKELETON, busy: false });
+                expect(selectButton()?.disabled).toBe(false);
+            });
+        });
+
+        it('should not load for content without stored categories', () => {
+            render({} as DotCMSContentlet);
+            spectator.detectChanges();
+
+            expectFieldLoading(spectator, { ...SKELETON, busy: false });
+            expect(selectButton()?.disabled).toBe(false);
+        });
+
+        it('should look like today when ready and the form is disabled', () => {
+            render();
+            spectator.detectChanges();
+            spectator.hostComponent.formGroup.get(CATEGORY_FIELD_VARIABLE_NAME)?.disable();
+            spectator.detectChanges();
+
+            expectFieldLoading(spectator, { ...SKELETON, busy: false });
+            expect(spectator.query(byTestId('category-chip-list'))).toBeTruthy();
+            expect(selectButton()?.disabled).toBe(true);
+            expect(clearAllButton()?.disabled).toBe(true);
+        });
     });
 });

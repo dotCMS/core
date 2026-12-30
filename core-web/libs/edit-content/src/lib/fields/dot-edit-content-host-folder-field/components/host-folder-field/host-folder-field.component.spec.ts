@@ -124,6 +124,44 @@ describe('DotHostFolderFieldComponent', () => {
         expect(service.getSitesPage).toHaveBeenCalled();
     });
 
+    /**
+     * The relationship dialog's "Reset" puts its scope back to the site root by writing that root
+     * into this field. Picking a folder here moves the confirmed node but not the value the form
+     * last wrote, so writing that same value again must still move the tree back to it.
+     */
+    describe('writeValue after the editor browsed to another node', () => {
+        const ROOT = 'demo.dotcms.com:/';
+        const level1Folder = TREE_SELECT_MOCK[0].children![0];
+
+        beforeEach(() => {
+            service.buildTreeByPaths.mockReturnValue(
+                of({ node: null, tree: { path: '', folders: [] }, pagination: undefined })
+            );
+            spectator.component.writeValue(ROOT);
+            spectator.detectChanges();
+        });
+
+        it('moves the browser back to the written value', () => {
+            patchState(unprotected(store), { confirmedNode: level1Folder });
+            expect(store.pathToSave()).toBe('demo.dotcms.com:/level1/');
+
+            spectator.component.writeValue(ROOT);
+            spectator.detectChanges();
+
+            expect(store.pathToSave()).toBe(ROOT);
+        });
+
+        it('does not reload when the browser already shows the written value', () => {
+            expect(store.pathToSave()).toBe(ROOT);
+            service.getSitesPage.mockClear();
+
+            spectator.component.writeValue(ROOT);
+            spectator.detectChanges();
+
+            expect(service.getSitesPage).not.toHaveBeenCalled();
+        });
+    });
+
     it('should not toggle the overlay when disabled', () => {
         spectator.component.setDisabledState(true);
 
@@ -1190,6 +1228,20 @@ describe('DotHostFolderFieldComponent', () => {
         );
     });
 
+    describe('copy button inside the field (#38724)', () => {
+        it('should join the trigger and the copy button in a PrimeNG input group', () => {
+            // One control, the PrimeNG way: the trigger is the group's input and the copy
+            // button is its addon, so the field reads as a single box.
+            const group = spectator.query('p-inputgroup');
+
+            expect(group).toBeTruthy();
+            expect(group?.querySelector('[data-testid="host-folder-trigger"]')).toBeTruthy();
+            expect(
+                group?.querySelector('p-inputgroup-addon [data-testid="host-folder-copy"]')
+            ).toBeTruthy();
+        });
+    });
+
     describe('copyPath', () => {
         beforeEach(() => {
             clipboard.copy.mockClear();
@@ -1231,6 +1283,56 @@ describe('DotHostFolderFieldComponent', () => {
 
             expect(spectator.query(byTestId('host-folder-copy-icon'))).toHaveText('content_copy');
             vi.useRealTimers();
+        });
+    });
+
+    /**
+     * The copy action is a small icon-only button with a glyph sized to match, so the InputGroup
+     * keeps the height of the other inputs and the glyph no longer looks too big for its button
+     * (#37958, #38724).
+     */
+    describe('copy button size', () => {
+        beforeEach(() => {
+            const site = TREE_SELECT_SITES_MOCK[0];
+            store.setPendingNode(site);
+            store.commit();
+            spectator.detectChanges();
+        });
+
+        it('should render a small button with a glyph sized to it', () => {
+            const button = spectator.query(byTestId('host-folder-copy'))?.querySelector('button');
+
+            expect(button).toHaveClass('p-button-sm');
+            expect(spectator.query(byTestId('host-folder-copy-icon'))).toHaveClass('text-base!');
+        });
+
+        it('should not size the copy glyph per instance', () => {
+            expect(spectator.query(byTestId('host-folder-copy-icon'))).not.toHaveClass('text-lg');
+        });
+
+        it('should not size the check glyph per instance after copying', () => {
+            vi.useFakeTimers();
+            spectator.component.copyPath();
+            spectator.detectChanges();
+
+            const icon = spectator.query(byTestId('host-folder-copy-icon'));
+
+            expect(icon).toHaveText('check');
+            expect(icon).not.toHaveClass('text-lg');
+            vi.useRealTimers();
+        });
+
+        /**
+         * The copy button is an input-group add-on attached to the field, so the field and its
+         * action read as one control and line up with the other fields' width (#37958).
+         */
+        it('should attach the copy button to the trigger as an input-group add-on', () => {
+            const group = spectator.query(byTestId('host-folder-trigger'))?.parentElement;
+            const addon = spectator.query(byTestId('host-folder-copy'))?.parentElement;
+
+            expect(group?.tagName).toBe('P-INPUTGROUP');
+            expect(addon?.tagName).toBe('P-INPUTGROUP-ADDON');
+            expect(addon?.parentElement).toBe(group);
         });
     });
 });

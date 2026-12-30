@@ -54,7 +54,9 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
@@ -68,12 +70,15 @@ import javax.inject.Inject;
 import org.opensearch.client.json.JsonpDeserializer;
 import org.opensearch.client.json.JsonpMapper;
 import org.opensearch.client.opensearch.OpenSearchClient;
+import org.opensearch.client.opensearch._types.ExpandWildcard;
 import org.opensearch.client.opensearch.core.GetResponse;
 import org.opensearch.client.opensearch.core.SearchResponse;
 import org.opensearch.client.opensearch.generic.Bodies;
 import org.opensearch.client.opensearch.generic.Body;
 import org.opensearch.client.opensearch.generic.Requests;
 import org.opensearch.client.opensearch.generic.Response;
+import org.opensearch.client.opensearch.indices.GetIndexRequest;
+import org.opensearch.client.opensearch.indices.GetIndexResponse;
 import org.quartz.SchedulerException;
 
 /**
@@ -316,20 +321,52 @@ public class OSSiteSearchAPI implements SiteSearchAPI {
         }
     }
 
+    /**
+     * Lists this install's closed Site Search indices, by logical name (no {@code .os} tag), newest
+     * name first. Asks OpenSearch for the closed indices under the cluster prefix directly:
+     * {@link IndexAPI#getClosedIndexes()} lists content indices only (issue #38731), so it never
+     * returns a Site Search index. If OpenSearch cannot be reached, the list is empty.
+     *
+     * @return the closed Site Search index names, or an empty list without a Standard license
+     */
     @Override
     public List<String> listClosedIndices() {
-        final List<String> indices = new ArrayList<>();
         if (LicenseUtil.getLevel() < LicenseLevel.STANDARD.level) {
-            return indices;
+            return new ArrayList<>();
         }
-        for (final String indexName : indexApi.getClosedIndexes()) {
-            if (IndexType.SITE_SEARCH.is(indexName)) {
-                indices.add(IndexTag.strip(indexName)); // logical form — see listIndices (issue #36672)
-            }
+        try {
+            final GetIndexResponse response = clientProvider.getClient().indices().get(
+                    GetIndexRequest.of(b -> b
+                            .index(indexApi.getClusterPrefix() + "*")
+                            .expandWildcards(ExpandWildcard.Closed)
+                            .allowNoIndices(true)));
+            return closedSiteSearchIndices(response.result().keySet().stream()
+                    .filter(indexApi::hasClusterPrefix)
+                    .map(indexApi::removeClusterIdFromName)
+                    .collect(Collectors.toList()));
+        } catch (final IOException | RuntimeException e) {
+            Logger.warnAndDebug(this.getClass(),
+                    "Could not retrieve closed OpenSearch Site Search indices: " + e.getMessage(), e);
+            return new ArrayList<>();
         }
-        Collections.sort(indices);
-        Collections.reverse(indices);
-        return indices;
+    }
+
+    /**
+     * Keeps the Site Search indices of a list of closed index names without the cluster prefix,
+     * in logical form (the {@code .os} tag stripped, see {@link #listIndices()} and issue #36672),
+     * each one once, newest name first.
+     *
+     * @param closedIndexNames closed index names without the cluster prefix, of any index type
+     * @return the closed Site Search index names
+     */
+    @VisibleForTesting
+    static List<String> closedSiteSearchIndices(final Collection<String> closedIndexNames) {
+        return closedIndexNames.stream()
+                .filter(IndexType.SITE_SEARCH::is)
+                .map(IndexTag::strip)
+                .distinct()
+                .sorted(Comparator.reverseOrder())
+                .collect(Collectors.toList());
     }
 
     // =========================================================================
@@ -717,8 +754,8 @@ public class OSSiteSearchAPI implements SiteSearchAPI {
         // would otherwise abort the Site Search build mid-switch (issue #36360, I-7).
         final String osIndexName = osTagged(indexName);
         if (!indexApi.indexExists(osIndexName)) {
-            Logger.info(this.getClass(),
-                    "Site-search index '" + indexName + "' is absent on this engine; nothing to delete.");
+            Logger.debug(this.getClass(),
+                    () -> "Site-search index '" + indexName + "' is absent on this engine; nothing to delete.");
             return;
         }
         indexApi.deleteMultiple(new String[]{osIndexName});

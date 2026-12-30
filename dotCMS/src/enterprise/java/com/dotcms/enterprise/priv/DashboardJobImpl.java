@@ -30,7 +30,7 @@ public class DashboardJobImpl extends ParentProxy implements Runnable, StatefulJ
 
     public void run() {
 
-        Logger.debug(this, "Running DashboardJobImpl - " + new Date());
+        Logger.debug(this, () -> "Running DashboardJobImpl - " + new Date());
 
         try {
             if ( allowExecution() ) {

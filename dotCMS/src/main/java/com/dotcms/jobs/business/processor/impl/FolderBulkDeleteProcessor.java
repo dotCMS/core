@@ -213,7 +213,7 @@ public class FolderBulkDeleteProcessor implements JobProcessor, Cancellable {
             final String path = runOrder.get(i);
             final String coveringAncestor = findCoveringAncestor(path, deleted);
             if (coveringAncestor != null) {
-                Logger.info(this, String.format(
+                Logger.debug(this, () -> String.format(
                         "Bulk folder delete job [%s]: [%s] is covered by selected ancestor [%s], "
                                 + "skipping", job.id(), path, coveringAncestor));
                 record(path, BatchItemStatus.SKIPPED, BatchFailureReason.COVERED_BY_PARENT, null);
@@ -258,7 +258,7 @@ public class FolderBulkDeleteProcessor implements JobProcessor, Cancellable {
             if (this.stoppedAt == null) {
                 this.stoppedAt = path;
             }
-            Logger.info(this, String.format(
+            Logger.debug(this, () -> String.format(
                     "Bulk folder delete job [%s]: cancelled, [%s] was never attempted",
                     job.id(), path));
             record(path, BatchItemStatus.SKIPPED, null, null);

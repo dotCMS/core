@@ -35,6 +35,7 @@ import { DotCardFieldFooterComponent } from '../dot-card-field/components/dot-ca
 import { DotCardFieldLabelComponent } from '../dot-card-field/components/dot-card-field-label/dot-card-field-label.component';
 import { DotCardFieldComponent } from '../dot-card-field/dot-card-field.component';
 import { BaseWrapperField } from '../shared/base-wrapper-field';
+import { loadErrorOf, loadingOf } from '../shared/field-loading.util';
 import {
     getCurrentEditorFromDisabled,
     updateDisabledWYSIWYGOnEditorSwitch
@@ -75,6 +76,15 @@ export class DotEditContentWYSIWYGFieldComponent extends BaseWrapperField {
      * Signal to get the TinyMCE component.
      */
     $tinyMCEComponent = viewChild(DotWysiwygTinymceComponent);
+
+    /** Whether TinyMCE is still loading; false in Code mode, which loads nothing. */
+    protected override readonly $isLoading = loadingOf(this.$tinyMCEComponent);
+
+    /** Set when TinyMCE runs without its custom configuration (request failed or init hung). */
+    protected override readonly $loadError = loadErrorOf(this.$tinyMCEComponent);
+
+    /** TinyMCE writes its value from its own events, outside change detection. */
+    protected override readonly settleLoadingNextTask = true;
 
     /**
      * Signal to get the Monaco component.

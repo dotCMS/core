@@ -45,8 +45,8 @@ public class MetricsStatsJob implements StatefulJob {
             metricsSnapshot = collector.getStatsAndCleanUp(cronProfile);
             APILocator.getMetricsAPI().persistMetricsSnapshot(metricsSnapshot);
         } catch (final Throwable e) {
-            Logger.debug(this, String.format("An error occurred during job execution: %s",
-                    ExceptionUtil.getErrorMessage(e)), e);
+            Logger.debug(this, e, () -> String.format("An error occurred during job execution: %s",
+                    ExceptionUtil.getErrorMessage(e)));
         }
     }
 

@@ -2,6 +2,7 @@ package com.dotmarketing.portlets.workflows.business;
 
 import static com.dotmarketing.portlets.contentlet.util.ContentletUtil.isHost;
 
+import com.dotcms.rendering.velocity.util.TemplateEditableObject;
 import com.dotcms.ai.workflow.DotEmbeddingsActionlet;
 import com.dotcms.ai.workflow.OpenAIAutoTagActionlet;
 import com.dotcms.ai.workflow.OpenAIContentPromptActionlet;
@@ -46,12 +47,14 @@ import com.dotcms.workflow.form.PushPublishBean;
 import com.dotmarketing.beans.Host;
 import com.dotmarketing.beans.Permission;
 import com.dotmarketing.business.APILocator;
+import com.dotmarketing.business.CacheLocator;
 import com.dotmarketing.business.DotStateException;
 import com.dotmarketing.business.FactoryLocator;
 import com.dotmarketing.business.PermissionAPI;
 import com.dotmarketing.business.Permissionable;
 import com.dotmarketing.business.Role;
 import com.dotmarketing.business.RoleAPI;
+import com.dotmarketing.common.db.DotConnect;
 import com.dotmarketing.common.model.ContentletSearch;
 import com.dotmarketing.common.reindex.ReindexQueueAPI;
 import com.dotmarketing.db.DbConnectionFactory;
@@ -153,13 +156,11 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Hashtable;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.StringTokenizer;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.ExecutionException;
@@ -186,9 +187,7 @@ import org.osgi.framework.BundleContext;
  */
 public class WorkflowAPIImpl implements WorkflowAPI, WorkflowAPIOsgiService {
 
-	private final List<Class<? extends WorkFlowActionlet>> actionletClasses;
-
-	private static Map<String, WorkFlowActionlet> actionletMap;
+	private final ActionletRegistry actionletRegistry;
 
 	private final WorkFlowFactory workFlowFactory = FactoryLocator.getWorkFlowFactory();
 
@@ -250,10 +249,8 @@ public class WorkflowAPIImpl implements WorkflowAPI, WorkflowAPIOsgiService {
 	@SuppressWarnings({ "rawtypes", "unchecked" })
 	public WorkflowAPIImpl() {
 
-		actionletClasses = new ArrayList<>();
-
       // Add default actionlet classes
-      actionletClasses.addAll(Arrays.asList(
+      actionletRegistry = new ActionletRegistry(Arrays.asList(
               CommentOnWorkflowActionlet.class,
               NotifyUsersActionlet.class,
               ArchiveContentActionlet.class,
@@ -297,7 +294,6 @@ public class WorkflowAPIImpl implements WorkflowAPI, WorkflowAPIOsgiService {
               OpenAITranslationActionlet.class
       ));
 
-		refreshWorkFlowActionletMap();
 		registerBundleService();
 
 		try {
@@ -446,27 +442,11 @@ public class WorkflowAPIImpl implements WorkflowAPI, WorkflowAPIOsgiService {
 
 	@Override
 	public WorkFlowActionlet newActionlet(String className) throws DotDataException {
-		for ( Class<? extends WorkFlowActionlet> z : actionletClasses ) {
-			if ( z.getName().equals(className.trim())) {
-				try {
-					return z.newInstance();
-				} catch (InstantiationException e) {
-					e.printStackTrace();
-				} catch (IllegalAccessException e) {
-					e.printStackTrace();
-				}
-			}
-		}
-		return null;
+		return actionletRegistry.newActionlet(className);
 	}
 
     private Class<? extends WorkFlowActionlet> getActionletClass(String className) {
-        for ( Class<? extends WorkFlowActionlet> z : actionletClasses ) {
-            if ( z.getName().equals(className.trim())) {
-                return z;
-            }
-        }
-        return null;
+        return actionletRegistry.getActionletClass(className);
     }
 
 	@Override
@@ -475,22 +455,26 @@ public class WorkflowAPIImpl implements WorkflowAPI, WorkflowAPIOsgiService {
 		Logger.debug(this,
 				() -> "Adding actionlet class: " + workFlowActionletClass);
 
-        //Prevent dupes
-        removeActionlet(workFlowActionletClass);
-		actionletClasses.add(workFlowActionletClass);
-		refreshWorkFlowActionletMap();
+		actionletRegistry.add(workFlowActionletClass);
 		return workFlowActionletClass.getCanonicalName();
 	}
 
+	/**
+	 * Unregisters the actionlet with the given canonical class name and deletes the workflow
+	 * action classes that use it. An unknown name is logged at WARN and changes nothing.
+	 *
+	 * @param workFlowActionletName the canonical class name of the actionlet
+	 */
 	@Override
 	public void removeActionlet(final String workFlowActionletName) {
 
 		Logger.debug(this,
 				() -> "Removing actionlet: " + workFlowActionletName);
 
-		final WorkFlowActionlet actionlet = actionletMap.get(workFlowActionletName);
-		removeActionlet(actionlet.getClass());
-		refreshWorkFlowActionletMap();
+		final WorkFlowActionlet actionlet = actionletRegistry.remove(workFlowActionletName);
+		if (actionlet == null) {
+			return;
+		}
 
 		try {
 		    final User user = APILocator.systemUser();
@@ -501,23 +485,6 @@ public class WorkflowAPIImpl implements WorkflowAPI, WorkflowAPIOsgiService {
 		} catch (final Exception e) {
 		    Logger.error(WorkflowAPIImpl.class,String.format("Error removing Actionlet with className '%s'", workFlowActionletName), e);
 			throw new DotRuntimeException(e);
-		}
-	}
-
-	/**
-	 * This method applies an additional "remove-code" in case the first direct remove attempt reports to have failed.
-	 * The reason is that the same class could have been loaded from different ClassLoaders (When they come from OSGI)
-	 * If removing the class directly from the class instance fails then we look it up by name.
-	 * @param workFlowActionletClass
-	 */
-	private void removeActionlet(final Class<? extends WorkFlowActionlet> workFlowActionletClass) {
-		final boolean found = actionletClasses.remove(workFlowActionletClass);
-		if (!found) {
-			final String canonicalName = workFlowActionletClass.getCanonicalName();
-			final Optional<Class<? extends WorkFlowActionlet>> optionalClass = actionletClasses
-					.stream().filter(s -> s.getCanonicalName().equals(canonicalName))
-					.findFirst();
-			optionalClass.ifPresent(actionletClasses::remove);
 		}
 	}
 
@@ -2174,90 +2141,14 @@ public class WorkflowAPIImpl implements WorkflowAPI, WorkflowAPIOsgiService {
 		return  workFlowFactory.findActionClassesByClassName(actionClassName);
 	}
 
-	private void refreshWorkFlowActionletMap() {
-		actionletMap = null;
-		if (actionletMap == null) {
-			synchronized (this.getClass()) {
-				if (actionletMap == null) {
-
-					List<WorkFlowActionlet> actionletList = new ArrayList<>();
-
-					// get the dotmarketing-config.properties actionlet classes
-					String customActionlets = Config.getStringProperty(WebKeys.WORKFLOW_ACTIONLET_CLASSES, "");
-
-					StringTokenizer st = new StringTokenizer(customActionlets, ",");
-					while (st.hasMoreTokens()) {
-						String clazz = st.nextToken();
-						try {
-							WorkFlowActionlet actionlet = (WorkFlowActionlet) Class.forName(clazz.trim()).getDeclaredConstructor().newInstance();
-							actionletList.add(actionlet);
-						} catch (Exception e) {
-							Logger.error(WorkflowAPIImpl.class, e.getMessage());
-							Logger.debug(WorkflowAPIImpl.class, e.getMessage(), e);
-						}
-					}
-
-					// get the included (shipped with) actionlet classes
-					for (Class<? extends WorkFlowActionlet> z : actionletClasses) {
-						try {
-							actionletList.add(z.newInstance());
-						} catch (InstantiationException e) {
-							Logger.error(WorkflowAPIImpl.class, e.getMessage());
-							Logger.debug(WorkflowAPIImpl.class, e.getMessage(), e);
-						} catch (IllegalAccessException e) {
-							Logger.error(WorkflowAPIImpl.class, e.getMessage());
-							Logger.debug(WorkflowAPIImpl.class, e.getMessage(), e);
-						}
-					}
-
-					Collections.sort(actionletList, new ActionletComparator());
-					actionletMap = new LinkedHashMap<>();
-					for(WorkFlowActionlet actionlet : actionletList){
-
-						try {
-							actionletMap.put(actionlet.getClass().getCanonicalName(),actionlet.getClass().newInstance());
-							if ( !actionletClasses.contains( actionlet.getClass() ) ) {
-								actionletClasses.add( actionlet.getClass() );
-							}
-						} catch (InstantiationException e) {
-							Logger.error(WorkflowAPIImpl.class,e.getMessage());
-							Logger.debug(WorkflowAPIImpl.class, e.getMessage(), e);
-						} catch (IllegalAccessException e) {
-							Logger.error(WorkflowAPIImpl.class,e.getMessage());
-							Logger.debug(WorkflowAPIImpl.class, e.getMessage(), e);
-						}
-					}
-				}
-			}
-
-		}
-	}
-
-	private Map<String, WorkFlowActionlet> getActionlets() throws DotRuntimeException {
-		return actionletMap;
-	}
-
-	private class ActionletComparator implements Comparator<WorkFlowActionlet>{
-
-		public int compare(WorkFlowActionlet o1, WorkFlowActionlet o2) {
-			return o1.getLocalizedName().compareTo(o2.getLocalizedName());
-
-		}
-	}
-
 	@Override
 	public WorkFlowActionlet findActionlet(final String clazz) throws DotRuntimeException {
-		return getActionlets().get(clazz);
+		return actionletRegistry.find(clazz);
 	}
 
 	@Override
 	public List<WorkFlowActionlet> findActionlets() throws DotDataException {
-		final List<WorkFlowActionlet> workFlowActionlets = new ArrayList<>();
-		final Map<String,WorkFlowActionlet>  actionlets  = getActionlets();
-		for (final String actionletName : actionlets.keySet()) {
-			workFlowActionlets.add(getActionlets().get(actionletName));
-		}
-		return workFlowActionlets;
+		return actionletRegistry.findAll();
 
 	}
 
@@ -2416,6 +2307,15 @@ public class WorkflowAPIImpl implements WorkflowAPI, WorkflowAPIOsgiService {
 		return fireWorkflowPreCheckin(contentlet, user, null);
 	}
 
+	/**
+	 * Runs the pre-checkin step of each actionlet of the action being fired. While an actionlet runs,
+	 * its Velocity may change the content the action is processing.
+	 *
+	 * @param contentlet the content the action is fired on
+	 * @param user the user firing the action
+	 * @param context values shared with the actionlets, may be {@code null}
+	 * @return the processor carrying the action's state
+	 */
 	private WorkflowProcessor fireWorkflowPreCheckin(final Contentlet contentlet, final User user, final ConcurrentMap<String,Object> context) throws DotDataException,DotWorkflowException, DotContentletValidationException{
 		WorkflowProcessor processor = new WorkflowProcessor(contentlet, user, context);
 		if(!processor.inProcess()){
@@ -2443,7 +2343,9 @@ public class WorkflowAPIImpl implements WorkflowAPI, WorkflowAPIOsgiService {
                                     new Object[]{actionlet.getName(), params});
 
 
-					actionlet.executePreAction(processor, params);
+					try (TemplateEditableObject ignored = TemplateEditableObject.open(processor.getContentlet())) {
+						actionlet.executePreAction(processor, params);
+					}
 					//if we should stop processing further actionlets
 					if(actionlet.stopProcessing()){
 						break;
@@ -2484,7 +2386,9 @@ public class WorkflowAPIImpl implements WorkflowAPI, WorkflowAPIOsgiService {
 						batchable.preBatchAction(processor, actionClass, params);
 						//gather data to run in batch later
 					} else {
-						actionlet.executeAction(processor, params);
+						try (TemplateEditableObject ignored = TemplateEditableObject.open(processor.getContentlet())) {
+							actionlet.executeAction(processor, params);
+						}
 					}
 
 					//if we should stop processing further actionlets
@@ -2500,12 +2404,12 @@ public class WorkflowAPIImpl implements WorkflowAPI, WorkflowAPIOsgiService {
 
 				if (UtilMethods.isSet(processor.getContentlet()) && processor.getContentlet().needsReindex()) {
 
-					Logger.info(this, "Needs reindex, adding the contentlet to the index at the end of the workflow execution");
+					Logger.debug(this, "Needs reindex, adding the contentlet to the index at the end of the workflow execution");
 				    final Contentlet content = processor.getContentlet();
 				    final ThreadContext threadContext = ThreadContextUtil.getOrCreateContext();
 					final boolean includeDependencies = null != threadContext && threadContext.isIncludeDependencies();
 					this.contentletIndexAPI.addContentToIndex(content, includeDependencies);
-					Logger.info(this, "Added contentlet to the index at the end of the workflow execution, dependencies: " + includeDependencies);
+					Logger.debug(this, () -> "Added contentlet to the index at the end of the workflow execution, dependencies: " + includeDependencies);
 				}
 			}
 		} catch (final Exception e) {
@@ -2705,7 +2609,7 @@ public class WorkflowAPIImpl implements WorkflowAPI, WorkflowAPIOsgiService {
 
 		final List<WorkflowStep> steps = findStepsByContentlet(contentlet, false);
 
-		Logger.debug(this, "#findAvailableActions: for content: "   + contentlet.getIdentifier()
+		Logger.debug(this, () -> "#findAvailableActions: for content: "   + contentlet.getIdentifier()
 				+ ", isNew: "    + isNew
 				+ ", canLock: "        + canLock + ", isLocked: " + isLocked);
 
@@ -3264,8 +3168,8 @@ public class WorkflowAPIImpl implements WorkflowAPI, WorkflowAPIOsgiService {
 		final int partitionSize = Math
 				.max((contentlets.size() / maxThreads), 10);
 
-		Logger.info(getClass(),
-				String.format(
+		Logger.debug(getClass(),
+				() -> String.format(
 						"Number of threads is limited to %d. Number of Contentlets to process is %d. Load will be distributed in groups of %d ",
 						maxThreads, contentlets.size(),
 						partitionSize)
@@ -3456,7 +3360,7 @@ public class WorkflowAPIImpl implements WorkflowAPI, WorkflowAPIOsgiService {
 		if (null != processor.getContentlet()) {
 			processor.getContentlet().setProperty(Contentlet.WORKFLOW_IN_PROGRESS, Boolean.FALSE);
 		} else {
-            Logger.info(this, String.format("Workflow Action '%s' was not executed on Contentlet with ID '%s'", (null
+            Logger.debug(this, () -> String.format("Workflow Action '%s' was not executed on Contentlet with ID '%s'", (null
                     != contentlet ? contentlet.getActionId() : "Unknown"), (null != contentlet ? contentlet.getIdentifier()
                     : "Unknown")));
         }
@@ -3569,6 +3473,15 @@ public class WorkflowAPIImpl implements WorkflowAPI, WorkflowAPIOsgiService {
 		}
 	}
 
+	/**
+	 * {@inheritDoc}
+	 * <p>The content's step is read from the workflow cache. Only when the cached step does not offer the
+	 * action is the step read again from the database on the current connection, because another thread may
+	 * have cached the committed step while the current transaction has already moved the content to a new
+	 * one. The action is accepted only if the step this connection sees offers it, and the content's cached
+	 * task and step are then dropped, so that the {@link WorkflowProcessor} built for the action does not
+	 * start from the stale ones.</p>
+	 */
 	@CloseDBIfOpened
 	@Override
 	public void validateActionStepAndWorkflow(final Contentlet contentlet, final User user)
@@ -3615,33 +3528,82 @@ public class WorkflowAPIImpl implements WorkflowAPI, WorkflowAPIOsgiService {
 							.get(user.getLocale(), "Invalid-Scheme-Archive-Error", actionId));
 				}
 				// if we are on a step, validates that the action belongs to this step
-				final WorkflowTask   workflowTask   = this.findTaskByContentlet(contentlet);
+				final WorkflowTask workflowTask = this.findTaskByContentlet(contentlet);
+				final String cachedStepId = null != workflowTask ? workflowTask.getStatus() : null;
 
-				if (null != workflowTask && null != workflowTask.getStatus()) {
+				if (!this.isActionInStep(action, cachedStepId, scheme, user)) {
 
-					if (null == this.findAction(action.getId(), workflowTask.getStatus(), user)) {
-
-						throw new IllegalArgumentException(LanguageUtil
-								.get(user.getLocale(), "Invalid-Action-Step-Error", actionId));
-					}
-				} else {  // if the content is not in any step (may be is new), will check the first step.
-
-					// we are sure in this moment that the scheme id on the action is in the list.
-
-					final Optional<WorkflowStep> workflowStepOptional = this.findFirstStep(scheme);
-
-					if (workflowStepOptional.isEmpty() ||
-							null == this.findAction(action.getId(), workflowStepOptional.get().getId(), user)) {
+					// The task comes from the cache, which another thread may have refilled with the
+					// committed step while this transaction has already moved the content to a new one.
+					// Before rejecting, check the step this connection sees in the database.
+					final String databaseStepId = this.findTaskStepIdInDatabase(contentlet);
+					if (Objects.equals(cachedStepId, databaseStepId)
+							|| !this.isActionInStep(action, databaseStepId, scheme, user)) {
 
 						throw new IllegalArgumentException(LanguageUtil
 								.get(user.getLocale(), "Invalid-Action-Step-Error", actionId));
 					}
+
+					// The processor built next reads the task and the step through the same cache, so drop the
+					// stale entries now and let it read this connection's rows. A cache put made inside a
+					// transaction is flushed again if the transaction rolls back.
+					CacheLocator.getWorkFlowCache().remove(contentlet);
+
+					Logger.debug(this, () -> "The cached workflow step " + cachedStepId + " of content "
+							+ contentlet.getIdentifier() + " differs from the database step " + databaseStepId
+							+ "; validated action " + actionId
+							+ " against the database step (or the scheme's first step when it has none)");
 				}
 			} catch (DotSecurityException | LanguageException e) {
 				throw new DotDataException(e);
 			}
 		}
 	} // validateAction.
+
+	/**
+	 * Tells whether the action belongs to the given step. Content that is in no step (new content, for
+	 * instance) is checked against the first step of the scheme.
+	 *
+	 * @param action the action to be fired
+	 * @param stepId the step the content is in, or {@code null} if it is in none
+	 * @param scheme the scheme the action belongs to
+	 * @param user   the user firing the action
+	 * @return {@code true} if the step offers the action
+	 * @throws DotDataException     if the steps or actions cannot be read
+	 * @throws DotSecurityException if the user may not read the action
+	 */
+	private boolean isActionInStep(final WorkflowAction action, final String stepId,
+			final WorkflowScheme scheme, final User user) throws DotDataException, DotSecurityException {
+
+		if (null != stepId) {
+			return null != this.findAction(action.getId(), stepId, user);
+		}
+
+		final Optional<WorkflowStep> firstStep = this.findFirstStep(scheme);
+		return firstStep.isPresent() && null != this.findAction(action.getId(), firstStep.get().getId(), user);
+	}
+
+	/**
+	 * Reads the step of the content's workflow task from the database on the current connection, without
+	 * the workflow cache, so the result includes changes made earlier in the current transaction.
+	 *
+	 * @param contentlet the content whose task is read, by identifier and language
+	 * @return the step id of the task, or {@code null} if the content has no task or no step
+	 * @throws DotDataException if the task cannot be read
+	 */
+	private String findTaskStepIdInDatabase(final Contentlet contentlet) throws DotDataException {
+
+		if (!UtilMethods.isSet(contentlet.getIdentifier())) {
+			return null;
+		}
+
+		final List<Map<String, Object>> rows = new DotConnect()
+				.setSQL(WorkflowSQL.SELECT_TASK)
+				.addParam(contentlet.getIdentifier())
+				.addParam(contentlet.getLanguageId())
+				.loadObjectResults();
+		return rows.isEmpty() ? null : (String) rows.get(0).get("status");
+	}
 
 	/**
 	 * Finds the first step of the scheme, it is an optional so can be present or not depending if the scheme is not empty.

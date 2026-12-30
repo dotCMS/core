@@ -55,7 +55,7 @@ public class SwitchSiteListener implements HttpSessionAttributeListener {
         checkSerializable(httpSessionBindingEvent);
         if (WebKeys.CMS_SELECTED_HOST_ID.equals(httpSessionBindingEvent.getName())) {
             final String value = (String) httpSessionBindingEvent.getValue();
-            Logger.debug(this.getClass(),"selected site Added:" + value);
+            Logger.debug(this.getClass(),() -> "selected site Added:" + value);
             this.triggerSwitchSiteEventIfNecessary(value,  httpSessionBindingEvent.getSession());
         }
     }
@@ -64,7 +64,7 @@ public class SwitchSiteListener implements HttpSessionAttributeListener {
     public void attributeRemoved(final HttpSessionBindingEvent httpSessionBindingEvent) {
         if (WebKeys.CMS_SELECTED_HOST_ID.equals(httpSessionBindingEvent.getName())) {
             final String value = (String) httpSessionBindingEvent.getValue();
-            Logger.debug(this.getClass(),"selected site removed:" +  value);
+            Logger.debug(this.getClass(),() -> "selected site removed:" +  value);
         }
     }
 

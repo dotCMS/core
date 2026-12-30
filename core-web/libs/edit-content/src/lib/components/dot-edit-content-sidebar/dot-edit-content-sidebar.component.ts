@@ -1,10 +1,9 @@
-import { ChangeDetectionStrategy, Component, computed, inject, model, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, output } from '@angular/core';
 
 import { ConfirmationService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
-import { DialogModule } from 'primeng/dialog';
-import { SelectModule } from 'primeng/select';
+import { SkeletonModule } from 'primeng/skeleton';
 import { TabsModule } from 'primeng/tabs';
 import { TooltipModule } from 'primeng/tooltip';
 
@@ -16,8 +15,10 @@ import { DotEditContentSidebarActivitiesComponent } from './components/dot-edit-
 import { DotEditContentSidebarHistoryComponent } from './components/dot-edit-content-sidebar-history/dot-edit-content-sidebar-history.component';
 import { DotEditContentSidebarInformationComponent } from './components/dot-edit-content-sidebar-information/dot-edit-content-sidebar-information.component';
 import { DotEditContentSidebarLocalesSelectorComponent } from './components/dot-edit-content-sidebar-locales/dot-edit-content-sidebar-locales-selector/dot-edit-content-sidebar-locales-selector.component';
+import { DotEditContentSidebarNoticeComponent } from './components/dot-edit-content-sidebar-notice/dot-edit-content-sidebar-notice.component';
 import { DotEditContentSidebarSectionComponent } from './components/dot-edit-content-sidebar-section/dot-edit-content-sidebar-section.component';
 import { DotEditContentSidebarWorkflowComponent } from './components/dot-edit-content-sidebar-workflow/dot-edit-content-sidebar-workflow.component';
+import { DotEditContentSidebarWorkflowSelectorComponent } from './components/dot-edit-content-sidebar-workflow-selector/dot-edit-content-sidebar-workflow-selector.component';
 
 import {
     DotHistoryTimelineItemAction,
@@ -43,17 +44,21 @@ import { escapeHtml } from '../../utils/functions.util';
         TooltipModule,
         DotEditContentSidebarSectionComponent,
         ConfirmDialogModule,
-        DialogModule,
-        SelectModule,
         ButtonModule,
         DotEditContentSidebarLocalesSelectorComponent,
         DotEditContentSidebarActivitiesComponent,
         DotEditContentSidebarHistoryComponent,
-        DotWorkflowActionsComponent
+        DotEditContentSidebarNoticeComponent,
+        DotEditContentSidebarWorkflowSelectorComponent,
+        DotWorkflowActionsComponent,
+        SkeletonModule
     ],
     changeDetection: ChangeDetectionStrategy.OnPush,
     host: {
-        class: 'flex h-full flex-col items-start border-l border-surface-200 relative min-w-0 overflow-x-hidden',
+        // `overflow-hidden` on both axes: the <aside> fills this box and the tab panels inside
+        // it are the only scroll container, so a wheel over the tab nav must not scroll the
+        // host (hidden descendants such as the confirm dialog give it scrollable overflow).
+        class: 'flex h-full flex-col items-start border-l border-surface-200 relative min-w-0 overflow-hidden',
         '[style.width.px]': 'sidebarWidth'
     }
 })
@@ -65,8 +70,10 @@ export class DotEditContentSidebarComponent {
     readonly #confirmationService = inject(ConfirmationService);
     readonly #dotMessageService = inject(DotMessageService);
 
-    readonly $identifier = this.$store.getCurrentContentIdentifier;
-    readonly $formValues = this.$store.formValues;
+    /** Identifier of the contentlet shown; undefined for new content. */
+    readonly $identifier = computed(() => this.$store.contentlet()?.identifier);
+    /** The form's current values, as the store holds them. */
+    readonly $formValues = computed(() => this.$store.form().values);
     readonly $contentType = this.$store.contentType;
     readonly $contentlet = this.$store.contentlet;
 
@@ -97,21 +104,6 @@ export class DotEditContentSidebarComponent {
     }));
 
     /**
-     * Computed property that returns the workflow selection state.
-     */
-    readonly $workflowSelection = computed(() => ({
-        schemeOptions: this.$store.workflowSchemeOptions(),
-        isWorkflowSelected: this.$store.showSelectWorkflowWarning()
-    }));
-
-    /**
-     * Model for the showDialog property.
-     */
-    readonly $showDialog = model<boolean>(false, {
-        alias: 'showDialog'
-    });
-
-    /**
      * Emits the selected workflow action when the user fires one from the Actions tab,
      * so the parent layout can run it against the edit-content form.
      */
@@ -124,6 +116,9 @@ export class DotEditContentSidebarComponent {
      * push-publish environment checks, wizard) because the reset action doesn't need them.
      * Every OTHER workflow action must go through the `workflowActionFired` output so the form
      * validates it — do NOT route non-reset actions here, or validation is silently skipped.
+     *
+     * Sends the form's full current values from the store (seeded when the form is built), like
+     * every other workflow action, not only the fields changed since the editor opened.
      *
      * @param actionId - The ID of the reset workflow action to fire.
      */
@@ -143,12 +138,18 @@ export class DotEditContentSidebarComponent {
     /**
      * Handles a click on the lock button.
      *
-     * - Locked by another user (current user has release permission, since the button is only
-     *   rendered when `canLock` is true): ask for confirmation before stealing the lock.
+     * - Locked by another user and the current user may not release it: nothing. The button is
+     *   disabled then (its tooltip says why); this guards a click that gets through anyway.
+     * - Locked by another user, with release permission: ask for confirmation before stealing
+     *   the lock.
      * - Locked by the current user: unlock directly.
      * - Unlocked: lock it for editing.
      */
     onLockAction(): void {
+        if (this.$store.isLockedByAnotherUser() && !this.$store.canLock()) {
+            return;
+        }
+
         if (this.$store.isLockedByAnotherUser()) {
             const lockedBy = this.$store.lockedByName();
             this.#confirmationService.confirm({
@@ -251,10 +252,6 @@ export class DotEditContentSidebarComponent {
     readonly tabsPt = {
         root: { class: 'h-full flex flex-col' },
         nav: { class: 'border-none min-h-12 max-h-[52px]' },
-        navContent: { class: 'flex items-stretch w-full gap-3 overflow-visible' },
-        panels: {
-            class: 'h-[calc(100%-54px)] overflow-auto transition-opacity duration-150 ease-in-out'
-        },
-        panel: { class: 'h-full' }
+        navContent: { class: 'flex items-stretch w-full gap-3 overflow-visible' }
     };
 }

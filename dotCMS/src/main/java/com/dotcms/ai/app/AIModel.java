@@ -137,7 +137,7 @@ public class AIModel {
     }
 
     private void logInvalidModelMessage() {
-        Logger.debug(getClass(), String.format("Current model index must be between 0 and %d", models.size()));
+        Logger.debug(getClass(), () -> String.format("Current model index must be between 0 and %d", models.size()));
     }
 
     public static Builder builder() {

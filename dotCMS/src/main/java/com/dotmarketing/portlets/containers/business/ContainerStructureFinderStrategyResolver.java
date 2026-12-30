@@ -316,10 +316,12 @@ public class ContainerStructureFinderStrategyResolver {
                                 contentTypesIncludedSet.add(velocityVarName);
                             }
                         } else {
+                            // Built eagerly on purpose: FileAsset.toString() can throw, and that must not depend on the log level.
                             Logger.debug(this,
                                     String.format("Could not find a Velocity Var for File Asset '%s'", asset));
                         }
                     } else {
+                        // Built eagerly on purpose: FileAsset.toString() can throw, and that must not depend on the log level.
                         Logger.debug(this, String.format("File asset '%s' does not exist or cannot be read.", asset));
                     }
                 }
@@ -436,7 +438,7 @@ public class ContainerStructureFinderStrategyResolver {
                         (APILocator.systemUser()).find(velocityVarName);
             } catch (DotSecurityException | DotDataException e) {
 
-                Logger.debug(this, "cannot find the content type for the velocity var: " +  velocityVarName);
+                Logger.debug(this, () -> "cannot find the content type for the velocity var: " +  velocityVarName);
                 return Optional.empty();
             }
 

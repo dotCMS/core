@@ -73,7 +73,7 @@ graph TB
     subgraph Phases[" "]
         direction LR
         PTitle["⚙️ Reusable Phase Workflows"]
-        PhaseList["10 Phase Workflows:<br/>Initialize • Build • Test • Semgrep • CLI Build<br/>Deploy • Release Prepare • Release • Finalize • PR Notifier"]
+        PhaseList["9 Phase Workflows:<br/>Initialize • Build • Test • Semgrep • CLI Build<br/>Deploy • Release Prepare • Release • Finalize"]
     end
 
     %% Actions Layer
@@ -82,7 +82,7 @@ graph TB
         ATitle["🔧 Composite Actions"]
         A1["Core CI/CD:<br/>maven-job • setup-java<br/>prepare-runner • cleanup-runner"]
         A2["Deployment:<br/>deploy-docker • deploy-bunny-maven-s3<br/>deploy-cli-npm • deploy-javadoc"]
-        A3["Support:<br/>notify-slack • issue-fetcher<br/>issue-labeler • sbom-generator"]
+        A3["Support:<br/>notify-slack • sbom-generator"]
     end
 
     %% Configuration Layer
@@ -97,7 +97,6 @@ graph TB
     subgraph Issues[" "]
         direction TB
         ITitle["🎫 Issue Management"]
-        I1[PR Opened → Link Issue]
         I2[PR Merged → Update Issue]
         I3[Stale Issues Cleanup]
     end
@@ -140,7 +139,7 @@ graph TB
     class PhaseList phase
     class A1,A2,A3 action
     class C1,C2 config
-    class I1,I2,I3 issue
+    class I2,I3 issue
     class Report,Note1,WNote note
     class TTitle,WTitle,PTitle,ATitle,CTitle,ITitle title
 ```
@@ -294,7 +293,6 @@ flowchart TD
     Test --> Finalize[Finalize Phase]
     Semgrep --> Finalize
     
-    Finalize --> PRNotif[PR Notifier]
     Finalize -.Workflow Complete.-> Report[Post-Workflow<br/>Reporting]
     
     Report --> Slack[Slack Notification<br/>on Failure]
@@ -304,7 +302,6 @@ flowchart TD
         Test --> Frontend[Frontend Tests]
         Test --> Integration[Integration Tests<br/>6 Suites]
         Test --> Postman[Postman Tests<br/>11 Collections]
-        Test --> Karate[Karate Tests]
         Test --> CLI[CLI Tests]
     end
     
@@ -407,7 +404,7 @@ flowchart TD
 
 ```mermaid
 flowchart LR
-    Start[Test Phase] --> Matrix[setup-matrix Job<br/>Parse test-matrix.yml]
+    Start[Test Matrix workflow<br/>runs alongside the build] --> Matrix[setup-matrix Job<br/>Parse test-matrix.yml]
     
     Matrix --> Generate{Generate<br/>Test<br/>Combinations}
     
@@ -418,7 +415,6 @@ flowchart LR
     Check -->|CLI| CLI[CLI Tests<br/>1 suite]
     Check -->|Integration| IT[Integration Tests<br/>6 suites]
     Check -->|Postman| PM[Postman Tests<br/>11 collections]
-    Check -->|Karate| KT[Karate Tests<br/>1 suite]
     Check -->|E2E| E2E[E2E Tests<br/>3 Playwright shards]
     
     subgraph "Integration Suites"
@@ -476,30 +472,6 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-    subgraph "PR Opened"
-        PROpen([PR Opened Event]) --> LinkIssue[issue_comp_link-issue-to-pr.yml]
-        
-        LinkIssue --> CheckExist{Issue<br/>Already<br/>Linked?}
-        
-        CheckExist -->|Yes| UpdateComment[Update PR List Comment]
-        CheckExist -->|No| Extract{Extract<br/>Issue #}
-        
-        Extract -->|From Branch| BranchPattern[issue-123-feature<br/>123-feature]
-        Extract -->|From PR Body| BodyPattern[fixes #123<br/>closes #123]
-        Extract -->|From Dev Section| DevSection[GitHub Development<br/>Section]
-        
-        BranchPattern --> CreateComment[Create PR List Comment]
-        BodyPattern --> CreateComment
-        DevSection --> CreateComment
-        
-        Extract -->|Not Found| FailComment[Add Failure Comment<br/>with Instructions]
-        
-        CreateComment --> AddToPR[Add 'fixes #123'<br/>to PR Body]
-        UpdateComment --> AddToPR
-        
-        FailComment --> Block([❌ Block PR])
-    end
-    
     subgraph "PR Merged"
         PRMerge([PR Merged Event]) --> LinkPR[issue_comp_link-pr-to-issue.yml]
         
@@ -522,10 +494,8 @@ flowchart TD
         FindIssues --> RenameLabel[Rename Labels<br/>Next Release → Release vX.X.X]
     end
     
-    style PROpen fill:#4caf50
     style PRMerge fill:#2196f3
     style Release fill:#ff9800
-    style Block fill:#f44336
 ```
 
 ## Workflow Dependency Matrix
@@ -572,6 +542,7 @@ if: needs.initialize.outputs.found_artifacts == 'false'
 ```yaml
 # Tests are conditionally run based on file changes detected in initialize
 # The filters output is a JSON object - use fromJSON() to access individual values
+# These inputs go to the caller's test-matrix job (cicd_comp_test-matrix.yml), not to the test phase
 with:
   jvm_unit_test: ${{ fromJSON(needs.initialize.outputs.filters).jvm_unit_test == 'true' }}
   integration: ${{ fromJSON(needs.initialize.outputs.filters).backend == 'true' }}
@@ -590,10 +561,14 @@ on:
 
 ### 5. Matrix Generation Pattern
 ```yaml
-# Dynamic test matrix from external YAML config
-- uses: mikefarah/yq@v4.47.1
+# Dynamic test matrix from external YAML config, built by cicd_comp_test-matrix.yml.
+# Each caller runs it as a `test-matrix` job beside the build; the caller's `test` job
+# needs both and passes the matrix to cicd_comp_test-phase.yml.
+- uses: actions/checkout@<sha> # sparse checkout of .github/test-matrix.yml only
   with:
-    cmd: yq -o=json .github/test-matrix.yml
+    sparse-checkout: .github/test-matrix.yml
+    sparse-checkout-cone-mode: false
+- run: yq -o=json .github/test-matrix.yml > config.json   # yq preinstalled on the runner
 ```
 
 ## Key Actions
@@ -624,18 +599,11 @@ on:
 |--------|---------|---------|
 | **notify-slack** | Slack notifications | Deployment, Reporting |
 
-### Issue Management Actions
-
-| Action | Purpose | Used By |
-|--------|---------|---------|
-| **issue-fetcher** | Fetch issue details | Issue linking workflows |
-| **issue-labeler** | Label management | Issue workflows |
-
 ## Configuration Files
 
 ### test-matrix.yml
 Centralized test configuration defining all test suites:
-- Test types (jvm, integration, postman, karate, cli, frontend, e2e)
+- Test types (jvm, integration, postman, cli, frontend, e2e)
 - Default settings (timeouts, Maven options)
 - Suite-specific configurations
 - Conditional execution logic
@@ -692,7 +660,7 @@ Slack channel and user mappings for notifications
    - Verify path filters matched correctly
 
 2. **Verify Test Matrix Generation**
-   - Check setup-matrix job logs
+   - Check the `<Caller> Test Matrix / Setup Test Matrix` job logs (`cicd_comp_test-matrix.yml`)
    - Ensure test-matrix.yml is valid YAML
    - Verify condition inputs are correct
 
@@ -828,7 +796,16 @@ Our CI/CD process extensively uses caching and artifacts to optimize performance
 - **GraalVM Native Images**: CLI native build caches
 
 ### Artifact Sharing
-- **maven-repo**: Complete Maven repository shared between jobs
+- **maven-repo**: The version directories the build installed into `~/.m2/repository` (any version; told from
+  downloads by an empty repository id in `_remote.repositories`), without third-party jars or downloaded
+  `com.dotcms` releases such as the SAML plugin's pinned `dotcms-core:26.03.27-01`
+  - Third-party dependencies come from the `<os>-mavencore-v2-<pom hash>` cache, which jobs restore
+    before downloading this artifact; the build job saves it (never a release build)
+  - Exception: Postman and E2E (`needs_maven_deps: false` in `test-matrix.yml`) restore neither the
+    cache nor this artifact, because their modules depend on no dotCMS module. They restore a small
+    `<os>-mavenplugins-v1-<pom hash>` cache of the plugins they run instead, which the first of them to
+    miss saves
+  - The release phase restores the dependency cache after publishing, only for the Javadoc build
   - Enables artifact reuse from merge queue in trunk workflow
   - Allows skipping rebuild if commit already built and tested
   - Retention: 2-90 days depending on artifact type

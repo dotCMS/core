@@ -6,6 +6,7 @@ import java.util.Arrays;
 import java.util.Iterator;
 import java.util.List;
 import java.util.stream.Collectors;
+import javax.annotation.Nullable;
 import org.jetbrains.annotations.NotNull;
 
 /**
@@ -39,10 +40,15 @@ import org.jetbrains.annotations.NotNull;
  * @see TotalHits
  * @see com.dotcms.content.index.ContentFactoryIndexOperations
  */
+// maxScore (#38766) is captured for the Velocity templates and kept out of the neutral Jackson JSON.
+// Its Velocity getter, getMaxScore(), reports a missing score as NaN and is @JsonIgnore'd so that
+// $json.generate never meets a non-finite number (#38914).
+@com.fasterxml.jackson.annotation.JsonIgnoreProperties({"maxScore"})
 public record SearchHits(
         @JsonProperty("hasError") boolean hasError,
         @JsonProperty("hits") List<SearchHit> getHits,
-        @JsonProperty("totalHits") TotalHits getTotalHits) implements Iterable<SearchHit> {
+        @JsonProperty("totalHits") TotalHits getTotalHits,
+        @JsonProperty("maxScore") @Nullable Float maxScore) implements Iterable<SearchHit> {
 
     /**
      * Canonical constructor. {@code getHits} defaults to an empty list and {@code getTotalHits} to
@@ -59,6 +65,41 @@ public record SearchHits(
      *
      * @return an iterator for the search hits
      */
+    /**
+     * The constructor as it was before the maximum score was captured, kept so code compiled against
+     * it keeps working; the maximum score is absent.
+     *
+     * @param hasError     whether the search failed
+     * @param getHits      the hits
+     * @param getTotalHits the total number of matching documents
+     */
+    public SearchHits(final boolean hasError, final List<SearchHit> getHits, final TotalHits getTotalHits) {
+        this(hasError, getHits, getTotalHits, null);
+    }
+
+    /**
+     * The best score among the hits, as Elasticsearch's {@code getMaxScore()} printed it in
+     * templates: {@code NaN} when the engine did not report one (#38914). The captured value, which
+     * stays {@code null} in that case, is {@link #maxScore()}. Ignored for JSON so that
+     * {@code $json.generate} never meets a non-finite number.
+     *
+     * @return the max score, or {@code NaN}
+     */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public float getMaxScore() {
+        return maxScore == null ? Float.NaN : maxScore;
+    }
+
+    /**
+     * The hit at a position, as Elasticsearch's {@code getAt(int)} (#38914).
+     *
+     * @param position the position, from zero
+     * @return the hit
+     */
+    public SearchHit getAt(final int position) {
+        return getHits.get(position);
+    }
+
     @Override
     public @NotNull Iterator<SearchHit> iterator() {
         return getHits().iterator();
@@ -111,9 +152,13 @@ public record SearchHits(
                 .map(SearchHit::from)
                 .collect(Collectors.toList());
 
+        final float esMaxScore = esSearchHits.getMaxScore();
         return builder()
                 .hits(hits)
                 .totalHits(TotalHits.from(esSearchHits.getTotalHits()))
+                // Elasticsearch reports "no score" as NaN; the neutral value keeps it absent and the
+                // wrapper prints NaN again.
+                .maxScore(Float.isNaN(esMaxScore) ? null : esMaxScore)
                 .build();
     }
 
@@ -135,6 +180,7 @@ public record SearchHits(
         return builder()
                 .hits(hits)
                 .totalHits(TotalHits.from(osHitsMetadata.total()))
+                .maxScore(osHitsMetadata.maxScore())
                 .build();
     }
 
@@ -168,6 +214,7 @@ public record SearchHits(
         private boolean hasError;
         private List<SearchHit> hits = new ArrayList<>();
         private TotalHits totalHits = TotalHits.empty();
+        private Float maxScore;
 
         public Builder hasError(final boolean hasError) {
             this.hasError = hasError;
@@ -194,8 +241,19 @@ public record SearchHits(
             return this;
         }
 
+        /**
+         * Sets the highest score among the hits.
+         *
+         * @param maxScore the maximum score, or {@code null} when there is none
+         * @return this builder
+         */
+        public Builder maxScore(final Float maxScore) {
+            this.maxScore = maxScore;
+            return this;
+        }
+
         public SearchHits build() {
-            return new SearchHits(hasError, hits, totalHits);
+            return new SearchHits(hasError, hits, totalHits, maxScore);
         }
     }
 }

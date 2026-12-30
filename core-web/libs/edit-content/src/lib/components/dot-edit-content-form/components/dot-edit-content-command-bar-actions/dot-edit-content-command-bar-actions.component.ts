@@ -56,8 +56,11 @@ export class DotEditContentCommandBarActionsComponent {
     /** Contentlet language id used by the permissions dialog. */
     readonly languageId = input<number>(0);
 
-    /** Whether the contentlet is a page. Controls visibility of the Rules action. */
-    readonly isPage = input<boolean>(false);
+    /** Whether to offer the Rules action. */
+    readonly showRules = input<boolean>(false);
+
+    /** Whether to offer the View references action. */
+    readonly showReferences = input<boolean>(true);
 
     /** Whether the contentlet has at least one page reference. Disables the references action. */
     readonly hasReferences = input<boolean>(false);
@@ -85,7 +88,7 @@ export class DotEditContentCommandBarActionsComponent {
             }
         ];
 
-        if (this.isPage()) {
+        if (this.showRules()) {
             items.push({
                 label: this.#dotMessageService.get('edit.content.sidebar.rules.title'),
                 testId: 'command-bar-action-rules',
@@ -93,15 +96,19 @@ export class DotEditContentCommandBarActionsComponent {
             });
         }
 
-        items.push(
-            { separator: true },
-            {
-                label: this.#dotMessageService.get('edit.content.sidebar.command-bar.references'),
-                testId: 'command-bar-action-references',
-                disabled: !this.hasReferences(),
-                command: () => this.openReferencesDialog()
-            }
-        );
+        if (this.showReferences()) {
+            items.push(
+                { separator: true },
+                {
+                    label: this.#dotMessageService.get(
+                        'edit.content.sidebar.command-bar.references'
+                    ),
+                    testId: 'command-bar-action-references',
+                    disabled: !this.hasReferences(),
+                    command: () => this.openReferencesDialog()
+                }
+            );
+        }
 
         return items;
     });

@@ -10,6 +10,8 @@ import com.dotmarketing.business.APILocator;
 import com.dotmarketing.portlets.contentlet.business.HostAPIImpl;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
 import com.dotmarketing.portlets.contentlet.model.IndexPolicy;
+import com.dotmarketing.util.Logger;
+import com.liferay.portal.model.User;
 import java.util.Date;
 
 /**
@@ -39,6 +41,12 @@ public class SiteDataGen extends AbstractDataGen<Host> {
         return this;
     }
 
+    /**
+     * Builds a new, unsaved test {@link Host} from this generator's settings, set to index with
+     * {@link IndexPolicy#FORCE}.
+     *
+     * @return the unsaved site
+     */
     @Override
     public Host next() {
 
@@ -46,7 +54,7 @@ public class SiteDataGen extends AbstractDataGen<Host> {
         site.setHostname(name);
         site.setDefault(isDefault);
         site.setLanguageId(language.getId());
-        site.setIndexPolicy(IndexPolicy.WAIT_FOR);
+        site.setIndexPolicy(IndexPolicy.FORCE);
         site.setBoolProperty(Contentlet.IS_TEST_MODE, true);
 
         if (aliases != null) {
@@ -56,17 +64,26 @@ public class SiteDataGen extends AbstractDataGen<Host> {
         return site;
     }
 
+    /**
+     * Saves the given site, and publishes it if requested. Both writes use
+     * {@link IndexPolicy#FORCE}, which refreshes the index before returning, so the site is
+     * searchable as soon as this method returns.
+     *
+     * @param site    the site to save
+     * @param publish whether to publish the site after saving it
+     * @return the saved site
+     */
     @WrapInTransaction
     public Host persist(final Host site, boolean publish) {
         try {
 
-            site.setIndexPolicy(IndexPolicy.WAIT_FOR);
+            site.setIndexPolicy(IndexPolicy.FORCE);
             site.setBoolProperty(Contentlet.IS_TEST_MODE, true);
             site.setBoolProperty(Contentlet.DISABLE_WORKFLOW, true);
 
             final Host newSite = APILocator.getHostAPI().save(site, user, false);
             if (publish) {
-                newSite.setIndexPolicy(IndexPolicy.WAIT_FOR);
+                newSite.setIndexPolicy(IndexPolicy.FORCE);
                 newSite.setBoolProperty(Contentlet.IS_TEST_MODE, true);
                 newSite.setBoolProperty(Contentlet.DISABLE_WORKFLOW, true);
                 APILocator.getHostAPI().publish(newSite, user, false);
@@ -113,4 +130,25 @@ public class SiteDataGen extends AbstractDataGen<Host> {
         this.modDate = modDate;
         return this;
     }
+
+    /**
+     * Archives and deletes a site, with its folders, content types and content, so a test can
+     * remove the data it created. A failure is logged, not thrown, so one leftover does not fail
+     * the test class.
+     *
+     * @param site the site to remove; {@code null} is ignored
+     */
+    public static void remove(final Host site) {
+        if (null == site) {
+            return;
+        }
+        try {
+            final User systemUser = APILocator.systemUser();
+            APILocator.getHostAPI().archive(site, systemUser, false);
+            APILocator.getHostAPI().delete(site, systemUser, false);
+        } catch (final Exception e) {
+            Logger.error(SiteDataGen.class, "Unable to remove Site " + site.getHostname(), e);
+        }
+    }
+
 }

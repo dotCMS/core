@@ -66,8 +66,8 @@ public class CMSFilter implements Filter {
                 return;
             }
             if (e.getClass().getCanonicalName().contains("ClientAbortException")) {
-                Logger.info(this.getClass(), "ClientAbortException: " + ((HttpServletRequest) req).getRequestURI());
-                Logger.debug(this.getClass(), "ClientAbortException: " + e.getMessage());
+                Logger.debug(this.getClass(), () -> "ClientAbortException: " + ((HttpServletRequest) req).getRequestURI());
+                Logger.debug(this.getClass(), () -> "ClientAbortException: " + e.getMessage());
             } else {
                 throw e;
             }
@@ -103,8 +103,8 @@ public class CMSFilter implements Filter {
         String queryString = urlUtil.getURLQueryStringFromRequest(request);
 
         Logger.debug(this.getClass(), "------CMSFilter----- Starting for Uri: " + uri);
-        Logger.debug(this.getClass(), "CMSFilter site = " + site.getIdentifier());
-        Logger.debug(this.getClass(), "CMSFilter Lang = " + languageId);
+        Logger.debug(this.getClass(), () -> "CMSFilter site = " + site.getIdentifier());
+        Logger.debug(this.getClass(), () -> "CMSFilter Lang = " + languageId);
         Logger.debug(this.getClass(), "CMSFilter queryString = " + queryString);
 
 
@@ -121,7 +121,7 @@ public class CMSFilter implements Filter {
         final Tuple2<IAm,IAmSubType> iAm  =
                 this.urlUtil.resolveResourceType(IAm.NOTHING_IN_THE_CMS, uri, site, languageId);
 
-        Logger.debug(this.getClass(), "CMSFilter iAm = " + iAm);
+        Logger.debug(this.getClass(), () -> "CMSFilter iAm = " + iAm);
 
         // if I am a folder without a slash
         if (iAm._1() == IAm.FOLDER && !uri.endsWith("/")) {
@@ -144,13 +144,13 @@ public class CMSFilter implements Filter {
             countSiteVisit(request, response);
             final String uriWithoutQueryString = this.urlUtil.getUriWithoutQueryString(uri);
 
-            Logger.debug(this.getClass(), "CMSFilter uriWithoutQueryString = " + uriWithoutQueryString);
+            Logger.debug(this.getClass(), () -> "CMSFilter uriWithoutQueryString = " + uriWithoutQueryString);
             final String pageUri = uriWithoutQueryString.endsWith("/")
                     ? uriWithoutQueryString.substring(0, uriWithoutQueryString.length() - 1)
                     : uriWithoutQueryString;
             request.setAttribute(Constants.CMS_FILTER_URI_OVERRIDE, pageUri);
             final String queryStringFromUri = this.urlUtil.getQueryStringFromUri(uri);
-            Logger.debug(this.getClass(), "CMSFilter queryStringFromUri = " + queryStringFromUri);
+            Logger.debug(this.getClass(), () -> "CMSFilter queryStringFromUri = " + queryStringFromUri);
             queryString = (null == queryString) ? queryStringFromUri : queryString;
         }
 
@@ -162,15 +162,15 @@ public class CMSFilter implements Filter {
                 StringWriter forward = new StringWriter();
                 forward.append("/dotAsset/");
                 Logger.debug(this.getClass(), "CMSFilter URI = " + uri);
-                Logger.debug(this.getClass(), "CMSFilter site = " + site.getIdentifier());
-                Logger.debug(this.getClass(), "CMSFilter Lang = " + languageId);
+                Logger.debug(this.getClass(), () -> "CMSFilter site = " + site.getIdentifier());
+                Logger.debug(this.getClass(), () -> "CMSFilter Lang = " + languageId);
                 ident = APILocator.getIdentifierAPI().find(site, uri);
-                Logger.debug(this.getClass(), "CMSFilter Id " + ident == null? "Not Found" : ident.toString());
+                Logger.debug(this.getClass(), () -> "CMSFilter Id " + (ident == null ? "Not Found" : ident.toString()));
                 request.setAttribute(Constants.CMS_FILTER_IDENTITY, ident);
 
                 // If language is in session, set as query string
                 forward.append('?').append(WebKeys.HTMLPAGE_LANGUAGE + "=").append(String.valueOf(languageId));
-                Logger.debug(this.getClass(), "CMSFilter forward = " + forward.toString());
+                Logger.debug(this.getClass(), () -> "CMSFilter forward = " + forward.toString());
                 request.getRequestDispatcher(forward.toString()).forward(request, response);
 
             } catch (Exception e) {
@@ -192,7 +192,7 @@ public class CMSFilter implements Filter {
                 forward.append('?');
                 forward.append(queryString);
             }
-            Logger.debug(this.getClass(), "CMSFilter forward = " + forward.toString());
+            Logger.debug(this.getClass(), () -> "CMSFilter forward = " + forward.toString());
             request.getRequestDispatcher(forward.toString()).forward(request, response);
             return;
         }

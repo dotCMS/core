@@ -198,11 +198,11 @@ describe('DotSourceEditorSidePanelComponent', () => {
     /** Answers the next prompt the way the author would. */
     const answerPrompt = (answer: 'keep' | 'discard' | 'dismiss') =>
         vi.spyOn(panelConfirmation(), 'confirm').mockImplementation((options: Confirmation) => {
-            if (answer === 'keep') {
+            if (answer === 'discard') {
                 options.accept?.();
             } else {
                 options.reject?.(
-                    answer === 'discard' ? ConfirmEventType.REJECT : ConfirmEventType.CANCEL
+                    answer === 'keep' ? ConfirmEventType.REJECT : ConfirmEventType.CANCEL
                 );
             }
 
@@ -440,8 +440,10 @@ describe('DotSourceEditorSidePanelComponent', () => {
                 expect.objectContaining({
                     header: 'edit.content.unsaved.changes.title',
                     message: 'edit.content.unsaved.changes.message',
-                    acceptLabel: 'edit.content.unsaved.changes.keep',
-                    rejectLabel: 'edit.content.unsaved.changes.discard'
+                    // "Keep editing" is the reject button, rendered first so it gets the
+                    // focus; "Discard changes" is the accept (#38858 defect 2).
+                    rejectLabel: 'edit.content.unsaved.changes.keep',
+                    acceptLabel: 'edit.content.unsaved.changes.discard'
                 })
             );
         });

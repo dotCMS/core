@@ -239,8 +239,8 @@ public class ContentletWebAPIImpl implements ContentletWebAPI {
 
 		Contentlet currentContentlet = (Contentlet) contentletFormData.get(WebKeys.CONTENTLET_EDIT);
 
-		Logger.debug(this, "currentContentlet inode=" + currentContentlet.getInode());
-		Logger.debug(this, "contentlet inode=" + contentlet.getInode());
+		Logger.debug(this, () -> "currentContentlet inode=" + currentContentlet.getInode());
+		Logger.debug(this, () -> "contentlet inode=" + contentlet.getInode());
 
 		// it's a new contentlet. we should add to parents
 		// if it's a version the parents get copied on save asset method
@@ -255,7 +255,7 @@ public class ContentletWebAPIImpl implements ContentletWebAPI {
 			final VersionableAPI versionableAPI = APILocator.getVersionableAPI();
 
 			Identifier htmlParentId = identifierAPI.findFromInode(htmlpage_inode);
-			Logger.debug(this, "Added Contentlet to parent=" + htmlpage_inode);
+			Logger.debug(this, () -> "Added Contentlet to parent=" + htmlpage_inode);
 
 			Identifier containerParentId = null;
 			Container containerParent = null;
@@ -283,7 +283,7 @@ public class ContentletWebAPIImpl implements ContentletWebAPI {
 							contenletIdentifier, MultiTree.LEGACY_RELATION_TYPE); // todo: check if needs to persona
 					Logger.debug(this, "Getting multitree for=" + htmlpage_inode + " ," + containerParent.getInode()
 							+ " ," + contentlet.getIdentifier());
-					Logger.debug(this, "Coming from multitree parent1=" + multiTree.getParent1() + " parent2="
+					Logger.debug(this, () -> "Coming from multitree parent1=" + multiTree.getParent1() + " parent2="
 							+ multiTree.getParent2());
 
 					int contentletCount = APILocator.getMultiTreeAPI().getMultiTrees(htmlParentId).size();
@@ -312,7 +312,7 @@ public class ContentletWebAPIImpl implements ContentletWebAPI {
 										.getLanguage(contentletLang)
 										.getLanguage();
 								Logger.debug(this,
-										"Creating MultiTree failed: Contentlet with identifier "
+										() -> "Creating MultiTree failed: Contentlet with identifier "
 												+ pageIdentifier
 												+ " does not exist in "
 												+ language);
@@ -549,7 +549,7 @@ public class ContentletWebAPIImpl implements ContentletWebAPI {
 								", without an action.");
 				if (currentContentlet.isHost()) {
 
-					Logger.info(this, "Saving the Host");
+					Logger.debug(this, "Saving the Host");
 					currentContentlet.setInode(null);
                     currentContentlet.setIndexPolicy(IndexPolicyProvider.getInstance().forSingleContent());
 					currentContentlet = this.conAPI.checkin
@@ -956,7 +956,7 @@ public class ContentletWebAPIImpl implements ContentletWebAPI {
 
 				if (!contentletFind.getVariantId().equals(variantNameFormData)) {
 					contentletFormData.put("contentletInode", StringPool.BLANK);
-					creatingNewVersion(inodeStr, contentletFormData, contentlet);
+					creatingNewVersion(inodeStr, contentletFormData, contentlet, user);
 				}
 			} else{
 				throw new NotFoundInDbException("contentlet with that inode does not exist");
@@ -965,7 +965,7 @@ public class ContentletWebAPIImpl implements ContentletWebAPI {
 
 			/*In case of multi-language first ocurrence new contentlet*/
 			String sibblingInode = (String) contentletFormData.get("sibbling");
-			creatingNewVersion(sibblingInode, contentletFormData, contentlet);
+			creatingNewVersion(sibblingInode, contentletFormData, contentlet, user);
 		}
 
 		//if(perAPI.doesUserHavePermission(contentlet, PermissionAPI.PERMISSION_READ, user, false));
@@ -996,13 +996,25 @@ public class ContentletWebAPIImpl implements ContentletWebAPI {
 		contentletFormData.put(WebKeys.VERSIONS_INODE_EDIT, contentlet);
 	}
 
-	private void creatingNewVersion(final String inode, final Map<String, Object> contentletFormData, final Contentlet contentlet)
-			throws DotDataException, DotSecurityException {
+	/**
+	 * Prepares a new version of an existing contentlet, such as a translation or a variant, by
+	 * copying the source contentlet's identifier, content type, language and variant onto the
+	 * given contentlet. The source is loaded with the requesting user, so it must be readable.
+	 *
+	 * @param inode              inode of the source contentlet
+	 * @param contentletFormData form data with the target language and variant
+	 * @param contentlet         contentlet that receives the values
+	 * @param user               user making the request
+	 * @throws DotDataException     if the source contentlet cannot be loaded
+	 * @throws DotSecurityException if the user cannot read the source contentlet
+	 */
+	private void creatingNewVersion(final String inode, final Map<String, Object> contentletFormData,
+			final Contentlet contentlet, final User user) throws DotDataException, DotSecurityException {
 
 
 		if(InodeUtils.isSet(inode) && !inode.equals("0")){
 
-			Contentlet sibblingContentlet = conAPI.find(inode,APILocator.getUserAPI().getSystemUser(), false);
+			Contentlet sibblingContentlet = conAPI.find(inode, user, false);
 
 			Logger.debug(UtilHTML.class, "getLanguagesIcons :: Sibbling Contentlet = "+ sibblingContentlet.getInode());
 
@@ -1173,7 +1185,7 @@ public class ContentletWebAPIImpl implements ContentletWebAPI {
 					try{
 						cons.add(conAPI.find(inode, user, false));
 					}catch(Exception e){
-						Logger.debug(this,"Couldn't look up contentlet.  Assuming inode" + inode + "is not content");
+						Logger.debug(this,() -> "Couldn't look up contentlet.  Assuming inode" + inode + "is not content");
 					}
 				}
 				records.setRecords(cons);

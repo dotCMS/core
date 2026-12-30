@@ -8,8 +8,13 @@ import org.apache.commons.lang.StringUtils;
 import javax.servlet.http.Cookie;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 import java.util.regex.Pattern;
 
@@ -60,11 +65,41 @@ public final class AuthnRequestStateCookie {
         remember(request, response, identityProviderConfiguration, requestId, SYSTEM_CLOCK);
     }
 
+    /**
+     * {@link #remember(HttpServletRequest, HttpServletResponse, IdentityProviderConfiguration, String)} with the
+     * clock supplied by the caller and {@code dotcms.saml.use.idp.config.id} read from the configuration.
+     *
+     * @param request                       {@link HttpServletRequest}
+     * @param response                      {@link HttpServletResponse}
+     * @param identityProviderConfiguration {@link IdentityProviderConfiguration}
+     * @param requestId                     the AuthnRequest ID
+     * @param clock                         milliseconds since the epoch
+     */
     static void remember(final HttpServletRequest request, final HttpServletResponse response,
                          final IdentityProviderConfiguration identityProviderConfiguration,
                          final String requestId, final LongSupplier clock) {
 
-        if (!isSafeToken(requestId) || !isSafeToken(identityProviderConfiguration.getId())) {
+        remember(request, response, identityProviderConfiguration, requestId, clock,
+                IdpConfigIdentifier.USE_IDP_CONFIG_ID_FROM_CONFIG);
+    }
+
+    /**
+     * {@link #remember(HttpServletRequest, HttpServletResponse, IdentityProviderConfiguration, String)} with the
+     * clock and the {@code dotcms.saml.use.idp.config.id} flag supplied by the caller.
+     *
+     * @param request                       {@link HttpServletRequest}
+     * @param response                      {@link HttpServletResponse}
+     * @param identityProviderConfiguration {@link IdentityProviderConfiguration}
+     * @param requestId                     the AuthnRequest ID
+     * @param clock                         milliseconds since the epoch
+     * @param useIdpConfigId                whether {@code dotcms.saml.use.idp.config.id} is on
+     */
+    static void remember(final HttpServletRequest request, final HttpServletResponse response,
+                         final IdentityProviderConfiguration identityProviderConfiguration,
+                         final String requestId, final LongSupplier clock, final BooleanSupplier useIdpConfigId) {
+
+        final String cookieName = cookieName(identityProviderConfiguration, useIdpConfigId);
+        if (!isSafeToken(requestId)) {
 
             throw new SamlException("Can not record the authentication request for IdP '"
                     + identityProviderConfiguration.getIdpName() + "'");
@@ -73,14 +108,14 @@ public final class AuthnRequestStateCookie {
         final int maxAgeSeconds = getMaxAgeSeconds(identityProviderConfiguration);
         final List<String> entries = new ArrayList<>();
         entries.add(requestId + TIME_SEPARATOR + nowSeconds(clock));
-        for (final String entry : readEntries(request, identityProviderConfiguration, maxAgeSeconds, clock)) {
+        for (final String entry : readEntries(request, cookieName, maxAgeSeconds, clock)) {
 
             if (entries.size() < MAX_OUTSTANDING_REQUESTS && !requestId.equals(idOf(entry))) {
                 entries.add(entry);
             }
         }
 
-        writeCookie(response, identityProviderConfiguration, entries, maxAgeSeconds);
+        writeCookie(response, cookieName, entries, maxAgeSeconds);
     }
 
     /**
@@ -100,29 +135,90 @@ public final class AuthnRequestStateCookie {
         return consume(request, response, identityProviderConfiguration, requestId, SYSTEM_CLOCK);
     }
 
+    /**
+     * {@link #consume(HttpServletRequest, HttpServletResponse, IdentityProviderConfiguration, String)} with the
+     * clock supplied by the caller and {@code dotcms.saml.use.idp.config.id} read from the configuration.
+     *
+     * @param request                       {@link HttpServletRequest}
+     * @param response                      {@link HttpServletResponse}
+     * @param identityProviderConfiguration {@link IdentityProviderConfiguration}
+     * @param requestId                     the InResponseTo value of the SAML Response
+     * @param clock                         milliseconds since the epoch
+     * @return true when the request was outstanding in this browser, and is now removed
+     */
     static boolean consume(final HttpServletRequest request, final HttpServletResponse response,
                            final IdentityProviderConfiguration identityProviderConfiguration,
                            final String requestId, final LongSupplier clock) {
 
-        if (!isSafeToken(requestId) || !isSafeToken(identityProviderConfiguration.getId())) {
+        return consume(request, response, identityProviderConfiguration, requestId, clock,
+                IdpConfigIdentifier.USE_IDP_CONFIG_ID_FROM_CONFIG);
+    }
+
+    /**
+     * {@link #consume(HttpServletRequest, HttpServletResponse, IdentityProviderConfiguration, String)} with the
+     * clock and the {@code dotcms.saml.use.idp.config.id} flag supplied by the caller.
+     *
+     * @param request                       {@link HttpServletRequest}
+     * @param response                      {@link HttpServletResponse}
+     * @param identityProviderConfiguration {@link IdentityProviderConfiguration}
+     * @param requestId                     the InResponseTo value of the SAML Response
+     * @param clock                         milliseconds since the epoch
+     * @param useIdpConfigId                whether {@code dotcms.saml.use.idp.config.id} is on
+     * @return true when the request was outstanding in this browser, and is now removed
+     */
+    static boolean consume(final HttpServletRequest request, final HttpServletResponse response,
+                           final IdentityProviderConfiguration identityProviderConfiguration,
+                           final String requestId, final LongSupplier clock, final BooleanSupplier useIdpConfigId) {
+
+        if (!isSafeToken(requestId)) {
 
             return false;
         }
 
+        final String cookieName = cookieName(identityProviderConfiguration, useIdpConfigId);
         final int maxAgeSeconds = getMaxAgeSeconds(identityProviderConfiguration);
-        final List<String> entries = readEntries(request, identityProviderConfiguration, maxAgeSeconds, clock);
+        final List<String> entries = readEntries(request, cookieName, maxAgeSeconds, clock);
         final boolean found = entries.removeIf(entry -> requestId.equals(idOf(entry)));
         if (found) {
 
-            writeCookie(response, identityProviderConfiguration, entries, maxAgeSeconds);
+            writeCookie(response, cookieName, entries, maxAgeSeconds);
         }
 
         return found;
     }
 
-    static String cookieName(final IdentityProviderConfiguration identityProviderConfiguration) {
+    /**
+     * Names the cookie after the id the IdP's return URL carries ({@link IdpConfigIdentifier}), so the login
+     * start and the return find the same cookie even when they resolve the configuration through different hosts.
+     * An id that can't be used in a cookie name (a free-text {@code idp.config.identifier}) is replaced by a
+     * digest of it.
+     *
+     * @param identityProviderConfiguration {@link IdentityProviderConfiguration}
+     * @param useIdpConfigId                whether {@code dotcms.saml.use.idp.config.id} is on
+     * @return the cookie name
+     */
+    static String cookieName(final IdentityProviderConfiguration identityProviderConfiguration,
+                             final BooleanSupplier useIdpConfigId) {
 
-        return COOKIE_PREFIX + identityProviderConfiguration.getId();
+        final String id = IdpConfigIdentifier.of(identityProviderConfiguration, useIdpConfigId);
+        return COOKIE_PREFIX + (isSafeToken(id) ? id : digestOf(id));
+    }
+
+    /**
+     * Returns a cookie-name-safe token derived from an id: SHA-256, base64url without padding.
+     *
+     * @param id the id, may be null
+     * @return a 43-character token of {@code [A-Za-z0-9_-]}
+     */
+    private static String digestOf(final String id) {
+
+        try {
+            final byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(String.valueOf(id).getBytes(StandardCharsets.UTF_8));
+            return Base64.getUrlEncoder().withoutPadding().encodeToString(digest);
+        } catch (NoSuchAlgorithmException e) {
+            throw new SamlException("SHA-256 is not available", e);
+        }
     }
 
     static int getMaxAgeSeconds(final IdentityProviderConfiguration identityProviderConfiguration) {
@@ -141,9 +237,17 @@ public final class AuthnRequestStateCookie {
         return Math.max(MIN_MAX_AGE_SECONDS, Math.min(MAX_MAX_AGE_SECONDS, maxAge));
     }
 
-    /** Unexpired, well-formed entries from the cookie, newest first. */
-    private static List<String> readEntries(final HttpServletRequest request,
-                                            final IdentityProviderConfiguration identityProviderConfiguration,
+    /**
+     * Returns the unexpired, well-formed entries of the named cookie, newest first, at most
+     * {@link #MAX_OUTSTANDING_REQUESTS}.
+     *
+     * @param request       {@link HttpServletRequest} carrying the browser's cookies
+     * @param name          the cookie's name, from {@link #cookieName(IdentityProviderConfiguration, BooleanSupplier)}
+     * @param maxAgeSeconds how long an entry stays valid after it was issued
+     * @param clock         milliseconds since the epoch
+     * @return the entries, {@code <requestId>:<issuedAtSeconds>}; empty when the cookie is missing
+     */
+    private static List<String> readEntries(final HttpServletRequest request, final String name,
                                             final int maxAgeSeconds, final LongSupplier clock) {
 
         final List<String> entries = new ArrayList<>();
@@ -152,7 +256,6 @@ public final class AuthnRequestStateCookie {
             return entries;
         }
 
-        final String name = cookieName(identityProviderConfiguration);
         final long oldest = nowSeconds(clock) - maxAgeSeconds;
         for (final Cookie cookie : cookies) {
 
@@ -173,12 +276,19 @@ public final class AuthnRequestStateCookie {
         return entries;
     }
 
-    private static void writeCookie(final HttpServletResponse response,
-                                    final IdentityProviderConfiguration identityProviderConfiguration,
+    /**
+     * Writes the remaining entries back to the browser, or expires the cookie when none remain.
+     *
+     * @param response      {@link HttpServletResponse}
+     * @param cookieName    the cookie's name, from {@link #cookieName(IdentityProviderConfiguration, BooleanSupplier)}
+     * @param entries       the outstanding requests to keep, newest first
+     * @param maxAgeSeconds the cookie's lifetime
+     */
+    private static void writeCookie(final HttpServletResponse response, final String cookieName,
                                     final List<String> entries, final int maxAgeSeconds) {
 
         final String value = String.join(ENTRY_SEPARATOR, entries);
-        response.addHeader("Set-Cookie", cookieName(identityProviderConfiguration) + "=" + value
+        response.addHeader("Set-Cookie", cookieName + "=" + value
                 + "; Max-Age=" + (entries.isEmpty() ? 0 : maxAgeSeconds)
                 + "; Path=/; Secure; HttpOnly; SameSite=None");
     }

@@ -5,7 +5,12 @@
     (removed)="onClearAll()"
     data-testid="content-type-filter-chip" />
 
-<p-popover #popover [pt]="popoverPt" (onShow)="$popoverOpen.set(true)" (onHide)="onPanelHide()">
+<p-popover
+    dotCloseOnFilterRequest
+    #popover
+    [pt]="popoverPt"
+    (onShow)="$popoverOpen.set(true)"
+    (onHide)="onPanelHide()">
     @if ($popoverOpen()) {
         <!-- `grid-rows-[1fr]`, not `min-content`: the panel height is fixed, and a min-content row
              stops at the end of its content, so both columns — and the divider between them — ended

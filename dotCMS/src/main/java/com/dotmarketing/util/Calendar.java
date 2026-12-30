@@ -35,8 +35,8 @@ public class Calendar {
         }
 
         Logger.debug(Calendar.class, "Y:" + y);
-        Logger.debug(Calendar.class, "m:" + m);
-        Logger.debug(Calendar.class, "d:" + d);
+        Logger.debug(Calendar.class, () -> "m:" + m);
+        Logger.debug(Calendar.class, () -> "d:" + d);
 
         GregorianCalendar cal = new GregorianCalendar(y, m, d);
         GregorianCalendar today = new GregorianCalendar();

@@ -5,6 +5,7 @@ import com.dotcms.auth.providers.jwt.factories.ApiTokenAPI;
 import com.google.common.annotations.VisibleForTesting;
 import com.dotcms.repackage.org.apache.commons.httpclient.HttpStatus;
 import com.dotcms.repackage.org.apache.commons.net.util.SubnetUtils;
+import com.dotcms.rest.ErrorEntity;
 import com.dotcms.rest.InitDataObject;
 import com.dotcms.rest.ResponseEntityView;
 import com.dotcms.rest.ResponseEntityMapView;
@@ -16,13 +17,12 @@ import com.dotcms.rest.exception.ForbiddenException;
 import com.dotcms.rest.exception.mapper.ExceptionMapperUtil;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.DotStateException;
+import com.dotmarketing.business.UserAPI;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotSecurityException;
 import com.dotmarketing.util.Config;
 import com.dotmarketing.util.Logger;
-import com.dotmarketing.util.PageMode;
 import com.dotmarketing.util.SecurityLogger;
-import com.dotmarketing.util.UUIDGenerator;
 import com.dotmarketing.util.UtilMethods;
 import com.liferay.portal.model.User;
 import io.swagger.v3.oas.annotations.Hidden;
@@ -38,6 +38,7 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.ExternalDocumentation;
 import io.vavr.control.Try;
 import java.util.Base64;
+import org.glassfish.jersey.client.ClientProperties;
 import org.glassfish.jersey.server.JSONP;
 
 import javax.servlet.http.HttpServletRequest;
@@ -54,10 +55,11 @@ import javax.ws.rs.Produces;
 import javax.ws.rs.QueryParam;
 import javax.ws.rs.client.Client;
 import javax.ws.rs.client.Entity;
-import javax.ws.rs.client.WebTarget;
 import javax.ws.rs.core.Context;
 import javax.ws.rs.core.MediaType;
+import javax.ws.rs.core.NewCookie;
 import javax.ws.rs.core.Response;
+import java.io.InterruptedIOException;
 import java.io.Serializable;
 import java.net.ConnectException;
 import java.net.NoRouteToHostException;
@@ -66,6 +68,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -82,6 +85,18 @@ import static java.util.Collections.EMPTY_MAP;
 @Tag(name = "API Token")
 
 public class ApiTokenResource implements Serializable {
+
+    /** Milliseconds to wait for the receiver to accept the connection when requesting a remote token. */
+    static final String REMOTE_CONNECT_TIMEOUT_PROPERTY = "apitoken.remote.connect-timeout.ms";
+
+    /** Milliseconds to wait for the receiver to answer once connected when requesting a remote token. */
+    static final String REMOTE_READ_TIMEOUT_PROPERTY = "apitoken.remote.read-timeout.ms";
+
+    static final String REMOTE_TIMEOUT_MESSAGE =
+            "The receiving server didn't respond. Check the address, port and protocol.";
+
+    static final String REMOTE_UNREACHABLE_MESSAGE =
+            "The receiving server could not be reached. Check the address, port and protocol.";
 
     private final ApiTokenAPI tokenApi;
     private final WebResource webResource;
@@ -469,8 +484,17 @@ public class ApiTokenResource implements Serializable {
             throw new DotSecurityException("User should be Admin");
         }
 
+        // null and 0.0.0.0/0 are the only ways to ask for a token without an IP restriction; any
+        // other value must be a valid CIDR, otherwise the caller would get an unrestricted token
+        // while believing it is pinned to a network
         final String netmaskStr = formData.network!=null && !"0.0.0.0/0".equals(formData.network)? formData.network:null;
-        final String netmask    = Try.of(()->new SubnetUtils(netmaskStr).getInfo().getCidrSignature()).getOrNull();
+        final String netmask    = netmaskStr == null ? null
+                : Try.of(()->new SubnetUtils(netmaskStr).getInfo().getCidrSignature()).getOrNull();
+        if (netmaskStr != null && netmask == null) {
+
+            return ExceptionMapperUtil.createResponse(new DotStateException("Invalid network: " + netmaskStr
+                    + " (expected CIDR notation, e.g. 10.0.0.0/8)"), Response.Status.BAD_REQUEST);
+        }
         final Map<String, Object> claims = formData.claims;
         final int expirationSeconds      = formData.expirationSeconds;
 
@@ -494,8 +518,10 @@ public class ApiTokenResource implements Serializable {
 
         token = this.tokenApi.persistApiToken(token, requestingUser);
         final String jwt = this.tokenApi.getJWT(token, requestingUser);
-        SecurityLogger.logInfo(this.getClass(), "API token issued for user: " + forUser.getUserId()
-                + " by: " + requestingUser.getUserId() + " ip: " + request.getRemoteAddr());
+        // The JWT is only returned here, so this entry records every time a token's JWT is handed out
+        SecurityLogger.logInfo(this.getClass(), "API token issued, id: " + token.getId()
+                + " for user: " + forUser.getUserId() + " by: " + requestingUser.getUserId()
+                + " ip: " + request.getRemoteAddr());
         return Response.ok(new ResponseEntityMapView(Map.of("token", token, "jwt", jwt)))
                 .build(); // 200
     }
@@ -508,10 +534,23 @@ public class ApiTokenResource implements Serializable {
     }
 
     /**
-     * Request a Token to a remote server
-     * @param request
-     * @param response
-     * @param formData - json data, expecting
+     * Requests an API token from a remote dotCMS instance on behalf of the authenticated admin.
+     *
+     * <p>The credential is exchanged for a session at the remote host first: a JSON login against
+     * {@code /api/v1/authentication} (without requiring console access) must return a non-blank
+     * {@code JSESSIONID} cookie, and only that cookie is forwarded to {@code /api/v1/apitoken}.
+     * No Basic header is sent and client redirects are disabled so credentials cannot be replayed
+     * elsewhere. A failed login or a login without a session cookie never reaches token issuance.
+     * The remote status and body are passed through unchanged, and the client and both remote
+     * responses are always closed.</p>
+     *
+     * <p>Each remote call gives up if the receiver doesn't accept the connection within
+     * {@value #REMOTE_CONNECT_TIMEOUT_PROPERTY} (5 s by default) or doesn't answer within
+     * {@value #REMOTE_READ_TIMEOUT_PROPERTY} (20 s by default); either one returns 504 so a silent
+     * receiver can't hold the request thread.</p>
+     *
+     * @param httpRequest the incoming request used to initialize and authorize the caller
+     * @param formData json data, expecting
      * <pre>
      * {
      *    token: {
@@ -592,7 +631,11 @@ public class ApiTokenResource implements Serializable {
                     @ApiResponse(responseCode = "401", description = "Invalid user"),
                     @ApiResponse(responseCode = "403", description = "Forbidden"),
                     @ApiResponse(responseCode = "415", description = "Unsupported Media Type"),
-                    @ApiResponse(responseCode = "500", description = "Unexpected server error")
+                    @ApiResponse(responseCode = "500", description = "Unexpected server error"),
+                    @ApiResponse(responseCode = "404", description = "The receiving server could not be reached "
+                            + "(unknown host, connection refused or no route to it)"),
+                    @ApiResponse(responseCode = "504", description = "The receiving server didn't accept the "
+                            + "connection or didn't answer in time")
             }
     )
     public final Response getRemoteToken(
@@ -654,50 +697,176 @@ public class ApiTokenResource implements Serializable {
             throw new ForbiddenException("Should be Admin user to request a remote token");
         }
 
-        final String protocol = formData.protocol();
-        final String remoteURL = String.format("%s://%s:%d/api/v1/apitoken", protocol, formData.host(), formData.port());
+        final String remoteURL = String.format("%s://%s:%d", formData.protocol(), formData.host(), formData.port());
         final Client client = getRestClient();
+        Response loginResponse = null;
+        Response tokenResponse = null;
 
         try {
 
-            final WebTarget webTarget = client.target(remoteURL);
+            // A redirected credential would travel to a host the admin did not authorize.
+            client.property(ClientProperties.FOLLOW_REDIRECTS, false);
+            client.property(ClientProperties.CONNECT_TIMEOUT,
+                    Config.getIntProperty(REMOTE_CONNECT_TIMEOUT_PROPERTY, 5000));
+            client.property(ClientProperties.READ_TIMEOUT,
+                    Config.getIntProperty(REMOTE_READ_TIMEOUT_PROPERTY, 20000));
 
-            String password = "";
+            loginResponse = client.target(remoteURL + "/api/v1/authentication")
+                    .request(MediaType.APPLICATION_JSON)
+                    .post(Entity.entity(loginPayload(formData), MediaType.APPLICATION_JSON));
 
-            if (UtilMethods.isSet(formData.password())) {
-                password = new String(Base64.getDecoder().decode(formData.password()), java.nio.charset.StandardCharsets.UTF_8);
+            final int loginStatus = loginResponse.getStatus();
+            final String loginBody = loginResponse.readEntity(String.class);
+
+            if (loginStatus != HttpStatus.SC_OK) {
+                logRemoteFailure(loginStatus, remoteURL);
+                return Response.status(loginStatus).entity(loginBody).build();
             }
 
-            final Response response = webTarget.request(MediaType.APPLICATION_JSON)
-                    .header("Authorization", "Basic " + Base64.getEncoder().encodeToString((formData.login() + ":" + password).getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+            final NewCookie sessionCookie = sessionCookie(loginResponse);
+
+            if (sessionCookie == null) {
+                SecurityLogger.logInfo(ApiTokenResource.class,
+                        String.format("Remote login at %s returned no session cookie", remoteURL));
+                return Response.status(Response.Status.UNAUTHORIZED).entity(loginBody).build();
+            }
+
+            tokenResponse = client.target(remoteURL + "/api/v1/apitoken")
+                    .request(MediaType.APPLICATION_JSON)
+                    .cookie(sessionCookie)
                     .post(Entity.entity(formData.getTokenInfo(), MediaType.APPLICATION_JSON));
 
-            if (response.getStatus() != HttpStatus.SC_OK) {
-                final String message = String.format("Status code : %s", response.getStatus());
-
-                if (response.getStatus() == HttpStatus.SC_UNAUTHORIZED || response.getStatus() == HttpStatus.SC_FORBIDDEN ) {
-                    SecurityLogger.logInfo(ApiTokenResource.class, message);
-                } else {
-                    Logger.error(ApiTokenResource.class, message);
-                }
-            }
+            logRemoteFailure(tokenResponse.getStatus(), remoteURL);
 
             return Response
-                    .status(response.getStatus())
-                    .entity(response.readEntity(String.class))
+                    .status(tokenResponse.getStatus())
+                    .entity(tokenResponse.readEntity(String.class))
                     .build();
         } catch (ProcessingException e){
-            if (e.getCause().getClass() == UnknownHostException.class ||
-                    e.getCause().getClass() == NoRouteToHostException.class ||
-                    e.getCause().getClass() == ConnectException.class ||
-                    e.getCause().getClass() == IllegalStateException.class) {
-                Logger.error(ApiTokenResource.class, String.format("Invalid server URL: %s", remoteURL));
-                return Response.status(Response.Status.NOT_FOUND).build();
-            } else {
-                throw e;
+            if (isTimeout(e)) {
+                Logger.warn(ApiTokenResource.class,
+                        String.format("Remote token request to %s timed out: %s", remoteURL, e.getMessage()));
+                return Response.status(Response.Status.GATEWAY_TIMEOUT)
+                        .entity(new ResponseEntityView<>(List.of(new ErrorEntity(
+                                "remote-token-timeout", REMOTE_TIMEOUT_MESSAGE))))
+                        .build();
             }
+            if (isUnreachable(e)) {
+                Logger.warn(ApiTokenResource.class,
+                        String.format("Remote host %s could not be reached: %s", remoteURL, e.getMessage()));
+                return Response.status(Response.Status.NOT_FOUND)
+                        .entity(new ResponseEntityView<>(List.of(new ErrorEntity(
+                                "remote-host-unreachable", REMOTE_UNREACHABLE_MESSAGE))))
+                        .build();
+            }
+            throw e;
         } finally {
+            closeQuietly(loginResponse);
+            closeQuietly(tokenResponse);
             client.close();
+        }
+    }
+
+    /**
+     * Tells whether a remote call failed because the receiver didn't connect or didn't answer in
+     * time. Jersey's default connector reports both as a {@link java.net.SocketTimeoutException},
+     * other connectors as some other {@link InterruptedIOException}, wrapped at any depth.
+     *
+     * @param e the failure raised by the client
+     * @return {@code true} if a connect or read timeout caused it
+     */
+    private static boolean isTimeout(final ProcessingException e) {
+        for (Throwable cause = e.getCause(); cause != null; cause = cause.getCause()) {
+            if (cause instanceof InterruptedIOException) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Tells whether a remote call failed because the receiver could not be reached at all: its
+     * name did not resolve, nothing accepted the connection, or there was no route to it. The
+     * network exception may be wrapped at any depth. An {@link IllegalStateException} directly
+     * under the client failure is counted too, as it always has been.
+     *
+     * @param e the failure raised by the client
+     * @return {@code true} if the receiver could not be reached
+     */
+    private static boolean isUnreachable(final ProcessingException e) {
+        if (e.getCause() instanceof IllegalStateException) {
+            return true;
+        }
+        for (Throwable cause = e.getCause(); cause != null; cause = cause.getCause()) {
+            if (cause instanceof UnknownHostException
+                    || cause instanceof NoRouteToHostException
+                    || cause instanceof ConnectException) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Builds the JSON login body sent to the remote host. The Base64 password is decoded only to
+     * be sent to the remote instance; it is never logged.
+     *
+     * @param formData the remote-token form carrying the remote login and encoded password
+     * @return the login payload expected by {@code POST /api/v1/authentication}
+     */
+    private static Map<String, Object> loginPayload(final RemoteAPITokenForm formData) {
+        final Map<String, Object> payload = new HashMap<>();
+        payload.put("userId", formData.login());
+        payload.put("password", UtilMethods.isSet(formData.password())
+                ? new String(Base64.getDecoder().decode(formData.password()), java.nio.charset.StandardCharsets.UTF_8)
+                : "");
+        payload.put("backEndLogin", false);
+        return payload;
+    }
+
+    /**
+     * Returns the non-blank {@code JSESSIONID} cookie from a remote login response, or
+     * {@code null} when the login did not establish a session.
+     *
+     * @param response the remote login response
+     * @return the session cookie, or {@code null} when it is missing or blank
+     */
+    private static NewCookie sessionCookie(final Response response) {
+        final Map<String, NewCookie> cookies = response.getCookies();
+        final NewCookie cookie = cookies == null ? null : cookies.get("JSESSIONID");
+        return cookie != null && UtilMethods.isSet(cookie.getValue()) ? cookie : null;
+    }
+
+    /**
+     * Logs a non-OK remote status without exposing credentials or token contents.
+     *
+     * @param status the remote response status
+     * @param remoteURL the remote base URL, safe to log
+     */
+    private static void logRemoteFailure(final int status, final String remoteURL) {
+        if (status != HttpStatus.SC_OK) {
+            final String message = String.format("Status code : %s from %s", status, remoteURL);
+            if (status == HttpStatus.SC_UNAUTHORIZED || status == HttpStatus.SC_FORBIDDEN) {
+                SecurityLogger.logInfo(ApiTokenResource.class, message);
+            } else {
+                Logger.error(ApiTokenResource.class, message);
+            }
+        }
+    }
+
+    /**
+     * Closes a remote response if one was opened, swallowing failures so cleanup cannot mask the
+     * result of the call.
+     *
+     * @param response the remote response to close, possibly {@code null}
+     */
+    private static void closeQuietly(final Response response) {
+        if (response != null) {
+            try {
+                response.close();
+            } catch (Exception e) {
+                Logger.debug(ApiTokenResource.class, "Unable to close remote response", e);
+            }
         }
     }
 
@@ -706,79 +875,10 @@ public class ApiTokenResource implements Serializable {
     }
 
     /**
-     * Get a JWT issued from a token
-     * @param request
-     * @param response
-     * @param tokenId
-     * @return
+     * Gives the user a new login token id through {@link UserAPI#invalidateLoginTokens(String)}, so
+     * the login tokens issued to that user so far are rejected. API tokens are not changed.
+     * Administrators only.
      */
-    @GET
-    @Path("/{tokenId}/jwt")
-    @JSONP
-    @NoCache
-    @Produces(MediaType.APPLICATION_JSON)
-    @Operation(operationId = "getJwtFromApiTokenV1",
-            summary = "Generates a new JWT for an existing token",
-            description = "Returns a JSON web token. This overwrites the JWT value associated with the " +
-                    "specified token object.",
-            tags = {"API Token"},
-            responses = {
-                    @ApiResponse(responseCode = "200", description = "JSON web token successfully created",
-                            content = @Content(mediaType = "application/json",
-                                              schema = @Schema(implementation = ResponseEntityJwtView.class),
-                                    examples = {
-                                            @ExampleObject(
-                                                    value = "{\n" +
-                                                            "    \"entity\": {\n" +
-                                                            "        \"jwt\": \"string\"\n" +
-                                                            "    },\n" +
-                                                            "    \"errors\": [],\n" +
-                                                            "    \"i18nMessagesMap\": {},\n" +
-                                                            "    \"messages\": [],\n" +
-                                                            "    \"pagination\": null,\n" +
-                                                            "    \"permissions\": []\n" +
-                                                            "}"
-                                            )
-                                    }
-                            )
-                    ),
-                    @ApiResponse(responseCode = "400", description = "Bad request"),
-                    @ApiResponse(responseCode = "401", description = "Invalid user"),
-                    @ApiResponse(responseCode = "403", description = "Forbidden"),
-                    @ApiResponse(responseCode = "404", description = "Token not found"),
-                    @ApiResponse(responseCode = "500", description = "Unexpected server error")
-            }
-    )
-    public final Response getJwtFromApiToken(@Context final HttpServletRequest request,
-            @Context final HttpServletResponse response,
-            @PathParam("tokenId") @Parameter(
-                    required = true,
-                    description = "Identifier of API token to receive a new JWT.",
-                    schema = @Schema(type = "string")
-            ) final String tokenId) {
-
-        final InitDataObject initDataObject = this.webResource.init(null, true, request, true, "users");
-        final User user = initDataObject.getUser();
-        final Optional<ApiToken> optToken = tokenApi.findApiToken(tokenId);
-
-        if (optToken.isEmpty()) {
-
-            return ExceptionMapperUtil.createResponse(new DotStateException("token id not found"), Response.Status.NOT_FOUND);
-        }
-
-        final ApiToken token = optToken.get();
-        if(token.isExpired() || token.isRevoked()) {
-
-            return ExceptionMapperUtil.createResponse(new DotStateException("token not valid"), Response.Status.BAD_REQUEST);
-        }
-
-        SecurityLogger.logInfo(this.getClass(), "Revealing token to user: " + user.getUserId() + " from: " + request.getRemoteAddr() + " token:"  + token );
-        final String jwt = tokenApi.getJWT(token, user);
-        return Response.ok(new ResponseEntityMapView(Map.of("jwt", jwt))).build(); // 200
-    }
-
-
-
     @PUT
     @Path("/users/{userId}/revoke")
     @JSONP
@@ -816,14 +916,12 @@ public class ApiTokenResource implements Serializable {
 
         if (APILocator.getRoleAPI().doesUserHaveRole(initDataObject.getUser(), APILocator.getRoleAPI().loadCMSAdminRole())) {
 
-            final User user      = initDataObject.getUser();
             final User userToken = APILocator.getUserAPI().loadUserById(userId);
 
             if (null != userToken) {
 
                 SecurityLogger.logInfo(this.getClass(), "Revoking token " + userId + " from " + request.getRemoteAddr() + " ");
-                userToken.setSkinId(UUIDGenerator.generateUuid()); // setting a new id will invalidate the token
-                APILocator.getUserAPI().save(userToken, user, PageMode.get(request).respectAnonPerms); // this will invalidate
+                APILocator.getUserAPI().invalidateLoginTokens(userToken.getUserId());
                 return Response.ok(new ResponseEntityMapView(Map.of("revoked", userId)))
                         .build(); // 200
             }
@@ -839,6 +937,11 @@ public class ApiTokenResource implements Serializable {
                 "No token");
     }
 
+    /**
+     * Gives every user a new login token id through {@link UserAPI#invalidateLoginTokens(String)},
+     * so all login tokens issued so far are rejected. API tokens are not changed. Administrators
+     * only.
+     */
     @PUT
     @Path("/users/revoke")
     @JSONP
@@ -884,7 +987,6 @@ public class ApiTokenResource implements Serializable {
 
         if (APILocator.getRoleAPI().doesUserHaveRole(initDataObject.getUser(), APILocator.getRoleAPI().loadCMSAdminRole())) {
 
-            final User user                 = initDataObject.getUser();
             final List<User>   usersToken   = APILocator.getUserAPI().findAllUsers();
             final List<String> userTokenIds = new ArrayList<>();
             if (null != usersToken && !usersToken.isEmpty()) {
@@ -892,8 +994,7 @@ public class ApiTokenResource implements Serializable {
                 for (final User userToken: usersToken) {
 
                     SecurityLogger.logInfo(this.getClass(), "Revoking token " + userToken.getUserId() + " from " + request.getRemoteAddr() + " ");
-                    userToken.setSkinId(UUIDGenerator.generateUuid()); // setting a new id will invalidate the token
-                    APILocator.getUserAPI().save(userToken, user, PageMode.get(request).respectAnonPerms); // this will invalidate
+                    APILocator.getUserAPI().invalidateLoginTokens(userToken.getUserId());
                     userTokenIds.add( userToken.getUserId());
                 }
 

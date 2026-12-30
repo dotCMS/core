@@ -22,7 +22,6 @@ import com.dotmarketing.portlets.contentlet.business.ContentletAPI;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
 import com.dotmarketing.portlets.contentlet.model.ResourceLink;
 import com.dotmarketing.portlets.contentlet.model.ResourceLink.ResourceLinkBuilder;
-import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.UtilMethods;
 import com.google.common.collect.ImmutableMap;
 import com.liferay.portal.model.User;
@@ -86,10 +85,9 @@ public class FileAssetsResource {
             ))).build();
 
         } catch (Exception ex) {
-            Logger.error(this.getClass(),
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
                     "Exception on method findResourceLink with exception message: " + ex
                             .getMessage(), ex);
-            return ResponseUtil.mapExceptionResponse(ex);
         }
     }
 

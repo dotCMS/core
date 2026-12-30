@@ -781,11 +781,10 @@ public class RestEndpointAnnotationComplianceTest extends UnitTestBase {
             // Ignore if classes not available
         }
         
-        // CRITICAL: FormDataMultiPart parameters are special framework types that:
-        // 1. Are automatically injected by Jersey multipart handling
-        // 2. MUST NOT have @Parameter annotations (causes injection conflicts)
-        // 3. MUST NOT have @RequestBody annotations (not JSON request bodies)
-        // 4. Should be documented using @RequestBody at operation level for proper OpenAPI documentation
+        // FormDataMultiPart parameters are injected by Jersey, so this check does not require
+        // @RequestBody on them. Do not put @Parameter on the parameter. When the form is documented,
+        // put @RequestBody on the parameter with a schema class for the part names. Without that
+        // schema, the generated spec describes Jersey's FormDataMultiPart type instead of the form.
         if (typeName.equals("FormDataMultiPart") ||
             typeName.equals("FormDataContentDisposition") ||
             fullTypeName.equals("org.glassfish.jersey.media.multipart.FormDataMultiPart") ||

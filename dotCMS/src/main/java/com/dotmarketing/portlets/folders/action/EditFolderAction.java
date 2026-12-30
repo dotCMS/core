@@ -104,7 +104,7 @@ public class EditFolderAction extends DotPortletAction {
     				httpReq, WindowState.MAXIMIZED.toString(), params);
         }
         
-		Logger.debug(this, "EditFolderAction cmd=" + cmd);
+		Logger.debug(this, () -> "EditFolderAction cmd=" + cmd);
 
 		String forward = "portlet.ext.folders.edit_folder";
 

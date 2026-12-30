@@ -36,7 +36,7 @@ public class ProfileFilter {
         // If no annotation, exclude (annotation is required)
         if (annotation == null) {
             Logger.debug(ProfileFilter.class,
-                String.format("Metric %s is missing required @MetricsProfile annotation. " +
+                () -> String.format("Metric %s is missing required @MetricsProfile annotation. " +
                     "This metric will be excluded from collection. " +
                     "Please add @MetricsProfile annotation to the metric class.",
                     metricClass.getName()));

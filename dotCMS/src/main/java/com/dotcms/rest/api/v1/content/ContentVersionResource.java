@@ -207,10 +207,9 @@ public class ContentVersionResource {
             return Response.ok(responseEntityView).build();
 
         } catch (Exception ex) {
-            Logger.error(this.getClass(),
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
                     "Exception on method findAllVersions with exception message: " + ex
                             .getMessage(), ex);
-            return ResponseUtil.mapExceptionResponse(ex);
         }
 
     }
@@ -458,10 +457,9 @@ public class ContentVersionResource {
             );
             return responseBuilder.build();
         } catch (Exception ex) {
-            Logger.error(this.getClass(),
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
                     "Exception on method findByInode with exception message: " + ex
                             .getMessage(), ex);
-            return ResponseUtil.mapExceptionResponse(ex);
         }
 
     }

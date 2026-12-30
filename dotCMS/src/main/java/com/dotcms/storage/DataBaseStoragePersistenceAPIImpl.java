@@ -325,35 +325,19 @@ public class DataBaseStoragePersistenceAPIImpl implements StoragePersistenceAPI 
     }
 
     /**
-     * {@inheritDoc}
+     * Removes the entry stored at the path, and the data it points to unless another entry still
+     * points to the same data. Entries with identical content share their data by hash, so
+     * removing that data unconditionally would leave every other entry with the same content
+     * unreadable.
      *
-     * @param groupName {@link String} group name
-     * @param path {   @link String} object path
+     * @param groupName the group the entry belongs to
+     * @param path      the entry's path within the group
+     * @return true if an entry was removed
+     * @throws DotDataException if the database cannot be read or written
      */
     @Override
     public boolean deleteObjectAndReferences(final String groupName, final String path) throws DotDataException {
-        final String groupNameLC = groupName.toLowerCase();
-        final String pathLC = path.toLowerCase();
-        return wrapInTransaction(() -> {
-            try (Connection connection = getConnection()) {
-
-                final DotConnect dotConnect = new DotConnect();
-
-                final List<Map<String, Object>> results = dotConnect
-                        .setSQL("SELECT hash FROM storage WHERE group_name = ? AND path = ? ")
-                        .addParam(groupNameLC).addParam(pathLC).loadObjectResults(connection);
-
-                if (!results.isEmpty()){
-                    final String hash = (String) results.get(0).get("hash");
-                    deleteObjects(ImmutableSet.of(hash), dotConnect, connection);
-                }
-                final int count = dotConnect
-                        .executeUpdate(connection,
-                                "DELETE FROM storage WHERE group_name = ? AND path = ?",
-                                groupNameLC, pathLC);
-                return count > 0;
-            }
-        });
+        return deleteObjectReference(groupName, path);
     }
 
     /**

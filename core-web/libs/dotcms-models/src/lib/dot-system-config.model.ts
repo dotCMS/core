@@ -42,6 +42,11 @@ export interface DotSystemLicense {
 export interface DotCluster {
     clusterId: string;
     companyKeyDigest: string;
+    /**
+     * `false` when the server heartbeat feature (`ENABLE_SERVER_HEARTBEAT`) is off, so dead
+     * servers are not removed from the cluster. Absent on instances older than the field.
+     */
+    heartbeatEnabled?: boolean;
 }
 
 /**
@@ -86,6 +91,9 @@ export interface DotFolderBulkDeleteCeilings {
 export type DotFolderBulkDuplicateCeilings = DotFolderBulkDeleteCeilings;
 
 export interface DotSystemConfig {
+    /** Translation fingerprint; absent on servers that do not advertise bundle versions. */
+    languageBundleVersion?: string;
+    emailRegex?: string;
     logos: DotLogos;
     colors: DotUIColors;
     releaseInfo: DotReleaseInfo;
@@ -111,6 +119,8 @@ export interface DotSystemConfig {
  */
 export interface SystemConfigEntity {
     config: {
+        languageBundleVersion?: string;
+        emailRegex?: string;
         logos: DotLogos;
         colors: DotUIColors;
         releaseInfo: DotReleaseInfo;

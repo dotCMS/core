@@ -60,6 +60,8 @@ import org.apache.velocity.context.Context;
 
 public class VelocityLiveMode extends VelocityModeHandler {
 
+    static final String RESOLVED_PAGE_ATTRIBUTE = "idInode";
+
     /**
      * Initial size of the in-memory buffer used when minification is on. Big enough that a typical
      * page never triggers a grow-and-copy, and small enough to be irrelevant if a page is tiny.
@@ -121,7 +123,7 @@ public class VelocityLiveMode extends VelocityModeHandler {
             response.sendError(HttpServletResponse.SC_NOT_FOUND);
             return;
         } else {
-            request.setAttribute("idInode", id);
+            request.setAttribute(RESOLVED_PAGE_ATTRIBUTE, id);
         }
 
         response.setContentType(CHARSET);
@@ -139,7 +141,7 @@ public class VelocityLiveMode extends VelocityModeHandler {
 
         User user = getUser();
         final String uri = CMSUrlUtil.getCurrentURI(request);
-        Logger.debug(this.getClass(), "Page Permissions for URI=" + uri);
+        Logger.debug(this.getClass(), () -> "Page Permissions for URI=" + uri);
 
         // Verify and handle the case for unauthorized access of this contentlet
         boolean unauthorized = CMSUrlUtil.getInstance()
@@ -185,7 +187,7 @@ public class VelocityLiveMode extends VelocityModeHandler {
 
             String cachedPage2 = pageCache.get(htmlPage, cacheParameters);
             if (cachedPage2 != null) {
-                Logger.debug(this.getClass(), "Found cached page in striped lock: " + cacheParameters.getKey());
+                Logger.debug(this.getClass(), () -> "Found cached page in striped lock: " + cacheParameters.getKey());
                 // have cached response and are not refreshing, send it
                 out.write(cachedPage2.getBytes(StandardCharsets.UTF_8));
                 return;

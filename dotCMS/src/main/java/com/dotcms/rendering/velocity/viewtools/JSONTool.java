@@ -19,6 +19,7 @@ import com.dotmarketing.util.Config;
 import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.json.JSONArray;
 import com.dotmarketing.util.json.JSONObject;
+import com.dotmarketing.util.json.JSONOverride;
 
 public class JSONTool extends ImportSupport implements ViewTool {
 
@@ -379,13 +380,33 @@ public class JSONTool extends ImportSupport implements ViewTool {
   }
 
   /**
-   * Returns a JSONObject from a passed in Map
-   * 
-   * @param o
-   * @return
+   * Returns a JSONObject from a passed in Map. A map that already prints as a ready-made JSONObject
+   * (a {@link JSONOverride} answering one) returns that object, so the behavior it adds on top of its
+   * entries, such as the {@code asMap} alias of the neutral search aggregations, is kept.
+   *
+   * @param map the map to turn into JSON
+   * @return the JSON object
    */
   public JSONObject generate(Map map) {
-    return new JSONObject(map);
+    final JSONObject override = jsonObjectOverride(map);
+    return override != null ? override : new JSONObject(map);
+  }
+
+  /**
+   * The JSONObject {@code value} prints as, when it is a {@link JSONOverride} that hands over a
+   * ready-made one.
+   *
+   * @param value the value about to be turned into JSON
+   * @return that JSONObject, or {@code null} when {@code value} must be converted the usual way
+   */
+  private static JSONObject jsonObjectOverride(final Object value) {
+    if (value instanceof JSONOverride) {
+      final Object override = ((JSONOverride) value).toJSONOverride();
+      if (override instanceof JSONObject) {
+        return (JSONObject) override;
+      }
+    }
+    return null;
   }
 
   /**

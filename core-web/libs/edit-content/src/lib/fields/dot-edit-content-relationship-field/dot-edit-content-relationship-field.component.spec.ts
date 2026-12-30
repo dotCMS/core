@@ -1,33 +1,24 @@
 import { byTestId, createHostFactory, mockProvider, SpectatorHost } from '@openng/spectator/vitest';
 import { of } from 'rxjs';
-import { MockInstance, vi } from 'vitest';
+import { vi } from 'vitest';
 
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { Component, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 
-import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
+import { DialogService } from 'primeng/dynamicdialog';
 
 import {
-    DotContentTypeService,
     DotCurrentUserService,
     DotHttpErrorManagerService,
-    DotMessageService,
-    DotPropertiesService
+    DotMessageService
 } from '@dotcms/data-access';
-import {
-    DotCMSClazzes,
-    DotCMSContentlet,
-    DotCMSContentType,
-    DotCMSContentTypeField,
-    FeaturedFlags
-} from '@dotcms/dotcms-models';
+import { DotCMSContentlet, DotCMSContentTypeField } from '@dotcms/dotcms-models';
 import { createFakeContentlet, createFakeRelationshipField } from '@dotcms/utils-testing';
 
 import { DotRelationshipFieldComponent } from './components/dot-relationship-field/dot-relationship-field.component';
 import { DotEditContentRelationshipFieldComponent } from './dot-edit-content-relationship-field.component';
-import { RelationshipFieldStore } from './store/relationship-field.store';
 
 import { DotEditContentService } from '../../services/dot-edit-content.service';
 import { EDIT_CONTENT_HOST } from '../../services/host/edit-content-host.model';
@@ -61,30 +52,6 @@ const mockContentlet = createFakeContentlet({
     [RELATIONSHIP_FIELD_MOCK.variable]: mockRelationships
 });
 
-const mockContentType: DotCMSContentType = {
-    id: 'test-content-type',
-    name: 'Test Content Type',
-    variable: 'testContentType',
-    baseType: 'CONTENT',
-    clazz: DotCMSClazzes.SIMPLE_CONTENT_TYPE,
-    defaultType: false,
-    fields: [],
-    fixed: false,
-    folder: '',
-    host: '',
-    iDate: 0,
-    layout: [],
-    modDate: 0,
-    multilingualable: false,
-    nEntries: 0,
-    system: false,
-    versionable: false,
-    workflows: [],
-    metadata: {
-        [FeaturedFlags.FEATURE_FLAG_CONTENT_EDITOR2_ENABLED]: true
-    }
-};
-
 @Component({
     standalone: false,
     selector: 'dot-custom-host',
@@ -100,12 +67,20 @@ export class MockFormComponent {
 /** Flipped by tests that need the required error to surface (#37464 gates it on save). */
 const submitAttempted = signal(false);
 
+/** The host's `openContent`: the field asks it to create related content (#38303). */
+const openContent = vi.fn();
+
+/** The titles of the related items on screen. */
+const rowTitles = (host: SpectatorHost<DotEditContentRelationshipFieldComponent, unknown>) =>
+    host.queryAll(byTestId('relationship-navigate-link')).map((link) => link.textContent?.trim());
+
 describe('DotEditContentRelationshipFieldComponent', () => {
-    beforeEach(() => submitAttempted.set(false));
+    beforeEach(() => {
+        submitAttempted.set(false);
+        openContent.mockClear();
+    });
 
     let spectator: SpectatorHost<DotEditContentRelationshipFieldComponent, MockFormComponent>;
-    let store: InstanceType<typeof RelationshipFieldStore>;
-    let dialogService: DialogService;
 
     const createHost = createHostFactory({
         component: DotEditContentRelationshipFieldComponent,
@@ -116,33 +91,13 @@ describe('DotEditContentRelationshipFieldComponent', () => {
         providers: [
             provideHttpClient(),
             provideHttpClientTesting(),
-            mockProvider(DotMessageService, {
-                // The create-new title is now i18n: `get('contenttypes.content.create.contenttype', name)`.
-                // Resolve that key to keep the header assertion meaningful; other keys stay generic.
-                get: vi.fn((key: string, ...args: string[]) =>
-                    key === 'contenttypes.content.create.contenttype'
-                        ? `Create ${args[0] ?? ''}`
-                        : 'Mock Message'
-                )
-            }),
-            mockProvider(DotContentTypeService, {
-                getContentType: vi.fn().mockReturnValue(of(mockContentType))
-            }),
+            mockProvider(DotMessageService, { get: vi.fn().mockReturnValue('Mock Message') }),
             mockProvider(DotHttpErrorManagerService, {
                 handle: vi.fn()
             }),
             mockProvider(DotCurrentUserService),
-            // RelationshipFieldStore composes `withFlags`, which calls `getFeatureFlags` on init —
-            // must be mocked (not just `getFeatureFlag`) or the real store throws on construction.
-            // Side panel off by default → showCreateNewContentDialog uses the centered dialog.
-            mockProvider(DotPropertiesService, {
-                getFeatureFlags: vi
-                    .fn()
-                    .mockReturnValue(
-                        of({ [FeaturedFlags.FEATURE_FLAG_EDIT_CONTENT_SIDE_PANEL]: false })
-                    )
-            }),
             mockProvider(DotEditContentStore, {
+                setFieldLoading: vi.fn(),
                 // BaseWrapperField gates required errors on this.
                 hasAttemptedSubmit: submitAttempted,
                 contentType: vi.fn().mockReturnValue(null),
@@ -164,7 +119,8 @@ describe('DotEditContentRelationshipFieldComponent', () => {
                     leaveDeletedContent: vi.fn(),
                     goToRestoredVersion: vi.fn(),
                     goToRelatedContent: vi.fn(),
-                    goToCrumb: vi.fn()
+                    goToCrumb: vi.fn(),
+                    openContent
                 }
             }
         ]
@@ -186,10 +142,6 @@ describe('DotEditContentRelationshipFieldComponent', () => {
                     }
                 }
             );
-
-            const fieldComponent = spectator.query(DotRelationshipFieldComponent);
-            store = fieldComponent.store;
-            dialogService = spectator.inject(DialogService);
         });
 
         describe('Component Initialization', () => {
@@ -204,7 +156,17 @@ describe('DotEditContentRelationshipFieldComponent', () => {
 
                 const tableElement = spectator.query(byTestId('relationship-field-table'));
                 expect(tableElement).toBeTruthy();
-                expect(store.data()).toEqual(mockRelationships);
+                expect(rowTitles(spectator)).toEqual(['Relationship 1', 'Relationship 2']);
+            });
+
+            // The wrapper reads the field's error before the field has its inputs.
+            it('should not report a usable field as invalid while it opens', () => {
+                const consoleError = vi.spyOn(console, 'error');
+                consoleError.mockClear();
+                spectator.detectChanges();
+
+                expect(consoleError).not.toHaveBeenCalled();
+                expect(spectator.query(DotRelationshipFieldComponent)?.$loadError()).toBeNull();
             });
         });
 
@@ -225,264 +187,18 @@ describe('DotEditContentRelationshipFieldComponent', () => {
                 expect(fieldComponent.$isDisabled()).toBe(true);
             });
 
-            it('should not delete item when disabled', () => {
-                const deleteSpy = vi.spyOn(store, 'deleteItem');
-                spectator.hostComponent.formGroup.disable();
-                spectator.detectChanges();
-
-                const fieldComponent = spectator.query(DotRelationshipFieldComponent);
-
-                fieldComponent.deleteItem('1');
-                expect(deleteSpy).not.toHaveBeenCalled();
-            });
-
-            it('should not reorder items when disabled', () => {
-                const reorderDataSpy = vi.spyOn(store, 'reorderData');
-                spectator.hostComponent.formGroup.disable();
-                spectator.detectChanges();
-
-                const fieldComponent = spectator.query(DotRelationshipFieldComponent);
-
-                fieldComponent.onRowReorder({ dragIndex: 0, dropIndex: 1 });
-                expect(reorderDataSpy).not.toHaveBeenCalled();
-            });
-
-            it('should not show existing content dialog when disabled', () => {
-                const openSpy = vi.spyOn(dialogService, 'open');
+            it('should not ask for a picker or an editor when disabled', () => {
+                const openSpy = vi.spyOn(spectator.inject(DialogService), 'open');
                 spectator.hostComponent.formGroup.disable();
                 spectator.detectChanges();
 
                 const fieldComponent = spectator.query(DotRelationshipFieldComponent);
 
                 fieldComponent.showExistingContentDialog();
-                expect(openSpy).not.toHaveBeenCalled();
-            });
-
-            it('should not show create content dialog when disabled', () => {
-                const openSpy = vi.spyOn(dialogService, 'open');
-                spectator.hostComponent.formGroup.disable();
-                spectator.detectChanges();
-
-                const fieldComponent = spectator.query(DotRelationshipFieldComponent);
-
                 fieldComponent.showCreateNewContentDialog();
-                expect(openSpy).not.toHaveBeenCalled();
-            });
-        });
-
-        describe('Item Management', () => {
-            beforeEach(() => {
-                spectator.detectChanges();
-            });
-
-            it('should delete item when not disabled', () => {
-                const deleteSpy = vi.spyOn(store, 'deleteItem');
-                const fieldComponent = spectator.query(DotRelationshipFieldComponent);
-
-                fieldComponent.deleteItem('1');
-                expect(deleteSpy).toHaveBeenCalledWith('1');
-            });
-
-            it('should reorder items when not disabled', () => {
-                const reorderDataSpy = vi.spyOn(store, 'reorderData');
-                const fieldComponent = spectator.query(DotRelationshipFieldComponent);
-                fieldComponent.onRowReorder({ dragIndex: 0, dropIndex: 1 });
-                expect(reorderDataSpy).toHaveBeenCalledWith(store.data());
-            });
-
-            it('should not reorder items with invalid indices', () => {
-                const reorderDataSpy = vi.spyOn(store, 'reorderData');
-
-                const fieldComponent = spectator.query(DotRelationshipFieldComponent);
-                fieldComponent.onRowReorder({ dragIndex: null, dropIndex: 1 });
-                expect(reorderDataSpy).not.toHaveBeenCalled();
-
-                fieldComponent.onRowReorder({ dragIndex: 0, dropIndex: null });
-                expect(reorderDataSpy).not.toHaveBeenCalled();
-            });
-        });
-
-        describe('Existing Content Dialog', () => {
-            beforeEach(() => {
-                spectator.detectChanges();
-                // Initialize store with many-to-many cardinality (1) to allow multiple items
-                const fieldWithCardinality = createFakeRelationshipField({
-                    relationships: {
-                        cardinality: 1, // MANY_TO_MANY
-                        isParentField: true,
-                        velocityVar: 'AllTypes'
-                    },
-                    variable: 'test'
-                });
-                store.initialize({
-                    field: fieldWithCardinality,
-                    contentlet: createFakeContentlet({})
-                });
-                store.setData([]);
-            });
-
-            it('should call showExistingContentDialog without errors', () => {
-                const openSpy = vi.spyOn(dialogService, 'open');
-                const mockDialogRef = {
-                    onClose: of([]),
-                    close: vi.fn()
-                };
-                openSpy.mockReturnValue(mockDialogRef as unknown as DynamicDialogRef);
-                const fieldComponent = spectator.query(DotRelationshipFieldComponent);
-
-                expect(() => {
-                    fieldComponent.showExistingContentDialog();
-                }).not.toThrow();
-            });
-
-            it('should handle dialog close with selection', () => {
-                const newContentlet = createFakeContentlet({ title: 'New Content', inode: '3' });
-                const mockDialogRef = {
-                    onClose: of([newContentlet]),
-                    close: vi.fn()
-                };
-
-                vi.spyOn(dialogService, 'open').mockReturnValue(
-                    mockDialogRef as unknown as DynamicDialogRef
-                );
-                const fieldComponent = spectator.query(DotRelationshipFieldComponent);
-
-                expect(() => {
-                    fieldComponent.showExistingContentDialog();
-                    spectator.flushEffects();
-                }).not.toThrow();
-            });
-
-            it('should handle dialog close with no selection', () => {
-                const mockDialogRef = {
-                    onClose: of(null),
-                    close: vi.fn()
-                };
-
-                vi.spyOn(dialogService, 'open').mockReturnValue(
-                    mockDialogRef as unknown as DynamicDialogRef
-                );
-                const setDataSpy = vi.spyOn(store, 'setData');
-
-                const fieldComponent = spectator.query(DotRelationshipFieldComponent);
-
-                fieldComponent.showExistingContentDialog();
-                spectator.flushEffects();
-
-                expect(setDataSpy).not.toHaveBeenCalled();
-            });
-        });
-
-        describe('Create New Content Dialog', () => {
-            let openSpy: MockInstance;
-            let mockDialogRef: DynamicDialogRef;
-
-            beforeEach(async () => {
-                spectator.detectChanges();
-                // Initialize store with many-to-many cardinality (1) to allow multiple items
-
-                const mockField = createFakeRelationshipField({
-                    relationships: {
-                        cardinality: 1, // MANY_TO_MANY
-                        isParentField: true,
-                        velocityVar: 'test-content-type'
-                    },
-                    variable: 'test'
-                });
-
-                store.initialize({
-                    field: mockField,
-                    contentlet: createFakeContentlet({})
-                });
-                store.setData([]);
-                // Flush effects to ensure async operations complete
-                spectator.flushEffects();
-
-                // Wait for the content type to load
-                await new Promise((resolve) => setTimeout(resolve, 0));
-                spectator.flushEffects();
-
-                // Set up spy and mock dialog ref
-                mockDialogRef = {
-                    onClose: of(null),
-                    close: vi.fn()
-                } as unknown as DynamicDialogRef;
-
-                // Set up spy on the service instance
-                openSpy = vi
-                    .spyOn(dialogService, 'open')
-                    .mockReturnValue(mockDialogRef as unknown as DynamicDialogRef);
-            });
-
-            it('should open the new content dialog when the feature flag is enabled', async () => {
-                // Check initial state
-                const fieldComponent = spectator.query(DotRelationshipFieldComponent);
-                expect(fieldComponent.$isDisabled()).toBe(false);
-                expect(store.contentType()).toEqual(mockContentType);
-
-                await fieldComponent.showCreateNewContentDialog();
-                spectator.flushEffects();
-
-                expect(openSpy).toHaveBeenCalledTimes(1);
-
-                const callArgs = openSpy.mock.calls[0];
-                expect(callArgs[0]).toBeDefined(); // Dialog component
-                expect(callArgs[1]).toBeDefined(); // Dialog config
-                expect(callArgs[1].modal).toBe(true);
-                expect(callArgs[1].width).toBe('95%');
-                expect(callArgs[1].height).toBe('95%');
-                expect(callArgs[1].data.contentTypeId).toBe('test-content-type');
-                expect(callArgs[1].data.relationshipInfo).toBeDefined();
-                expect(callArgs[1].data.relationshipInfo.relationshipName).toBe(
-                    'relationshipField'
-                );
-                expect(callArgs[1].data.relationshipInfo.isParent).toBe(true);
-                expect(callArgs[1].header).toBe('Create Test Content Type');
-            });
-
-            it('should not open dialog when disabled', () => {
-                const openSpy = vi.spyOn(dialogService, 'open');
-                spectator.hostComponent.formGroup.disable();
-                spectator.detectChanges();
-
-                const fieldComponent = spectator.query(DotRelationshipFieldComponent);
-
-                fieldComponent.showCreateNewContentDialog();
-                spectator.flushEffects();
 
                 expect(openSpy).not.toHaveBeenCalled();
-            });
-
-            it('should not open dialog when content type is not available', () => {
-                // Mock the store's contentType method to return null
-                vi.spyOn(store, 'contentType').mockReturnValue(null);
-
-                const fieldComponent = spectator.query(DotRelationshipFieldComponent);
-
-                fieldComponent.showCreateNewContentDialog();
-                spectator.flushEffects();
-
-                expect(openSpy).not.toHaveBeenCalled();
-            });
-
-            it('should handle content creation callback', async () => {
-                const newContentlet = createFakeContentlet({ title: 'New Content', inode: '3' });
-                const setDataSpy = vi.spyOn(store, 'setData');
-
-                const fieldComponent = spectator.query(DotRelationshipFieldComponent);
-                await fieldComponent.showCreateNewContentDialog();
-                spectator.flushEffects();
-
-                // Verify that the dialog was opened
-                expect(openSpy).toHaveBeenCalled();
-
-                // Get the dialog data and call the onContentSaved callback
-                const dialogData = openSpy.mock.calls[0][1].data;
-                dialogData.onContentSaved(newContentlet);
-
-                expect(setDataSpy).toHaveBeenCalledTimes(1);
-                const callArgs = setDataSpy.mock.calls[0][0];
-                expect(callArgs).toContain(newContentlet);
+                expect(openContent).not.toHaveBeenCalled();
             });
         });
 
@@ -565,8 +281,8 @@ describe('DotEditContentRelationshipFieldComponent', () => {
             emptySpectator.detectChanges();
             emptySpectator.flushEffects();
 
-            const fieldComponent = emptySpectator.query(DotRelationshipFieldComponent);
-            expect(fieldComponent.store.data()).toEqual([]);
+            expect(emptySpectator.query(byTestId('relationship-field-empty'))).toBeTruthy();
+            expect(rowTitles(emptySpectator)).toEqual([]);
         });
 
         it('should handle invalid field data gracefully', () => {
@@ -597,8 +313,10 @@ describe('DotEditContentRelationshipFieldComponent', () => {
             invalidSpectator.detectChanges();
             invalidSpectator.flushEffects();
 
-            const fieldComponent = invalidSpectator.query(DotRelationshipFieldComponent);
-            expect(fieldComponent.store.data()).toBeDefined();
+            expect(invalidSpectator.query(byTestId('relationship-field-empty'))).toBeTruthy();
+            expect(
+                invalidSpectator.query(DotRelationshipFieldComponent)?.$loadError()
+            ).toBeTruthy();
         });
 
         it('should handle null contentlet gracefully', () => {
@@ -620,8 +338,9 @@ describe('DotEditContentRelationshipFieldComponent', () => {
             nullContentletSpectator.detectChanges();
             nullContentletSpectator.flushEffects();
 
-            const fieldComponent = nullContentletSpectator.query(DotRelationshipFieldComponent);
-            expect(fieldComponent.store.data()).toBeDefined();
+            expect(
+                nullContentletSpectator.query(byTestId('relationship-field-empty'))
+            ).toBeTruthy();
         });
     });
 
@@ -633,23 +352,12 @@ describe('DotEditContentRelationshipFieldComponent', () => {
         mockProvider(DotMessageService, {
             get: vi.fn().mockReturnValue('Mock Message')
         }),
-        mockProvider(DotContentTypeService, {
-            getContentType: vi.fn().mockReturnValue(of(mockContentType))
-        }),
         mockProvider(DotHttpErrorManagerService, {
             handle: vi.fn()
         }),
         mockProvider(DotCurrentUserService),
-        // RelationshipFieldStore composes `withFlags`, which calls `getFeatureFlags` on init —
-        // must be mocked or the real store throws on construction.
-        mockProvider(DotPropertiesService, {
-            getFeatureFlags: vi
-                .fn()
-                .mockReturnValue(
-                    of({ [FeaturedFlags.FEATURE_FLAG_EDIT_CONTENT_SIDE_PANEL]: false })
-                )
-        }),
         mockProvider(DotEditContentStore, {
+            setFieldLoading: vi.fn(),
             // BaseWrapperField gates required errors on this.
             hasAttemptedSubmit: submitAttempted,
             contentType: vi.fn().mockReturnValue(null),

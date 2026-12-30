@@ -14,6 +14,11 @@ import { DotAppsConfigurationHeaderComponent } from './components/dot-apps-confi
 
 import { DotKeyValue } from '../../../../shared/models/dot-key-value-ng/dot-key-value-ng.model';
 
+const CONTENT_ANALYTICS_APP = 'dotContentAnalytics-config';
+const GENERATE_READ_TOKEN = 'generateReadToken';
+const READ_TOKEN = 'bearerToken';
+const KEEP_SECRET = '*****';
+
 @Component({
     selector: 'dot-apps-configuration-detail',
     templateUrl: './dot-apps-configuration-detail.component.html',
@@ -38,6 +43,7 @@ export class DotAppsConfigurationDetailComponent implements OnInit {
     formData: { [key: string]: string };
     formFields: DotAppsSecret[];
     formValid = false;
+    protected readTokenAction?: DotAppsSecret;
 
     ngOnInit() {
         this.route.data
@@ -47,9 +53,19 @@ export class DotAppsConfigurationDetailComponent implements OnInit {
             )
             .subscribe((app: DotApp) => {
                 this.apps = app;
-                this.formFields = this.getSecrets(app.sites[0].secrets);
+                const secrets = app.sites?.[0]?.secrets ?? [];
+                const fields = this.getSecrets(secrets);
+                this.readTokenAction =
+                    app.key === CONTENT_ANALYTICS_APP
+                        ? fields.find(({ name }) => name === GENERATE_READ_TOKEN)
+                        : undefined;
+                this.formFields = this.readTokenAction
+                    ? fields.filter(
+                          ({ name }) => name !== GENERATE_READ_TOKEN && name !== READ_TOKEN
+                      )
+                    : fields;
                 this.dynamicVariables = this.transformSecretsToKeyValue(
-                    this.getSecrets(app.sites[0].secrets, true)
+                    this.getSecrets(secrets, true)
                 );
             });
     }
@@ -60,12 +76,27 @@ export class DotAppsConfigurationDetailComponent implements OnInit {
      * @memberof DotAppsConfigurationDetailComponent
      */
     onSubmit(): void {
+        this.save(this.getTransformedFormData());
+    }
+
+    protected onGenerateReadToken(): void {
+        if (!this.formValid || !this.readTokenAction) {
+            return;
+        }
+
+        const params = this.getTransformedFormData();
+        params[GENERATE_READ_TOKEN] = { hidden: false, value: 'true' };
+        this.save(params);
+    }
+
+    private save(params: DotAppsSaveData): void {
+        const siteId = this.apps.sites?.[0]?.id;
+        if (!siteId) {
+            return;
+        }
+
         this.dotAppsService
-            .saveSiteConfiguration(
-                this.apps.key,
-                this.apps.sites[0].id,
-                this.getTransformedFormData()
-            )
+            .saveSiteConfiguration(this.apps.key, siteId, params)
             .pipe(take(1))
             .subscribe(() => {
                 this.goToApps(this.apps.key);
@@ -93,7 +124,7 @@ export class DotAppsConfigurationDetailComponent implements OnInit {
     }
 
     private getTransformedFormData(): DotAppsSaveData {
-        const params = {};
+        const params: DotAppsSaveData = {};
         for (const key of Object.keys(this.formData)) {
             params[key] = {
                 hidden: this.formFields.filter((item) => item.name === key)[0].hidden,
@@ -107,6 +138,11 @@ export class DotAppsConfigurationDetailComponent implements OnInit {
                 value: item.value.toString()
             };
         });
+
+        if (this.readTokenAction) {
+            // App saves replace fields; the mask keeps any existing server-managed token.
+            params[READ_TOKEN] = { hidden: true, value: KEEP_SECRET };
+        }
 
         return params;
     }

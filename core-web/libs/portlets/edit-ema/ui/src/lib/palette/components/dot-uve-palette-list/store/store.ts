@@ -1,24 +1,24 @@
-import {
-    signalStore,
-    withMethods,
-    withState,
-    patchState,
-    withComputed,
-    withHooks
-} from '@ngrx/signals';
+import { signalStore, withMethods, withState, patchState, withComputed } from '@ngrx/signals';
 import { of } from 'rxjs';
 
-import { computed, effect, inject, InjectionToken } from '@angular/core';
+import { computed, inject } from '@angular/core';
 
 import { catchError, map } from 'rxjs/operators';
 
 import {
+    DOT_STORAGE,
     DotESContentService,
     DotFavoriteContentTypeService,
-    DotLocalstorageService,
-    DotPageContentTypeService
+    DotPageContentTypeService,
+    withStoredState
 } from '@dotcms/data-access';
-import { DEFAULT_VARIANT_ID, DotCMSContentType } from '@dotcms/dotcms-models';
+import {
+    DEFAULT_PALETTE_SORT,
+    DEFAULT_VARIANT_ID,
+    DotCMSContentType,
+    DotPaletteSortOption,
+    DotPaletteViewMode
+} from '@dotcms/dotcms-models';
 
 import {
     BASETYPES_FOR_CONTENT,
@@ -27,8 +27,6 @@ import {
     DotPaletteListState,
     DotPaletteListStatus,
     DotPaletteSearchParams,
-    DotPaletteSortOption,
-    DotPaletteViewMode,
     DotUVEPaletteListTypes,
     DotUVEPaletteListView,
     LIST_TYPE_BASE_TYPES
@@ -36,9 +34,6 @@ import {
 import {
     buildPaletteContent,
     buildESContentParams,
-    DEFAULT_SORT_OPTIONS,
-    DOT_PALETTE_LAYOUT_MODE_STORAGE_KEY,
-    DOT_PALETTE_SORT_OPTIONS_STORAGE_KEY,
     EMPTY_CONTENTLET_RESPONSE,
     EMPTY_CONTENTTYPE_RESPONSE,
     buildPaletteFavorite,
@@ -46,17 +41,7 @@ import {
     EMPTY_PAGINATION
 } from '../../../utils';
 
-/**
- * Whether the palette persists view-mode/sort preferences to localStorage. Defaults to `true`
- * (UVE behavior). Consumers that share the store for a transient, cards-only experience — e.g.
- * the Content Drive "New" dialog — should provide `false` so they neither read nor overwrite the
- * UVE palette's saved preferences.
- */
-export const DOT_PALETTE_PERSIST_PREFERENCES = new InjectionToken<boolean>(
-    'DOT_PALETTE_PERSIST_PREFERENCES',
-    { factory: () => true }
-);
-
+/** The palette's starting state. `layoutMode`, `sort` and `favorites` are then read from storage. */
 export const DEFAULT_STATE: DotPaletteListState = {
     contenttypes: [],
     contentlets: [],
@@ -68,18 +53,25 @@ export const DEFAULT_STATE: DotPaletteListState = {
         variantId: DEFAULT_VARIANT_ID,
         listType: DotUVEPaletteListTypes.CONTENT,
         selectedContentType: '',
-        orderby: 'name',
-        direction: 'ASC',
         page: 1,
         filter: ''
     },
     currentView: DotUVEPaletteListView.CONTENT_TYPES,
     status: DotPaletteListStatus.LOADING,
-    layoutMode: 'grid'
+    layoutMode: 'grid',
+    sort: DEFAULT_PALETTE_SORT,
+    favorites: []
 };
 
 export const DotPaletteListStore = signalStore(
     withState<DotPaletteListState>(DEFAULT_STATE),
+    // The view, sort and favorites are saved per user, and follow changes made elsewhere: the
+    // favorites service, another tab, or the same palette in another dialog.
+    withStoredState({
+        layoutMode: DOT_STORAGE.uve.palette.layout,
+        sort: DOT_STORAGE.uve.palette.sort,
+        favorites: DOT_STORAGE.uve.palette.favorites
+    }),
     withComputed((store) => {
         const params = store.searchParams;
         const $isContentTypesView = computed(
@@ -99,20 +91,17 @@ export const DotPaletteListStore = signalStore(
             $isContentTypesView,
             $isLoading: computed(() => store.status() === DotPaletteListStatus.LOADING),
             $isEmpty: computed(() => store.status() === DotPaletteListStatus.EMPTY),
-            $showListLayout: computed(() => $isListLayout() || $isContentletsView()),
-            $currentSort: computed(() => ({
-                orderby: params.orderby(),
-                direction: params.direction()
-            }))
+            $showListLayout: computed(() => $isListLayout() || $isContentletsView())
         };
     }),
     withMethods((store) => {
         const pageContentTypeService = inject(DotPageContentTypeService);
         const dotESContentService = inject(DotESContentService);
-        const dotFavoriteContentTypeService = inject(DotFavoriteContentTypeService);
 
         const getData = () => {
-            const { listType, ...params } = store.searchParams();
+            const { listType, ...searchParams } = store.searchParams();
+            // The sort is UI state, kept apart from the search; every request still sends it.
+            const params = { ...searchParams, ...store.sort() };
 
             // Page-agnostic list types (e.g. Content Drive "New" menu): fetch content types of
             // the mapped base types from the global endpoint (no page context), with server-side
@@ -146,7 +135,7 @@ export const DotPaletteListStore = signalStore(
                         per_page: DEFAULT_PER_PAGE
                     });
                 case DotUVEPaletteListTypes.FAVORITES:
-                    return of(dotFavoriteContentTypeService.getAll()).pipe(
+                    return of(store.favorites()).pipe(
                         map((contentTypes) =>
                             buildPaletteFavorite({
                                 contentTypes,
@@ -165,6 +154,15 @@ export const DotPaletteListStore = signalStore(
         return {
             setLayoutMode(layoutMode: DotPaletteViewMode) {
                 patchState(store, { layoutMode });
+            },
+            /**
+             * Sets how content types are sorted. The sort is saved; it doesn't fetch on its own,
+             * so callers reload the list (e.g. `getContentTypes({ page: 1 })`).
+             *
+             * @param sort - The field and direction to sort by
+             */
+            setSort(sort: DotPaletteSortOption) {
+                patchState(store, { sort });
             },
             getContentTypes(params: Partial<DotPaletteSearchParams> = {}) {
                 patchState(store, {
@@ -283,47 +281,6 @@ export const DotPaletteListStore = signalStore(
                 if ($isFavoritesList()) {
                     updateFavoriteState(response);
                 }
-            }
-        };
-    }),
-    withHooks((store) => {
-        const dotLocalstorageService = inject(DotLocalstorageService);
-        const persistPreferences = inject(DOT_PALETTE_PERSIST_PREFERENCES);
-
-        return {
-            onInit() {
-                // Transient consumers (e.g. Content Drive "New" dialog) opt out so they neither
-                // read nor overwrite the UVE palette's saved view-mode/sort preferences.
-                if (!persistPreferences) {
-                    return;
-                }
-
-                const layoutMode =
-                    dotLocalstorageService.getItem<DotPaletteViewMode>(
-                        DOT_PALETTE_LAYOUT_MODE_STORAGE_KEY
-                    ) || 'grid';
-                const { orderby, direction } =
-                    dotLocalstorageService.getItem<DotPaletteSortOption>(
-                        DOT_PALETTE_SORT_OPTIONS_STORAGE_KEY
-                    ) || DEFAULT_SORT_OPTIONS;
-                patchState(store, {
-                    layoutMode,
-                    searchParams: { ...store.searchParams(), orderby, direction }
-                });
-
-                effect(() => {
-                    dotLocalstorageService.setItem(
-                        DOT_PALETTE_LAYOUT_MODE_STORAGE_KEY,
-                        store.layoutMode()
-                    );
-                });
-
-                effect(() => {
-                    dotLocalstorageService.setItem(DOT_PALETTE_SORT_OPTIONS_STORAGE_KEY, {
-                        orderby: store.searchParams.orderby(),
-                        direction: store.searchParams.direction()
-                    });
-                });
             }
         };
     })

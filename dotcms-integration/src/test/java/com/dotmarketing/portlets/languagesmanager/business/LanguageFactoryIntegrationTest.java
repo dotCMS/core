@@ -6,7 +6,9 @@ import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
-import static org.mockito.Mockito.when;
+import static org.mockito.AdditionalAnswers.delegatesTo;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
 
 import com.dotcms.IntegrationTestBase;
 import com.dotcms.repackage.org.apache.struts.Globals;
@@ -25,6 +27,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import javax.servlet.ServletContext;
 import org.junit.AfterClass;
 import org.junit.Assert;
 import org.junit.BeforeClass;
@@ -33,19 +36,39 @@ import org.junit.Test;
 public class LanguageFactoryIntegrationTest extends IntegrationTestBase {
 
     private static LanguageFactory languageFactory;
+    private static ServletContext originalContext;
 
+    /**
+     * Initializes the test environment and installs a {@link ServletContext} of this class's own in
+     * {@link Config#CONTEXT}, with the Struts message resources registered on it. The shared context
+     * mock is called by other threads, and Mockito keeps its stubbing state per mock, so stubbing
+     * it in place can fail with {@code WrongTypeOfReturnValue} (or silently lose the stub). The
+     * replacement delegates every other call to the shared context and is fully stubbed before it
+     * is installed, so no other thread can reach it half stubbed. The original context is restored
+     * in {@link #cleanup()}.
+     */
     @BeforeClass
     public static void prepare() throws Exception {
 
         IntegrationTestInitService.getInstance().init();
-        when(Config.CONTEXT.getAttribute(Globals.MESSAGES_KEY))
-                .thenReturn(new MultiMessageResources(MultiMessageResourcesFactory.createFactory(),""));
+        originalContext = Config.CONTEXT;
+        final ServletContext context = mock(ServletContext.class, delegatesTo(originalContext));
+        doReturn(new MultiMessageResources(MultiMessageResourcesFactory.createFactory(), ""))
+                .when(context).getAttribute(Globals.MESSAGES_KEY);
+        Config.CONTEXT = context;
 
         languageFactory = FactoryLocator.getLanguageFactory();
     }
 
+    /**
+     * Puts back the {@link Config#CONTEXT} that was in place before this class ran. Nothing is
+     * restored if {@link #prepare()} failed before it recorded the original context.
+     */
     @AfterClass
     public static void cleanup() throws Exception {
+        if (null != originalContext) {
+            Config.CONTEXT = originalContext;
+        }
     }
 
     @Test

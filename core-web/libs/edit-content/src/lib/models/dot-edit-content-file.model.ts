@@ -8,7 +8,8 @@ export enum INPUT_TYPES {
 
 export type INPUT_TYPE = `${INPUT_TYPES}`;
 
-export type FILE_STATUS = 'init' | 'uploading' | 'preview';
+/** `loading`: the stored asset is being fetched to build the preview. */
+export type FILE_STATUS = 'loading' | 'init' | 'uploading' | 'preview';
 
 export type UPLOAD_TYPE = 'temp' | 'dotasset';
 

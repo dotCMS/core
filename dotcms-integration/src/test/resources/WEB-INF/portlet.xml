@@ -96,14 +96,7 @@
     <portlet>
         <portlet-name>containers</portlet-name>
         <display-name>Container Manager</display-name>
-        <portlet-class>com.liferay.portlet.StrutsPortlet</portlet-class>
-        <init-param>
-            <name>view-action</name>
-            <value>/ext/containers/view_containers</value>
-        </init-param>
-
-
-        <resource-bundle>com.liferay.portlet.StrutsResourceBundle</resource-bundle>
+        <portlet-class>com.dotcms.spring.portlet.PortletController</portlet-class>
 
     </portlet>
 
@@ -225,17 +218,6 @@
     </portlet>
 
     <portlet>
-        <portlet-name>languages</portlet-name>
-        <display-name>Languages Manager</display-name>
-        <portlet-class>com.liferay.portlet.StrutsPortlet</portlet-class>
-        <init-param>
-            <name>view-action</name>
-            <value>/ext/languages_manager/view_languages_manager</value>
-        </init-param>
-        <resource-bundle>com.liferay.portlet.StrutsResourceBundle</resource-bundle>
-    </portlet>
-
-    <portlet>
         <portlet-name>events</portlet-name>
         <display-name>Events</display-name>
         <portlet-class>com.liferay.portlet.StrutsPortlet</portlet-class>
@@ -247,46 +229,23 @@
     </portlet>
 
     <portlet>
-        <portlet-name>content-types</portlet-name>
-        <display-name>Structures</display-name>
-        <portlet-class>com.liferay.portlet.StrutsPortlet</portlet-class>
-        <init-param>
-            <name>view-action</name>
-            <value>/ext/structure/view_structure</value>
-        </init-param>
-        <resource-bundle>com.liferay.portlet.StrutsResourceBundle</resource-bundle>
-    </portlet>
-
-    <portlet>
         <portlet-name>forms</portlet-name>
-        <display-name>Form Handler</display-name>
-        <portlet-class>com.liferay.portlet.StrutsPortlet</portlet-class>
-        <init-param>
-            <name>view-action</name>
-            <value>/ext/formhandler/view_form</value>
-        </init-param>
-        <resource-bundle>com.liferay.portlet.StrutsResourceBundle</resource-bundle>
+        <display-name>Forms</display-name>
+        <portlet-class>com.dotcms.spring.portlet.PortletController</portlet-class>
     </portlet>
 
     <portlet>
         <portlet-name>users</portlet-name>
-        <display-name>User Admin</display-name>
-        <portlet-class>com.liferay.portlet.StrutsPortlet</portlet-class>
-        <init-param>
-            <name>view-action</name>
-            <value>/ext/useradmin/view_users</value>
-        </init-param>
-        <resource-bundle>com.liferay.portlet.StrutsResourceBundle</resource-bundle>
+        <display-name>Users</display-name>
+        <portlet-class>com.dotcms.spring.portlet.PortletController</portlet-class>
+        <portlet-url>/users</portlet-url>
     </portlet>
 
     <portlet>
         <portlet-name>roles</portlet-name>
-        <display-name>Roles Admin</display-name>
-        <portlet-class>com.liferay.portlet.JSPPortlet</portlet-class>
-        <init-param>
-            <name>view-jsp</name>
-            <value>/portlet/ext/roleadmin/view_roles.jsp</value>
-        </init-param>
+        <display-name>Roles</display-name>
+        <portlet-class>com.dotcms.spring.portlet.PortletController</portlet-class>
+        <portlet-url>/roles</portlet-url>
     </portlet>
 
 

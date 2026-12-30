@@ -284,7 +284,7 @@ public class ContentToStringUtil {
     private Optional<String> parseField(@NotNull final Contentlet contentlet, @NotNull final Field field) {
         final ContentType type = contentlet.getContentType();
         if (field instanceof BinaryField) {
-            Logger.info(this.getClass(), type.variable() + "." + field.variable() + " is a BinaryField ");
+            Logger.debug(this.getClass(), () -> type.variable() + "." + field.variable() + " is a BinaryField ");
             return parseFile(Try.of(() -> contentlet.getBinary(field.variable())).getOrNull());
         }
         final String value = contentlet.getStringProperty(field.variable());
@@ -295,22 +295,22 @@ public class ContentToStringUtil {
 
         // handle attached files
         if (field instanceof FileField) {
-            Logger.info(this.getClass(), type.variable() + "." + field.variable() + " is a FileField ");
+            Logger.debug(this.getClass(), () -> type.variable() + "." + field.variable() + " is a FileField ");
             return handleFileField(contentlet,value);
         }
         if (field instanceof StoryBlockField && StringUtils.isJson(value)) {
-            Logger.info(this.getClass(), type.variable() + "." + field.variable() + " is a StoryBlockField ");
+            Logger.debug(this.getClass(), () -> type.variable() + "." + field.variable() + " is a StoryBlockField ");
             return parseBlockEditor(value);
         }
         if (isMarkdown(value)) {
-            Logger.info(this.getClass(), type.variable() + "." + field.variable() + " is a markdown field");
+            Logger.debug(this.getClass(), () -> type.variable() + "." + field.variable() + " is a markdown field");
             return parseMarkdown(value);
         }
         if (isHtml(value)) {
-            Logger.info(this.getClass(), type.variable() + "." + field.variable() + " is an HTML field");
+            Logger.debug(this.getClass(), () -> type.variable() + "." + field.variable() + " is an HTML field");
             return parseHTML(value);
         }
-        Logger.info(this.getClass(), type.variable() + "." + field.variable() + " is a " +
+        Logger.debug(this.getClass(), () -> type.variable() + "." + field.variable() + " is a " +
                 (field instanceof CustomField ? "Custom Field" : " text field"));
         return parseText(value);
     }

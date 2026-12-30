@@ -25,7 +25,6 @@ import com.dotcms.publisher.business.PublishQueueElementTransformerTest;
 import com.dotcms.publisher.util.DependencyModDateUtilTest;
 import com.dotcms.publishing.job.SiteSearchJobImplTest;
 import com.dotcms.rendering.js.JsEngineTest;
-import com.dotcms.rendering.velocity.viewtools.XsltToolTest;
 import com.dotcms.storage.FileMetadataAPITest;
 import com.dotcms.uuid.shorty.LegacyShortyIdApiTest;
 import com.dotmarketing.cache.FolderCacheImplIntegrationTest;
@@ -36,6 +35,7 @@ import com.dotmarketing.quartz.job.StartEndScheduledExperimentsJobTest;
 import com.dotmarketing.startup.runonce.Task220825CreateVariantFieldTest;
 import com.dotmarketing.startup.runonce.Task221007AddVariantIntoPrimaryKeyTest;
 import com.dotmarketing.startup.runonce.Task240306MigrateLegacyLanguageVariablesTest;
+import com.dotmarketing.webdav.DotWebdavAuthenticationIntegrationTest;
 import org.junit.runner.RunWith;
 import org.junit.runners.Suite.SuiteClasses;
 
@@ -57,6 +57,7 @@ import org.junit.runners.Suite.SuiteClasses;
 
         StartEndScheduledExperimentsJobTest.class,
         RulesAPIImplIntegrationTest.class,
+        com.dotcms.rest.api.v1.environment.EnvironmentsResourceTest.class,
         ExperimentAPIImpIntegrationTest.class,
         ExperimentResultsQueryFactoryIntegrationTest.class,
         ExperimentsResourceIntegrationTest.class,
@@ -69,7 +70,6 @@ import org.junit.runners.Suite.SuiteClasses;
         StaticPublisherIntegrationTest.class,
         com.dotcms.publishing.PublisherAPIImplTest.class,
         SiteSearchJobImplTest.class,
-        XsltToolTest.class,
         PushPublishBundleGeneratorTest.class,
         LegacyShortyIdApiTest.class,
         RuleBundlerTest.class,
@@ -87,6 +87,7 @@ import org.junit.runners.Suite.SuiteClasses;
         com.dotcms.enterprise.publishing.remote.HostBundlerHandlerTest.class,
         com.dotcms.enterprise.priv.ESSearchProxyTest.class,
         com.dotcms.util.pagination.ContentTypesPaginatorTest.class,
+        com.dotcms.observability.logviewer.LogCaptureIntegrationTest.class,
         com.dotcms.util.marshal.MarshalUtilsIntegrationTest.class,
         com.dotcms.util.RelationshipUtilTest.class,
         com.dotcms.util.ImportUtilTest.class,
@@ -113,6 +114,7 @@ import org.junit.runners.Suite.SuiteClasses;
         ExperimentUrlPatternCalculatorIntegrationTest.class,
         JsEngineTest.class,
         EmailActionletTest.class,
+        com.dotcms.rest.api.v1.observability.ObservabilityLogResourceIntegrationTest.class,
         OpenAIGenerateImageActionletTest.class,
         RequestMatcherTest.class,
         com.dotmarketing.portlets.rules.conditionlet.ConditionletOSGIFTest.class,
@@ -131,6 +133,7 @@ import org.junit.runners.Suite.SuiteClasses;
         com.dotmarketing.portlets.structure.factories.FieldFactoryTest.class,
         com.dotmarketing.portlets.structure.model.ContentletRelationshipsTest.class,
         com.dotmarketing.portlets.structure.transform.ContentletRelationshipsTransformerTest.class,
+        DotWebdavAuthenticationIntegrationTest.class,
         com.dotcms.enterprise.ClusterUtilIntegrationTest.class,
 })
 

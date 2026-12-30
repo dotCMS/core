@@ -307,6 +307,79 @@ public class StringUtilsTest {
 
     }
 
+    /**
+     * Queries and how {@link StringUtils#lowercaseJsonQueryExceptFormats} must lowercase them:
+     * everything except the Lucene operators and the values of {@code "format"} options, those next to
+     * a {@code field} or a range bound. A field named {@code format} is lowercased as before.
+     */
+    @DataProvider
+    public static Object[][] jsonQueriesWithFormats() {
+        return new String[][] {
+                // date_histogram format: MM (month) must not become mm (minute)
+                {"{\"query\":{\"query_string\":{\"query\":\"+contentType:Blog\"}},"
+                        + "\"aggs\":{\"By_Month\":{\"date_histogram\":{\"field\":\"modDate\","
+                        + "\"calendar_interval\":\"month\",\"format\":\"yyyy-MM\"}}}}",
+                 "{\"query\":{\"query_string\":{\"query\":\"+contenttype:blog\"}},"
+                        + "\"aggs\":{\"by_month\":{\"date_histogram\":{\"field\":\"moddate\","
+                        + "\"calendar_interval\":\"month\",\"format\":\"yyyy-MM\"}}}}"},
+                // spaces around the colon, a quoted literal and Lucene operators around it
+                {"{\"query\":{\"query_string\":{\"query\":\"+Title:Foo AND +Type:Bar\"}}, "
+                        + "\"aggs\":{\"d\":{\"date_histogram\":{\"field\":\"x\", \"format\" : \"yyyy-MM-dd'T'HH:mm\"}}}}",
+                 "{\"query\":{\"query_string\":{\"query\":\"+title:foo AND +type:bar\"}}, "
+                        + "\"aggs\":{\"d\":{\"date_histogram\":{\"field\":\"x\", \"format\" : \"yyyy-MM-dd'T'HH:mm\"}}}}"},
+                // a range query's format, two formats in one query, a member name in another case
+                {"{\"query\":{\"range\":{\"modDate\":{\"gte\":\"2024-01-01\",\"Format\":\"yyyy-MM-dd\"}}},"
+                        + "\"aggs\":{\"m\":{\"date_histogram\":{\"field\":\"modDate\",\"format\":\"MMM YYYY\"}}}}",
+                 "{\"query\":{\"range\":{\"moddate\":{\"gte\":\"2024-01-01\",\"format\":\"yyyy-MM-dd\"}}},"
+                        + "\"aggs\":{\"m\":{\"date_histogram\":{\"field\":\"moddate\",\"format\":\"MMM YYYY\"}}}}"},
+                // an escaped quote inside the format value, its field named after it
+                {"{\"F\":1,\"format\":\"HH 'o\\\"Clock'\",\"Field\":\"A\"}",
+                 "{\"f\":1,\"format\":\"HH 'o\\\"Clock'\",\"field\":\"a\"}"},
+                // docvalue_fields entries carry their format next to the field
+                {"{\"docvalue_fields\":[{\"field\":\"modDate\",\"format\":\"yyyy-MM-dd HH:mm\"}]}",
+                 "{\"docvalue_fields\":[{\"field\":\"moddate\",\"format\":\"yyyy-MM-dd HH:mm\"}]}"},
+                // a field named "format" is a field, not an option: its value is lowercased as before
+                {"{\"query\":{\"term\":{\"format\":\"PDF\"}}}", "{\"query\":{\"term\":{\"format\":\"pdf\"}}}"},
+                {"{\"query\":{\"bool\":{\"must\":[{\"term\":{\"Format\":\"PDF\"}},"
+                        + "{\"range\":{\"modDate\":{\"gte\":\"2024-01\",\"format\":\"yyyy-MM\"}}}]}}}",
+                 "{\"query\":{\"bool\":{\"must\":[{\"term\":{\"format\":\"pdf\"}},"
+                        + "{\"range\":{\"moddate\":{\"gte\":\"2024-01\",\"format\":\"yyyy-MM\"}}}]}}}"},
+                // not valid JSON: lowercased whole, as before
+                {"{\"field\":\"X\",\"format\":\"yyyy-MM\"", "{\"field\":\"x\",\"format\":\"yyyy-mm\""},
+                // no format at all: the same as lowercaseStringExceptMatchingTokens
+                {"{\"query\":{\"query_string\":{\"query\":\"+contentType:(Blog OR News)\"}}}",
+                 "{\"query\":{\"query_string\":{\"query\":\"+contenttype:(blog OR news)\"}}}"},
+                // a field merely ending in "format" is lowercased as before
+                {"{\"term\":{\"blog.dateformat\":\"ABC\"}}", "{\"term\":{\"blog.dateformat\":\"abc\"}}"},
+                {"", ""}
+        };
+    }
+
+    /**
+     * Method to test: {@link StringUtils#lowercaseJsonQueryExceptFormats(String, String)}
+     * Given Scenario: JSON search queries with and without {@code "format"} members.
+     * ExpectedResult: the query is lowercased except the format values and the Lucene operators,
+     *          so {@code yyyy-MM} still means year-month.
+     */
+    @Test
+    @UseDataProvider("jsonQueriesWithFormats")
+    public void testLowercaseJsonQueryExceptFormats(final String query, final String expected) {
+        final String lowered = StringUtils.lowercaseJsonQueryExceptFormats(query, LUCENE_RESERVED_KEYWORDS_REGEX);
+        assertEquals(expected, lowered);
+        assertEquals("lowercasing twice must change nothing more", lowered,
+                StringUtils.lowercaseJsonQueryExceptFormats(lowered, LUCENE_RESERVED_KEYWORDS_REGEX));
+    }
+
+    /**
+     * Method to test: {@link StringUtils#lowercaseJsonQueryExceptFormats(String, String)}
+     * Given Scenario: a {@code null} query.
+     * ExpectedResult: {@code null}, not an exception.
+     */
+    @Test
+    public void testLowercaseJsonQueryExceptFormats_WhenNull_ShouldReturnNull() {
+        assertNull(StringUtils.lowercaseJsonQueryExceptFormats(null, LUCENE_RESERVED_KEYWORDS_REGEX));
+    }
+
     @DataProvider
     public static Object[][] quotedTextProvider() {
         return new Object[][]{

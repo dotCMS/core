@@ -30,6 +30,8 @@ import org.apache.velocity.runtime.parser.node.Node;
 import org.apache.velocity.runtime.parser.node.SimpleNode;
 import org.apache.velocity.util.MapFactory;
 
+import com.dotcms.rendering.velocity.util.TemplateEditableObject;
+
 /**
  * Manages VMs in namespaces.  Currently, two namespace modes are
  * supported:
@@ -462,6 +464,17 @@ public class VelocimacroManager
         private boolean fromLibrary = false;
         private VelocimacroProxy vp;
 
+        /**
+         * Builds the entry and the proxy that renders the macro. The proxy runs the body as the code that defined
+         * the macro would have run (see {@link VelocimacroProxy#setDefinedScope} and
+         * {@link TemplateEditableObject#scopeOfDefinition(String)}).
+         *
+         * @param vmName the macro's name
+         * @param macro the macro's body
+         * @param argArray the macro's name followed by its parameters
+         * @param sourceTemplate the template or resource that defined the macro
+         * @param rsvc the runtime the proxy is initialised with
+         */
         private MacroEntry(final String vmName, final Node macro,
                    final String argArray[], final String sourceTemplate,
                    RuntimeServices rsvc)
@@ -476,6 +489,9 @@ public class VelocimacroManager
             vp.setArgArray(this.argArray);
             vp.setNodeTree(this.nodeTree);
             vp.setLocation(macro.getLine(), macro.getColumn(), macro.getTemplateName());
+            // Decided once, from where the macro's text came from; Macro.init records the same decision in the
+            // shared macro cache so a server that restores the macro from there keeps it
+            vp.setDefinedScope(TemplateEditableObject.scopeOfDefinition(sourceTemplate));
             vp.init(rsvc);
         }
         

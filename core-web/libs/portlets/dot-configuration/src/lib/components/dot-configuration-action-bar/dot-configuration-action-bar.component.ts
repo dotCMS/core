@@ -16,7 +16,7 @@ const STATUS_KEYS: Record<DotConfigurationSaveState, string> = {
 
 /**
  * Sticky bar at the bottom of the Configuration page: what state the form is in on the left,
- * and Restore Defaults, Cancel and Save Changes on the right.
+ * and Restore Defaults, Cancel and Save on the right.
  *
  * Presentational only. The page shell owns the store and asks for any confirmation before acting
  * on these outputs.

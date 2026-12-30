@@ -76,7 +76,7 @@ public class ConcurrentPool<Parser> {
 					Logger.info(ConcurrentPool.class, "Parsers waiting:" + size + ", max at load:" + poolMax + ", total created:"
 							+ totalParsers + ", avg creation ms:" + ((totalParserCreationTime / totalParsers) / 1000) + "ms");
 				} else {
-					Logger.debug(ConcurrentPool.class, "Parsers waiting:" + size + ", max at load:" + poolMax + ", total created:"
+					Logger.debug(ConcurrentPool.class, () -> "Parsers waiting:" + size + ", max at load:" + poolMax + ", total created:"
 							+ totalParsers + ", avg creation ms:" + ((totalParserCreationTime / totalParsers) / 1000) + "ms");
 				}
 			}

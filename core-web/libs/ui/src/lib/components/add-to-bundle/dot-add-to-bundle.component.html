@@ -22,7 +22,8 @@
                 editable="true"
                 formControlName="addBundle"
                 class="my-1"
-                optionLabel="name" />
+                optionLabel="name"
+                [pt]="{ label: { 'data-testid': 'add-bundle-input' } }" />
             <dot-field-validation-message
                 [field]="form.get('addBundle')"
                 message="{{ 'contenttypes.content.add_to_bundle.errormsg' | dm }}" />

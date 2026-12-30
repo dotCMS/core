@@ -8,6 +8,9 @@
             icon="pi pi-bars"
             pButton
             class="toggle-button p-button-icon-only p-button-rounded"
+            [attr.aria-label]="
+                (isCollapsed ? 'dot.nav.header.expand-menu' : 'dot.nav.header.collapse-menu') | dm
+            "
             data-testid="dot-nav-header-toggle-button"></button>
     </div>
     @if (!isCollapsed) {

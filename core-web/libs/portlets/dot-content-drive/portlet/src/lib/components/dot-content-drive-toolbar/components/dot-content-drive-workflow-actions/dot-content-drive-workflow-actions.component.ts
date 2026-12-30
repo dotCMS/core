@@ -8,7 +8,6 @@ import { DotMessagePipe } from '@dotcms/ui';
 import { getImageAssetUrl, WINDOW } from '@dotcms/utils';
 
 import { SUCCESS_MESSAGE_LIFE } from '../../../../shared/constants';
-import { DotContentDriveNavigationService } from '../../../../shared/services';
 import { DotContentDriveStore } from '../../../../store/dot-content-drive.store';
 import { isFolder } from '../../../../utils/functions';
 import {
@@ -34,7 +33,6 @@ export class DotContentDriveWorkflowActionsComponent {
     readonly #store = inject(DotContentDriveStore);
     readonly #messageService = inject(MessageService);
     readonly #dotMessageService = inject(DotMessageService);
-    readonly #navigationService = inject(DotContentDriveNavigationService);
     readonly #window = inject(WINDOW);
 
     protected readonly $selectedItems = this.#store.selectedItems;
@@ -47,12 +45,6 @@ export class DotContentDriveWorkflowActionsComponent {
      */
     protected onExecuteAction(action: ContentDriveWorkflowAction) {
         switch (action.id) {
-            case WORKFLOW_ACTION_ID.GOT_TO_EDIT_CONTENTLET:
-                this.gotToEditContentlet();
-                break;
-            case WORKFLOW_ACTION_ID.GOT_TO_EDIT_PAGE:
-                this.gotToEditPage();
-                break;
             case WORKFLOW_ACTION_ID.DOWNLOAD:
                 this.download();
                 break;
@@ -75,26 +67,6 @@ export class DotContentDriveWorkflowActionsComponent {
             return conditions[key as keyof ActionShowConditions] === expectedValue;
         });
     };
-
-    /**
-     * Navigates to the edit screen for the first selected contentlet.
-     * Uses the navigation service to handle the routing.
-     */
-    private gotToEditContentlet() {
-        const item = this.$selectedItems()[0];
-        if (!item || isFolder(item)) return;
-        this.#navigationService.editContent(item);
-    }
-
-    /**
-     * Navigates to the edit screen for the first selected page.
-     * Uses the navigation service to handle page-specific routing.
-     */
-    private gotToEditPage() {
-        const item = this.$selectedItems()[0];
-        if (!item || isFolder(item)) return;
-        this.#navigationService.editPage(item);
-    }
 
     /**
      * Downloads the selected items.

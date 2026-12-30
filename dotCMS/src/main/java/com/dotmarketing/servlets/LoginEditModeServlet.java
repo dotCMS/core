@@ -94,7 +94,7 @@ public class LoginEditModeServlet extends HttpServlet {
 		} catch (DotDataException e) {
 			Logger.error(LoginEditModeServlet.class,e.getMessage(),e);
 		} catch (DotSecurityException e) {
-			Logger.error(LoginEditModeServlet.class,e.getMessage(),e);
+			Logger.warnAndDebug(LoginEditModeServlet.class, "Could not resolve the current site for the edit mode login", e);
 		}
 		response.sendRedirect("/dotAdmin/?r=" + System.currentTimeMillis());
 	}

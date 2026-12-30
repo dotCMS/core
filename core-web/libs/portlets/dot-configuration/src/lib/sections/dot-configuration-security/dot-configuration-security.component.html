@@ -48,7 +48,7 @@
                         size="small"
                         [loading]="store.regeneratingKey()"
                         [disabled]="store.saving()"
-                        [attr.aria-label]="'configuration.security.regenerate' | dm"
+                        [ariaLabel]="'configuration.security.regenerate' | dm"
                         [pTooltip]="'configuration.security.regenerate' | dm"
                         tooltipPosition="top"
                         (onClick)="regenerateKey.emit()"

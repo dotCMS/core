@@ -14,6 +14,8 @@ public class Bundle {
 	private Integer operation;
 	private boolean forcePush;
 	private String filterKey;
+	/** User id of who last pushed or retried the bundle; {@code null} when not recorded. */
+	private String pushedBy;
 
 	public Bundle() {}
 
@@ -85,6 +87,25 @@ public class Bundle {
 	}
 	public void setFilterKey(final String filterKey) {
 		this.filterKey = filterKey;
+	}
+
+	/**
+	 * The user id of who last pushed or retried this bundle.
+	 *
+	 * @return the user id, or {@code null} when it was not recorded (a bundle pushed before this
+	 *         was recorded, or one never pushed)
+	 */
+	public String getPushedBy() {
+		return pushedBy;
+	}
+
+	/**
+	 * Records who pushed or retried this bundle.
+	 *
+	 * @param pushedBy the user id
+	 */
+	public void setPushedBy(final String pushedBy) {
+		this.pushedBy = pushedBy;
 	}
 
 	/**

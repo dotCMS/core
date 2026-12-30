@@ -283,7 +283,7 @@ public class PageResourceHelper implements Serializable {
                     if (contentlet != null) {
                         new ContentletLoader().invalidate(contentlet, PageMode.EDIT_MODE);
                         Logger.debug(PageResourceHelper.this,
-                                String.format("Cache invalidated for contentlet: %s", contentletId));
+                                () -> String.format("Cache invalidated for contentlet: %s", contentletId));
                     } else {
                         Logger.warn(PageResourceHelper.this,
                                 String.format("Contentlet not found for cache invalidation: %s", contentletId));
@@ -1505,7 +1505,7 @@ public class PageResourceHelper implements Serializable {
                     }
                 }
             } catch (final Exception e) {
-                Logger.debug(this, "Could not resolve file field '" + field.variable()
+                Logger.debug(this, () -> "Could not resolve file field '" + field.variable()
                         + "' on contentlet '" + contentlet.getIdentifier() + "': "
                         + e.getMessage());
             }
@@ -1543,7 +1543,7 @@ public class PageResourceHelper implements Serializable {
             versioned = contentletAPI.findContentletByIdentifier(
                     contentletId, live, languageId, variantName, user, false);
         } catch (final Exception e) {
-            Logger.debug(this, "URL map contentlet version lookup failed for '" + contentletId
+            Logger.debug(this, () -> "URL map contentlet version lookup failed for '" + contentletId
                     + "': " + e.getMessage());
         }
         // Fall back to any-language if the requested version is absent. That overload does not

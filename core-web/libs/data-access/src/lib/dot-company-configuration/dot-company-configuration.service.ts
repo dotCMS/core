@@ -1,6 +1,6 @@
 import { Observable } from 'rxjs';
 
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpContext } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 
 import { map } from 'rxjs/operators';
@@ -15,6 +15,8 @@ import {
     DotLoginLanguage,
     DotLoginUserSystemInformation
 } from '@dotcms/dotcms-models';
+
+import { DOT_KEEP_SESSION_ON_UNAUTHORIZED } from '../dot-http-context/dot-http-context.tokens';
 
 const CONFIGURATION_URL = '/api/v1/configuration';
 
@@ -37,11 +39,17 @@ export class DotCompanyConfigurationService {
     /**
      * Loads the current company configuration.
      *
+     * A user without the CMS Administrator role or the Configuration portlet gets a 401 that is
+     * handed back to the caller instead of signing them out, so the page can say they have no
+     * access.
+     *
      * @returns The configuration as stored on the server.
      */
     getConfiguration(): Observable<DotCompanyConfiguration> {
         return this.#http
-            .get<DotCMSAPIResponse<DotCompanyConfiguration>>(`${CONFIGURATION_URL}/branding`)
+            .get<DotCMSAPIResponse<DotCompanyConfiguration>>(`${CONFIGURATION_URL}/branding`, {
+                context: new HttpContext().set(DOT_KEEP_SESSION_ON_UNAUTHORIZED, true)
+            })
             .pipe(map((response) => response.entity));
     }
 

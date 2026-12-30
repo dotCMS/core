@@ -1,6 +1,10 @@
 package com.dotcms.rest.api.v1.user;
 
+import com.dotcms.api.web.WebSessionContext;
 import com.dotcms.datagen.LayoutDataGen;
+import com.dotcms.test.util.ApiTokenTestUtils;
+import org.junit.ClassRule;
+
 import com.dotcms.datagen.RoleDataGen;
 import com.dotcms.datagen.SiteDataGen;
 import com.dotcms.datagen.TestUserUtils;
@@ -9,13 +13,17 @@ import com.dotmarketing.business.RoleAPI;
 import com.dotmarketing.exception.DotSecurityException;
 import com.liferay.portal.ejb.UserTestUtil;
 import java.util.Collections;
+import com.dotcms.rest.exception.BadRequestException;
 import com.dotcms.rest.exception.ForbiddenException;
 import com.dotmarketing.business.Layout;
 import com.dotmarketing.business.LayoutAPI;
+import com.dotmarketing.util.Config;
 import com.dotmarketing.util.PortletID;
+import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.util.UtilMethods;
 import com.dotmarketing.business.Role;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -38,15 +46,17 @@ import com.dotmarketing.beans.Host;
 import com.dotmarketing.beans.Permission;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.CacheLocator;
+import com.dotmarketing.common.db.DotConnect;
 import com.dotmarketing.business.PermissionAPI;
 import com.liferay.portal.model.User;
+import com.liferay.portal.util.PortalUtil;
 import com.liferay.portal.util.WebKeys;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
+import javax.servlet.http.HttpSession;
 import javax.ws.rs.core.Response;
 import javax.ws.rs.core.Response.Status;
 import java.util.ArrayList;
-import java.util.Base64;
 import static org.junit.Assert.*;
 
 import org.junit.AfterClass;
@@ -54,6 +64,9 @@ import org.junit.BeforeClass;
 import org.junit.Test;
 
 public class UserResourceIntegrationTest {
+
+    @ClassRule
+    public static final ApiTokenTestUtils TOKEN_UTILS = new ApiTokenTestUtils();
 
     static HttpServletResponse response;
     static HttpServletRequest request;
@@ -122,7 +135,7 @@ public class UserResourceIntegrationTest {
         return mockRequestAs("admin@dotcms.com", "admin");
     }
 
-    /** Builds a request authenticated (Basic) as the given user. */
+    /** Builds a request authenticated as the given user with a Bearer API token. */
     private static HttpServletRequest mockRequestAs(final String email, final String password) {
         final MockHeaderRequest request = new MockHeaderRequest(
                 new MockSessionRequest(
@@ -131,7 +144,7 @@ public class UserResourceIntegrationTest {
                         .request());
 
         request.setHeader("Authorization",
-                "Basic " + Base64.getEncoder().encodeToString((email + ":" + password).getBytes()));
+                TOKEN_UTILS.bearerHeaderForEmail(email));
 
         request.getSession().setAttribute(com.dotmarketing.util.WebKeys.CURRENT_HOST,host);
         request.getSession().setAttribute(com.dotmarketing.util.WebKeys.CMS_SELECTED_HOST_ID,host.getIdentifier());
@@ -170,7 +183,7 @@ public class UserResourceIntegrationTest {
         usersToClean.add(plain);
 
         resource.filter(requestFor(plain), response, unique, 0, 40, null, "ASC",
-                false, false, null, 0, List.of(role.getRoleKey()), null, false);
+                false, false, null, 0, List.of(role.getRoleKey()), null, false, null);
     }
 
     /**
@@ -194,7 +207,7 @@ public class UserResourceIntegrationTest {
         usersToClean.add(delegate);
 
         final Response resourceResponse = resource.filter(requestFor(delegate), response, unique, 0, 40,
-                null, "ASC", false, false, null, 0, List.of(role.getRoleKey()), null, false);
+                null, "ASC", false, false, null, 0, List.of(role.getRoleKey()), null, false, null);
 
         assertEquals(200, resourceResponse.getStatus());
         @SuppressWarnings("unchecked")
@@ -219,6 +232,168 @@ public class UserResourceIntegrationTest {
         loginAs();
     }
 
+    /**
+     * Method to test: {@link UserResource#loginAs}
+     * Given Scenario: an administrator asks to Login As a user whose id is sent with surrounding
+     * spaces.
+     * ExpectedResult: the session names the user by the id stored in the user record, so the
+     * session tools and the per-request check match the session to that user.
+     */
+    @Test
+    public void test_loginAs_withPaddedUserId_storesTheStoredUserId() throws Exception {
+        final LoginAsForm loginAsForm = new LoginAsForm.Builder().userId("  " + user.getUserId() + " ").build();
+        request = mockRequest();
+
+        final Response resourceResponse = resource.loginAs(request, response, loginAsForm);
+
+        assertEquals(Status.OK.getStatusCode(), resourceResponse.getStatus());
+        assertEquals(user.getUserId(), request.getSession().getAttribute(WebKeys.USER_ID));
+        assertEquals(adminUser.getUserId(), request.getSession().getAttribute(WebKeys.PRINCIPAL_USER_ID));
+    }
+
+    /**
+     * Creates a back-end user with the Login As role, a known password and, optionally, the CMS
+     * Administrator role.
+     */
+    private static User newLoginAsUser(final String password, final boolean cmsAdmin) throws Exception {
+        final Role loginAsRole = APILocator.getRoleAPI().findRoleByFQN(Role.SYSTEM + " --> " + Role.LOGIN_AS);
+        final List<Role> roles = new ArrayList<>(List.of(loginAsRole, APILocator.getRoleAPI().loadBackEndUserRole()));
+        if (cmsAdmin) {
+            roles.add(APILocator.getRoleAPI().loadCMSAdminRole());
+        }
+        final User loginAsUser = new UserDataGen().password(password).roles(roles.toArray(new Role[0])).nextPersisted();
+        usersToClean.add(loginAsUser);
+        return loginAsUser;
+    }
+
+    /**
+     * Given: a non-admin user holding the Login As role
+     * When: they try to Login As an administrator, re-entering their own password
+     * Then: the operation is refused
+     */
+    @Test(expected = DotSecurityException.class)
+    public void test_doLoginAs_nonAdmin_cannotImpersonateAdmin() throws Exception {
+        final String password = "loginAsPwd" + System.currentTimeMillis();
+        final User nonAdmin = newLoginAsUser(password, false);
+        UserResourceHelper.getInstance().doLoginAs(nonAdmin, adminUser.getUserId(), password, host.getHostname());
+    }
+
+    /**
+     * Method to test: {@link UserResource#loginAs}
+     * Given Scenario: a non-admin user holding the Login As role asks to Login As an administrator.
+     * ExpectedResult: the answer is 403 (not 401, which makes the UI end the session) and the
+     * session still belongs to the caller: the administrator is not stored as the session
+     * user and no principal user is set.
+     */
+    @Test
+    public void test_loginAs_nonAdminToAdmin_answers403AndKeepsSession() throws Exception {
+        final String password = "loginAsPwd" + System.currentTimeMillis();
+        final User nonAdmin = newLoginAsUser(password, false);
+        final HttpServletRequest nonAdminRequest = mockRequestAs(nonAdmin.getEmailAddress(), password);
+        // the caller's back-end session, as the login in the browser leaves it
+        nonAdminRequest.getSession().setAttribute(WebKeys.USER_ID, nonAdmin.getUserId());
+        final LoginAsForm form = new LoginAsForm.Builder().userId(adminUser.getUserId()).build();
+
+        final Response result = resource.loginAs(nonAdminRequest, response, form);
+
+        assertNotNull(result);
+        assertEquals(Status.FORBIDDEN.getStatusCode(), result.getStatus());
+        assertEquals("loginas.error.adminrequired", result.getHeaderString("error-key"));
+        // a denied Login As leaves the caller's session as it was
+        assertEquals(nonAdmin.getUserId(), nonAdminRequest.getSession().getAttribute(WebKeys.USER_ID));
+        assertNull(nonAdminRequest.getSession().getAttribute(WebKeys.PRINCIPAL_USER_ID));
+    }
+
+    /**
+     * Given: a non-admin user holding the Login As role and {@code LOGIN_AS_ADMIN_REQUIRES_ADMIN=false}
+     * When: they try to Login As an administrator, re-entering their own password
+     * Then: the previous behavior is kept and the operation is allowed
+     */
+    @Test
+    public void test_doLoginAs_nonAdmin_canImpersonateAdmin_whenRestrictionDisabled() throws Exception {
+        final String password = "loginAsPwd" + System.currentTimeMillis();
+        final User nonAdmin = newLoginAsUser(password, false);
+        final boolean previous = Config.getBooleanProperty(UserResourceHelper.LOGIN_AS_ADMIN_REQUIRES_ADMIN, true);
+        Config.setProperty(UserResourceHelper.LOGIN_AS_ADMIN_REQUIRES_ADMIN, false);
+        try {
+            final Map<String, Object> sessionData = UserResourceHelper.getInstance()
+                    .doLoginAs(nonAdmin, adminUser.getUserId(), password, host.getHostname());
+            assertEquals(adminUser.getUserId(), sessionData.get(WebKeys.USER_ID));
+            assertEquals(nonAdmin.getUserId(), sessionData.get(WebKeys.PRINCIPAL_USER_ID));
+        } finally {
+            Config.setProperty(UserResourceHelper.LOGIN_AS_ADMIN_REQUIRES_ADMIN, previous);
+        }
+    }
+
+    /**
+     * Given: an administrator holding the Login As role
+     * When: they Login As another administrator, re-entering their own password
+     * Then: the operation is allowed
+     */
+    @Test
+    public void test_doLoginAs_admin_canImpersonateAdmin_withOwnPassword() throws Exception {
+        final String password = "loginAsPwd" + System.currentTimeMillis();
+        final User admin = newLoginAsUser(password, true);
+        final Map<String, Object> sessionData = UserResourceHelper.getInstance()
+                .doLoginAs(admin, adminUser.getUserId(), password, host.getHostname());
+        assertEquals(adminUser.getUserId(), sessionData.get(WebKeys.USER_ID));
+        assertEquals(admin.getUserId(), sessionData.get(WebKeys.PRINCIPAL_USER_ID));
+    }
+
+    /**
+     * Given: an administrator holding the Login As role
+     * When: they Login As another administrator with a password that is not their own
+     * Then: the operation is refused
+     */
+    @Test
+    public void test_doLoginAs_admin_wrongPassword_isRefused() throws Exception {
+        final User admin = newLoginAsUser("loginAsPwd" + System.currentTimeMillis(), true);
+        try {
+            UserResourceHelper.getInstance().doLoginAs(admin, adminUser.getUserId(), "not-the-password",
+                    host.getHostname());
+            fail("Login As an administrator with a wrong password must be refused");
+        } catch (final DotDataException e) {
+            assertEquals("loginas.error.invalidloginascredentials", e.getMessageKey());
+        }
+    }
+
+    /**
+     * Method to test: {@link UserResource#loginAs} and {@link UserResource#logoutAs}
+     * Given Scenario: an administrator logs in as user B, who also holds the Login As role. B's session then asks
+     * to Login As B itself, which is refused.
+     * ExpectedResult: the refused request answers {@code loginAs:false} and the session still acts as B with the
+     * administrator as principal, so Logout As answers 200 and brings the administrator back.
+     */
+    @Test
+    public void test_loginAs_refusedDuringLoginAs_keepsLogoutAsWorking() throws Exception {
+        final String password = "loginAsPwd" + System.currentTimeMillis();
+        final User admin = newLoginAsUser(password, true);
+        final User loginAsHolder = newLoginAsUser("loginAsPwd" + System.nanoTime(), false);
+        final Role holderRole = APILocator.getRoleAPI().getUserRole(loginAsHolder);
+        APILocator.getRoleAPI().addLayoutToRole(APILocator.getLayoutAPI().findAllLayouts().get(0), holderRole);
+        APILocator.getPermissionAPI().save(new Permission(host.getPermissionId(), holderRole.getId(),
+                PermissionAPI.PERMISSION_READ, true), host, adminUser, false);
+        final HttpServletRequest sessionRequest = loginAs(admin, password, loginAsHolder);
+        // from here on the request is authenticated by its session, which now acts as the Login As user, as a new
+        // request from the browser would be: no token, and no user cached on the request by the previous call
+        ((MockHeaderRequest) sessionRequest).setHeader("Authorization", null);
+        sessionRequest.removeAttribute(WebKeys.USER);
+        sessionRequest.removeAttribute(WebKeys.USER_ID);
+
+        final Response refused = resource.loginAs(sessionRequest, new MockHttpResponse(),
+                new LoginAsForm.Builder().userId(loginAsHolder.getUserId()).build());
+
+        assertEquals(Status.OK.getStatusCode(), refused.getStatus());
+        assertEquals(Map.of("loginAs", false), ((ResponseEntityView<?>) refused.getEntity()).getEntity());
+        assertEquals(loginAsHolder.getUserId(), sessionRequest.getSession().getAttribute(WebKeys.USER_ID));
+        assertEquals(admin.getUserId(), sessionRequest.getSession().getAttribute(WebKeys.PRINCIPAL_USER_ID));
+
+        final Response loggedOut = resource.logoutAs(sessionRequest, new MockHttpResponse());
+
+        assertEquals(Status.OK.getStatusCode(), loggedOut.getStatus());
+        assertEquals(admin.getUserId(), sessionRequest.getSession().getAttribute(WebKeys.USER_ID));
+    }
+
     @Test
     public void test_logoutAs_success() throws Exception {
         loginAs();
@@ -230,11 +405,155 @@ public class UserResourceIntegrationTest {
         assertNull(request.getSession().getAttribute(WebKeys.PRINCIPAL_USER_ID));
     }
 
+    /**
+     * Method to test: {@link UserResource#logoutAs}
+     * Given Scenario: An administrator logs in as another user, and the session reports an active
+     * Login As. The administrator then logs out as that user.
+     * ExpectedResult: The administrator is the session user again and the session no longer
+     * reports an active Login As.
+     */
+    @Test
+    public void test_logoutAs_afterLoginAs_restoresTheAdministrator() throws Exception {
+        loginAs();
+        final WebSessionContext sessionContext = WebSessionContext.getInstance(request);
+        assertTrue(APILocator.getLoginAsAPI().isLoginAsUser(sessionContext));
+        assertEquals(adminUser.getUserId(),
+                APILocator.getLoginAsAPI().getPrincipalUser(sessionContext).getUserId());
+
+        final Response resourceResponse = resource.logoutAs(request, response);
+
+        assertEquals(Status.OK.getStatusCode(), resourceResponse.getStatus());
+        assertEquals(adminUser.getUserId(), request.getSession().getAttribute(WebKeys.USER_ID));
+        assertFalse(APILocator.getLoginAsAPI().isLoginAsUser(sessionContext));
+    }
+
+    /**
+     * Method to test: {@link UserResource#logoutAs}
+     * Given Scenario: A back-end user who never used Login As has a session that holds a
+     * PRINCIPAL_USER_ID attribute naming the administrator, written directly to the session.
+     * The user calls Logout As.
+     * ExpectedResult: Logout As answers 400 because no Login As is active, and the session user
+     * stays the back-end user.
+     */
+    @Test
+    public void test_logoutAs_withoutLoginAs_keepsTheCurrentUser() throws Exception {
+        final User publisher = TestUserUtils.getPublisher(host);
+        usersToClean.add(publisher);
+        final HttpServletRequest publisherRequest =
+                mockRequestAs(publisher.getEmailAddress(), publisher.getFirstName());
+        publisherRequest.getSession().setAttribute(WebKeys.USER_ID, publisher.getUserId());
+        publisherRequest.getSession().setAttribute(WebKeys.PRINCIPAL_USER_ID, adminUser.getUserId());
+
+        final Response resourceResponse = resource.logoutAs(publisherRequest, new MockHttpResponse());
+
+        assertEquals(Status.BAD_REQUEST.getStatusCode(), resourceResponse.getStatus());
+        assertEquals(publisher.getUserId(), publisherRequest.getSession().getAttribute(WebKeys.USER_ID));
+    }
+
+    /**
+     * Method to test: {@link UserResource#loginAs}
+     * Given Scenario: an administrator logs in as an active back-end user.
+     * ExpectedResult: the session resolves to the impersonated user on the following requests
+     * and still records the administrator as the principal.
+     */
+    @Test
+    public void test_loginAs_activeUser_sessionResolvesToTheImpersonatedUser() throws Exception {
+        loginAs();
+        final HttpSession session = request.getSession();
+
+        final User resolved = PortalUtil.getUser(session);
+
+        assertNotNull("the Login As session must resolve to a user", resolved);
+        assertEquals(user.getUserId(), resolved.getUserId());
+        assertEquals(adminUser.getUserId(), session.getAttribute(WebKeys.PRINCIPAL_USER_ID));
+        assertTrue(APILocator.getLoginAsAPI().isLoginAsUser(WebSessionContext.getInstance(request)));
+    }
+
+    /**
+     * Method to test: {@link UserResource#loginAs}
+     * Given Scenario: an administrator logs in as a back-end user, who is then made inactive.
+     * ExpectedResult: the session no longer resolves to a user, and the user id, the principal
+     * and the Login As record are gone from it.
+     */
+    @Test
+    public void test_loginAs_impersonatedUserMadeInactive_signsTheSessionOut() throws Exception {
+        final String password = "loginAsPwd" + System.currentTimeMillis();
+        final User admin = newLoginAsUser(password, true);
+        final User impersonated = newImpersonableUser();
+        final HttpServletRequest adminRequest = loginAs(admin, password, impersonated);
+        final HttpSession session = adminRequest.getSession();
+        assertEquals(impersonated.getUserId(), PortalUtil.getUser(session).getUserId());
+
+        final User toSave = (User) APILocator.getUserAPI().loadUserById(impersonated.getUserId()).clone();
+        toSave.setActive(false);
+        APILocator.getUserAPI().save(toSave, APILocator.systemUser(), false);
+
+        assertNull("a session whose impersonated user was made inactive has no user", PortalUtil.getUser(session));
+        assertNull(session.getAttribute(WebKeys.USER_ID));
+        assertNull(session.getAttribute(WebKeys.PRINCIPAL_USER_ID));
+        assertFalse(APILocator.getLoginAsAPI().isLoginAsUser(WebSessionContext.getInstance(adminRequest)));
+    }
+
+    /**
+     * Method to test: {@link UserResource#loginAs}
+     * Given Scenario: an administrator logs in as a back-end user, and the administrator is then
+     * made inactive.
+     * ExpectedResult: the session no longer resolves to a user, and the user id and the principal
+     * are gone from it.
+     */
+    @Test
+    public void test_loginAs_administratorMadeInactive_signsTheSessionOut() throws Exception {
+        final String password = "loginAsPwd" + System.currentTimeMillis();
+        final User admin = newLoginAsUser(password, true);
+        final User impersonated = newImpersonableUser();
+        final HttpServletRequest adminRequest = loginAs(admin, password, impersonated);
+        final HttpSession session = adminRequest.getSession();
+        assertEquals(impersonated.getUserId(), PortalUtil.getUser(session).getUserId());
+
+        final User toSave = (User) APILocator.getUserAPI().loadUserById(admin.getUserId()).clone();
+        toSave.setActive(false);
+        APILocator.getUserAPI().save(toSave, APILocator.systemUser(), false);
+
+        assertNull("a session whose administrator was made inactive has no user", PortalUtil.getUser(session));
+        assertNull(session.getAttribute(WebKeys.USER_ID));
+        assertNull(session.getAttribute(WebKeys.PRINCIPAL_USER_ID));
+    }
+
+    /**
+     * A back-end user that Login As accepts as a target: it holds a layout and may read the test
+     * site, as Login As requires. Removed after the class.
+     */
+    private static User newImpersonableUser() throws Exception {
+        final User impersonated = new UserDataGen()
+                .roles(APILocator.getRoleAPI().loadBackEndUserRole()).nextPersisted();
+        usersToClean.add(impersonated);
+        final Role userRole = APILocator.getRoleAPI().getUserRole(impersonated);
+        APILocator.getRoleAPI().addLayoutToRole(APILocator.getLayoutAPI().findAllLayouts().get(0), userRole);
+        APILocator.getPermissionAPI().save(new Permission(host.getPermissionId(), userRole.getId(),
+                PermissionAPI.PERMISSION_READ, true), host, adminUser, false);
+        return impersonated;
+    }
+
+    /**
+     * Logs the given administrator in as the given user through the endpoint and returns the
+     * administrator's request, whose session now holds the Login As.
+     */
+    private static HttpServletRequest loginAs(final User admin, final String password, final User impersonated)
+            throws Exception {
+        final HttpServletRequest adminRequest = mockRequestAs(admin.getEmailAddress(), password);
+        final Response result = resource.loginAs(adminRequest, new MockHttpResponse(),
+                new LoginAsForm.Builder().userId(impersonated.getUserId()).build());
+        assertEquals(Status.OK.getStatusCode(), result.getStatus());
+        assertEquals(impersonated.getUserId(), adminRequest.getSession().getAttribute(WebKeys.USER_ID));
+        assertEquals(admin.getUserId(), adminRequest.getSession().getAttribute(WebKeys.PRINCIPAL_USER_ID));
+        return adminRequest;
+    }
+
     @SuppressWarnings("unchecked")
     private List<String> filterUserIdsByRoleKeys(final String filter, final List<String> roleKeys)
             throws Exception {
         final Response resourceResponse = resource.filter(mockRequest(), response, filter, 0, 40,
-                null, "ASC", false, false, null, 0, roleKeys, null, false);
+                null, "ASC", false, false, null, 0, roleKeys, null, false, null);
         assertEquals(Status.OK.getStatusCode(), resourceResponse.getStatus());
         final List<Map<String, Object>> userMaps = (List<Map<String, Object>>)
                 ((ResponseEntityView<Object>) resourceResponse.getEntity()).getEntity();
@@ -308,7 +627,7 @@ public class UserResourceIntegrationTest {
         usersToClean.add(notGranted);
 
         final List<String> userIds = items(resource.filter(mockRequest(), response, unique, 0, 40, null, "ASC",
-                false, false, null, 0, null, List.of(keyless.getId()), false))
+                false, false, null, 0, null, List.of(keyless.getId()), false, null))
                 .stream().map(item -> item.get("userId").toString()).collect(Collectors.toList());
         assertTrue("granted user must be returned", userIds.contains(granted.getUserId()));
         assertFalse("user without the role must not be returned", userIds.contains(notGranted.getUserId()));
@@ -345,7 +664,7 @@ public class UserResourceIntegrationTest {
             try {
                 resource.filter(mockRequestAs(caller.getEmailAddress(), password), response,
                         null, 1, 40, null, "ASC", false, false, null, 0,
-                        entry.getValue()[0], entry.getValue()[1], false);
+                        entry.getValue()[0], entry.getValue()[1], false, null);
                 fail("filtering by [" + entry.getKey() + "] must answer 403 without the Roles+Users privilege");
             } catch (final ForbiddenException e) {
                 // expected
@@ -387,7 +706,7 @@ public class UserResourceIntegrationTest {
                 pair(List.of(Role.CMS_ADMINISTRATOR_ROLE), null), pair(null, List.of(cmsAdminRoleId)));
         for (final List<String>[] filter : filters) {
             final Response allowed = resource.filter(mockRequestAs(caller.getEmailAddress(), password), response,
-                    null, 1, 100, null, "ASC", false, false, null, 0, filter[0], filter[1], false);
+                    null, 1, 100, null, "ASC", false, false, null, 0, filter[0], filter[1], false, null);
             assertEquals(Status.OK.getStatusCode(), allowed.getStatus());
             final Map<String, Object> admin = itemFor(items(allowed), adminUser.getUserId());
             assertEquals("a Roles+Users portlet user keeps the admin flag", Boolean.TRUE, admin.get("admin"));
@@ -431,7 +750,7 @@ public class UserResourceIntegrationTest {
                             && layoutAPI.doesUserHaveAccessToPortlet(PortletID.USERS.toString(), caller));
 
             final Response allowed = resource.filter(mockRequestAs(caller.getEmailAddress(), password), response,
-                    null, 1, 40, null, "ASC", false, false, null, 0, null, null, false);
+                    null, 1, 40, null, "ASC", false, false, null, 0, null, null, false, null);
             assertEquals("a " + portlet + "-only caller must still list users without a role filter",
                     Status.OK.getStatusCode(), allowed.getStatus());
 
@@ -442,7 +761,7 @@ public class UserResourceIntegrationTest {
                 try {
                     resource.filter(mockRequestAs(caller.getEmailAddress(), password), response,
                             null, 1, 40, null, "ASC", false, false, null, 0,
-                            entry.getValue()[0], entry.getValue()[1], false);
+                            entry.getValue()[0], entry.getValue()[1], false, null);
                     fail("filtering by [" + entry.getKey() + "] must answer 403 for a " + portlet + "-only caller");
                 } catch (final ForbiddenException e) {
                     // expected
@@ -450,7 +769,7 @@ public class UserResourceIntegrationTest {
             }
             try {
                 resource.filter(mockRequestAs(caller.getEmailAddress(), password), response,
-                        null, 1, 40, null, "ASC", false, false, null, 0, null, null, true);
+                        null, 1, 40, null, "ASC", false, false, null, 0, null, null, true, null);
                 fail("includeRoles=true must answer 403 for a " + portlet + "-only caller");
             } catch (final ForbiddenException e) {
                 // expected
@@ -497,7 +816,7 @@ public class UserResourceIntegrationTest {
         final String query = "admin";
 
         final Response adminResponse = resource.filter(mockRequest(), response,
-                query, 1, 100, null, "ASC", false, false, null, 0, null, null, false);
+                query, 1, 100, null, "ASC", false, false, null, 0, null, null, false, null);
         final List<Map<String, Object>> adminItems = items(adminResponse);
         assertEquals("an administrator must still get the admin flag",
                 Boolean.FALSE, itemFor(adminItems, caller.getUserId()).get("admin"));
@@ -505,7 +824,7 @@ public class UserResourceIntegrationTest {
                 Boolean.TRUE, itemFor(adminItems, adminUser.getUserId()).get("admin"));
 
         final Response plainResponse = resource.filter(mockRequestAs(caller.getEmailAddress(), password), response,
-                query, 1, 100, null, "ASC", false, false, null, 0, null, null, false);
+                query, 1, 100, null, "ASC", false, false, null, 0, null, null, false, null);
         final List<Map<String, Object>> plainItems = items(plainResponse);
         for (final String userId : List.of(caller.getUserId(), adminUser.getUserId())) {
             assertFalse("a non role-administrator must not get the admin flag",
@@ -676,7 +995,7 @@ public class UserResourceIntegrationTest {
                 .firstName("RoleIds")
                 .lastName("Create" + uniq())
                 .email("roleids-" + uniq() + "@dotcms.com")
-                .password("Passw0rd!".toCharArray())
+                .password("Passw0rd!-Neutral26".toCharArray())
                 .active(true);
     }
 
@@ -806,7 +1125,380 @@ public class UserResourceIntegrationTest {
     private Response filter(final String query, final int page, final int perPage,
                             final List<String> roleKeys, final boolean includeRoles) throws Exception {
         return resource.filter(mockRequest(), response, query, page, perPage, null, "ASC",
-                false, false, null, 0, roleKeys, null, includeRoles);
+                false, false, null, 0, roleKeys, null, includeRoles, null);
+    }
+
+    /**
+     * Creates one active and one inactive back-end user sharing a unique first name, so a filter
+     * call can be narrowed to exactly these two. Both are removed after the class.
+     *
+     * @param prefix Unique first name shared by both users.
+     *
+     * @return The active user first, the inactive user second.
+     */
+    private static User[] activeAndInactiveUsers(final String prefix) {
+        final User active = new UserDataGen().firstName(prefix).active(true).nextPersisted();
+        final User inactive = new UserDataGen().firstName(prefix).active(false).nextPersisted();
+        usersToClean.add(active);
+        usersToClean.add(inactive);
+        return new User[] {active, inactive};
+    }
+
+    /**
+     * Calls the filter endpoint as the CMS Administrator, narrowed by name and by status.
+     *
+     * @param nameFilter Text the users' names must contain.
+     * @param status     The status query parameter, or {@code null} to leave it out.
+     *
+     * @return The endpoint response.
+     */
+    private Response filterByStatusAsAdmin(final String nameFilter, final String status) throws Exception {
+        return resource.filter(mockRequest(), response, nameFilter, 0, 40, null, "ASC", false, false, null, 0,
+                null, null, false, status);
+    }
+
+    private static List<String> userIds(final Response resourceResponse) {
+        return items(resourceResponse).stream().map(item -> item.get("userId").toString())
+                .collect(Collectors.toList());
+    }
+
+    private static long totalEntries(final Response resourceResponse) {
+        return ((ResponseEntityView<?>) resourceResponse.getEntity()).getPagination().getTotalEntries();
+    }
+
+    /**
+     * Method to test: {@link UserResource#filter}
+     * Given Scenario: One active and one inactive user share a unique name. A CMS Administrator lists
+     * users by that name with {@code status=inactive}.
+     * ExpectedResult: Only the inactive user is returned and the pagination total is 1, so the total
+     * counts the filter and not the unfiltered set.
+     */
+    @Test
+    public void test_filter_byStatusInactive_returnsOnlyInactiveUsers() throws Exception {
+        final String prefix = "statusInactive" + uniq();
+        final User[] users = activeAndInactiveUsers(prefix);
+
+        final Response result = filterByStatusAsAdmin(prefix, "inactive");
+
+        assertEquals(List.of(users[1].getUserId()), userIds(result));
+        assertEquals(1, totalEntries(result));
+    }
+
+    /**
+     * Method to test: {@link UserResource#filter}
+     * Given Scenario: One active and one inactive user share a unique name. A CMS Administrator lists
+     * users by that name with {@code status=active}.
+     * ExpectedResult: Only the active user is returned and the pagination total is 1.
+     */
+    @Test
+    public void test_filter_byStatusActive_returnsOnlyActiveUsers() throws Exception {
+        final String prefix = "statusActive" + uniq();
+        final User[] users = activeAndInactiveUsers(prefix);
+
+        final Response result = filterByStatusAsAdmin(prefix, "active");
+
+        assertEquals(List.of(users[0].getUserId()), userIds(result));
+        assertEquals(1, totalEntries(result));
+    }
+
+    /**
+     * Method to test: {@link UserResource#filter}
+     * Given Scenario: Two active users and one inactive user share a unique name. A CMS Administrator
+     * lists users by that name with {@code status=active}, one per page, so the response has a next page.
+     * ExpectedResult: Every page URL in the {@code Link} header carries {@code status=active}, the
+     * parameter the endpoint reads, and none carries the internal {@code active} key: a client that
+     * follows the links keeps the status filter.
+     */
+    @Test
+    public void test_filter_byStatus_linkHeaderKeepsStatusParameter() throws Exception {
+        final String prefix = "statusLink" + uniq();
+        activeAndInactiveUsers(prefix);
+        usersToClean.add(new UserDataGen().firstName(prefix).active(true).nextPersisted());
+
+        final Response result = resource.filter(mockRequest(), response, prefix, 1, 1, null, "ASC", false, false,
+                null, 0, null, null, false, "active");
+
+        final String link = result.getHeaderString("Link");
+        assertNotNull("a paged response must carry a Link header", link);
+        assertTrue("next page link must exist: " + link, link.contains("rel=\"next\""));
+        for (final String entry : link.split(",")) {
+            assertTrue("every page URL must keep status=active: " + entry, entry.contains("status=active"));
+            assertFalse("no page URL may carry the internal active key: " + entry,
+                    entry.matches(".*[?&]active=.*"));
+        }
+    }
+
+    /**
+     * Method to test: {@link UserResource#filter}
+     * Given Scenario: One active and one inactive user share a unique name. A CMS Administrator lists
+     * users by that name with {@code status=INACTIVE} (upper case).
+     * ExpectedResult: Same result as the lower-case value: the value is case-insensitive.
+     */
+    @Test
+    public void test_filter_byStatusInactive_isCaseInsensitive() throws Exception {
+        final String prefix = "statusUpper" + uniq();
+        final User[] users = activeAndInactiveUsers(prefix);
+
+        final Response result = filterByStatusAsAdmin(prefix, "INACTIVE");
+
+        assertEquals(List.of(users[1].getUserId()), userIds(result));
+        assertEquals(1, totalEntries(result));
+    }
+
+    /**
+     * Method to test: {@link UserResource#filter}
+     * Given Scenario: A CMS Administrator sends a status value that is neither active nor inactive.
+     * ExpectedResult: The request is rejected with a {@link BadRequestException} (400) instead of being
+     * ignored.
+     */
+    @Test(expected = BadRequestException.class)
+    public void test_filter_byStatus_invalidValue_isBadRequest() throws Exception {
+        filterByStatusAsAdmin("statusInvalid" + uniq(), "foo");
+    }
+
+    /**
+     * Method to test: {@link UserResource#filter}
+     * Given Scenario: One active and one inactive user share a unique name. A CMS Administrator lists
+     * users by that name without a status, then with an empty status, then with a whitespace-only one.
+     * ExpectedResult: Both users are returned and the total is 2 each time: without a status the
+     * endpoint answers as it did before the parameter existed.
+     */
+    @Test
+    public void test_filter_withoutStatus_returnsActiveAndInactive() throws Exception {
+        final String prefix = "statusNone" + uniq();
+        final User[] users = activeAndInactiveUsers(prefix);
+
+        for (final String status : java.util.Arrays.asList(null, "", "   ")) {
+            final Response result = filterByStatusAsAdmin(prefix, status);
+            assertEquals("status [" + status + "]", Set.of(users[0].getUserId(), users[1].getUserId()),
+                    Set.copyOf(userIds(result)));
+            assertEquals("status [" + status + "]", 2, totalEntries(result));
+        }
+    }
+
+    /**
+     * Method to test: {@link UserResource#filter}
+     * Given Scenario: Three users share a unique name: inactive holding a role, inactive without it,
+     * and active holding it. A CMS Administrator lists users by that name, that role key and
+     * {@code status=inactive}.
+     * ExpectedResult: Only the inactive user holding the role is returned and the total is 1: the
+     * status is combined with the name and role filters, not applied instead of them.
+     */
+    @Test
+    public void test_filter_byStatusAndRoleKey_returnsIntersection() throws Exception {
+        final String prefix = "statusRole" + uniq();
+        final Role role = new RoleDataGen().key(prefix + "Key").nextPersisted();
+        rolesToClean.add(role);
+        final User inactiveWithRole = new UserDataGen().firstName(prefix).active(false).roles(role).nextPersisted();
+        final User inactiveWithoutRole = new UserDataGen().firstName(prefix).active(false).nextPersisted();
+        final User activeWithRole = new UserDataGen().firstName(prefix).active(true).roles(role).nextPersisted();
+        usersToClean.add(inactiveWithRole);
+        usersToClean.add(inactiveWithoutRole);
+        usersToClean.add(activeWithRole);
+
+        final Response result = resource.filter(mockRequest(), response, prefix, 0, 40, null, "ASC", false, false,
+                null, 0, List.of(role.getRoleKey()), null, false, "inactive");
+
+        assertEquals(List.of(inactiveWithRole.getUserId()), userIds(result));
+        assertEquals(1, totalEntries(result));
+    }
+
+    /**
+     * Method to test: {@link UserResource#filter}
+     * Given Scenario: One active and one inactive user share a unique name. A back-end user with the Users
+     * and Roles tools who is NOT a CMS Administrator lists users by that name with {@code status=inactive}.
+     * ExpectedResult: 200 with only the inactive user and a total of 1: anyone who can open the Users
+     * portlet may filter by status, since the list already shows them which accounts are inactive.
+     */
+    @Test
+    public void test_filter_byStatus_usersPortletUserNotAdmin_isAllowed() throws Exception {
+        final String prefix = "statusManager" + uniq();
+        final User[] users = activeAndInactiveUsers(prefix);
+        final User manager = newUserManager();
+
+        final Response result = resource.filter(requestAs(manager), response, prefix, 0, 40, null, "ASC", false,
+                false, null, 0, null, null, false, "inactive");
+
+        assertEquals(List.of(users[1].getUserId()), userIds(result));
+        assertEquals(1, totalEntries(result));
+    }
+
+    /**
+     * Method to test: {@link UserResource#filter}
+     * Given Scenario: A back-end user who is neither a CMS Administrator nor has the Users portlet lists
+     * users with {@code status=inactive}.
+     * ExpectedResult: {@link ForbiddenException} (403): such a caller only ever gets directory fields from
+     * this endpoint, so the status filter must not tell them which accounts are inactive.
+     */
+    @Test(expected = ForbiddenException.class)
+    public void test_filter_byStatus_withoutUsersPortlet_isForbidden() throws Exception {
+        final String suffix = uniq();
+        final String password = "pw" + suffix;
+        final User caller = plainBackendCaller("plainstatus" + suffix, password);
+        assertFalse("precondition: caller must not have the Users portlet",
+                APILocator.getLayoutAPI().doesUserHaveAccessToUsersPortlet(caller));
+
+        resource.filter(mockRequestAs(caller.getEmailAddress(), password), response, null, 0, 40, null, "ASC",
+                false, false, null, 0, null, null, false, "inactive");
+    }
+
+    /**
+     * Method to test: {@link UserResource#filter}
+     * Given Scenario: The same kind of caller, without the Users portlet, sends a status value that is not
+     * allowed.
+     * ExpectedResult: {@link ForbiddenException} (403), not a 400: authorization is checked before the
+     * value, so such a caller learns nothing about the parameter.
+     */
+    @Test(expected = ForbiddenException.class)
+    public void test_filter_byStatus_withoutUsersPortlet_invalidValue_isForbiddenNotBadRequest() throws Exception {
+        final String suffix = uniq();
+        final String password = "pw" + suffix;
+        final User caller = plainBackendCaller("plainstatusfoo" + suffix, password);
+
+        resource.filter(mockRequestAs(caller.getEmailAddress(), password), response, null, 0, 40, null, "ASC",
+                false, false, null, 0, null, null, false, "foo");
+    }
+
+    /**
+     * Method to test: {@link UserResource#filter}
+     * Given Scenario: One active and one inactive user share a unique name. A back-end user with the Users
+     * and Roles tools who is not a CMS Administrator lists users by that name without a status.
+     * ExpectedResult: 200 with both users and a total of 2: without a status the list is unfiltered, as
+     * before the parameter existed.
+     */
+    @Test
+    public void test_filter_withoutStatus_nonAdmin_returnsActiveAndInactive() throws Exception {
+        final String prefix = "statusManagerNone" + uniq();
+        final User[] users = activeAndInactiveUsers(prefix);
+        final User manager = newUserManager();
+
+        final Response result = resource.filter(requestAs(manager), response, prefix, 0, 40, null, "ASC", false,
+                false, null, 0, null, null, false, null);
+
+        assertEquals(Set.of(users[0].getUserId(), users[1].getUserId()), Set.copyOf(userIds(result)));
+        assertEquals(2, totalEntries(result));
+    }
+
+    /**
+     * Method to test: {@link UserResource#filter}
+     * Given Scenario: One active and one inactive user share a unique name. A back-end user who is not a
+     * CMS Administrator and whose only tool is the Users portlet (no Roles portlet) lists users by that
+     * name with {@code status=inactive}.
+     * ExpectedResult: 200 with only the inactive user: the Users portlet alone is enough.
+     */
+    @Test
+    public void test_filter_byStatus_usersPortletOnlyUser_isAllowed() throws Exception {
+        final String prefix = "statusUsersOnly" + uniq();
+        final User[] users = activeAndInactiveUsers(prefix);
+        final User caller = newToolsUser("users");
+
+        final Response result = resource.filter(requestAs(caller), response, prefix, 0, 40, null, "ASC", false,
+                false, null, 0, null, null, false, "inactive");
+
+        assertEquals(List.of(users[1].getUserId()), userIds(result));
+        assertEquals(1, totalEntries(result));
+    }
+
+    /**
+     * Method to test: {@link UserResource#filter}
+     * Given Scenario: A back-end user who is not a CMS Administrator and whose only tool is the Roles
+     * portlet (no Users portlet) lists users with {@code status=inactive}.
+     * ExpectedResult: {@link ForbiddenException} (403): the Roles portlet does not grant the status filter.
+     */
+    @Test(expected = ForbiddenException.class)
+    public void test_filter_byStatus_rolesPortletOnlyUser_isForbidden() throws Exception {
+        final User caller = newToolsUser("roles");
+
+        resource.filter(requestAs(caller), response, null, 0, 40, null, "ASC", false, false, null, 0,
+                null, null, false, "inactive");
+    }
+
+    /**
+     * Method to test: {@link UserResource#filter}
+     * Given Scenario: A CMS Administrator asks for users with a permission on an asset ({@code assetinode} and
+     * {@code permission}) and also sends {@code status=inactive}.
+     * ExpectedResult: {@link BadRequestException} (400): the asset-permission query cannot filter by status, so the
+     * combination is rejected instead of returning rows that ignore the status with a total that applies it.
+     */
+    @Test(expected = BadRequestException.class)
+    public void test_filter_byStatus_withAssetPermissionQuery_isBadRequest() throws Exception {
+        resource.filter(mockRequest(), response, null, 0, 40, null, "ASC", false, false,
+                "asset-" + uniq(), 1, null, null, false, "inactive");
+    }
+
+    /**
+     * Method to test: {@link UserResource#filter}
+     * Given Scenario: A CMS Administrator asks for users with a permission on an asset and also sends a
+     * {@code roleKey}.
+     * ExpectedResult: {@link BadRequestException} (400): the asset-permission query cannot filter by role either.
+     */
+    @Test(expected = BadRequestException.class)
+    public void test_filter_byRoleKey_withAssetPermissionQuery_isBadRequest() throws Exception {
+        resource.filter(mockRequest(), response, null, 0, 40, null, "ASC", false, false,
+                "asset-" + uniq(), 1, List.of(Role.DOTCMS_BACK_END_USER), null, false, null);
+    }
+
+    /**
+     * Method to test: {@link UserResource#filter}
+     * Given Scenario: A CMS Administrator asks for users with a permission on an asset and also sends a
+     * {@code roleId}.
+     * ExpectedResult: {@link BadRequestException} (400), as for {@code roleKey}.
+     */
+    @Test(expected = BadRequestException.class)
+    public void test_filter_byRoleId_withAssetPermissionQuery_isBadRequest() throws Exception {
+        final String backEndRoleId = APILocator.getRoleAPI().loadBackEndUserRole().getId();
+        resource.filter(mockRequest(), response, null, 0, 40, null, "ASC", false, false,
+                "asset-" + uniq(), 1, null, List.of(backEndRoleId), false, null);
+    }
+
+    /**
+     * Method to test: {@link UserResource#filter}
+     * Given Scenario: A CMS Administrator sends the literal text {@code status=null}.
+     * ExpectedResult: {@link BadRequestException} (400), like any other value that is neither active nor
+     * inactive, instead of being treated as an absent status.
+     */
+    @Test(expected = BadRequestException.class)
+    public void test_filter_byStatus_literalNull_isBadRequest() throws Exception {
+        filterByStatusAsAdmin("statusLiteralNull" + uniq(), "null");
+    }
+
+    /**
+     * Method to test: {@link UserResource#filter}
+     * Given Scenario: One active and one inactive user share a unique name. A CMS Administrator lists users
+     * by that name with {@code status=" inactive "} (padded with spaces).
+     * ExpectedResult: Same result as {@code inactive}: the value is trimmed.
+     */
+    @Test
+    public void test_filter_byStatus_paddedValue_isTrimmed() throws Exception {
+        final String prefix = "statusPadded" + uniq();
+        final User[] users = activeAndInactiveUsers(prefix);
+
+        final Response result = filterByStatusAsAdmin(prefix, " inactive ");
+
+        assertEquals(List.of(users[1].getUserId()), userIds(result));
+        assertEquals(1, totalEntries(result));
+    }
+
+    /**
+     * Method to test: {@link UserResource#filter}
+     * Given Scenario: One active user and one user whose {@code active_} column is NULL share a unique name
+     * (dotCMS always writes the column, but imported data may not). The NULL user loads as inactive, so the
+     * list shows it with the Inactive badge. A CMS Administrator lists users by that name with
+     * {@code status=inactive}, then with {@code status=active}.
+     * ExpectedResult: The NULL user is returned for {@code inactive} and not for {@code active}, so the two
+     * statuses add up to the unfiltered list.
+     */
+    @Test
+    public void test_filter_byStatus_nullActiveColumn_countsAsInactive() throws Exception {
+        final String prefix = "statusNullCol" + uniq();
+        final User[] users = activeAndInactiveUsers(prefix);
+        final User nullActive = users[1];
+        new DotConnect().setSQL("update user_ set active_ = null where userid = ?")
+                .addParam(nullActive.getUserId()).loadResult();
+        CacheLocator.getUserCache().remove(nullActive.getUserId());
+
+        assertEquals(List.of(nullActive.getUserId()), userIds(filterByStatusAsAdmin(prefix, "inactive")));
+        assertEquals(List.of(users[0].getUserId()), userIds(filterByStatusAsAdmin(prefix, "active")));
     }
 
     @SuppressWarnings("unchecked")
@@ -983,14 +1675,14 @@ public class UserResourceIntegrationTest {
                         && layoutAPI.doesUserHaveAccessToPortlet(PortletID.USERS.toString(), caller));
 
         final Response allowed = resource.filter(mockRequestAs(caller.getEmailAddress(), password), response,
-                caller.getUserId(), 1, 40, null, "ASC", false, false, null, 0, null, null, false);
+                caller.getUserId(), 1, 40, null, "ASC", false, false, null, 0, null, null, false, null);
         assertEquals("default path must keep working for any back-end user",
                 Status.OK.getStatusCode(), allowed.getStatus());
         assertFalse(itemFor(items(allowed), caller.getUserId()).containsKey("roles"));
 
         try {
             resource.filter(mockRequestAs(caller.getEmailAddress(), password), response,
-                    caller.getUserId(), 1, 40, null, "ASC", false, false, null, 0, null, null, true);
+                    caller.getUserId(), 1, 40, null, "ASC", false, false, null, 0, null, null, true, null);
             fail("includeRoles=true must be forbidden for a non role-administrator");
         } catch (final ForbiddenException e) {
             // expected
@@ -1021,6 +1713,118 @@ public class UserResourceIntegrationTest {
 
         assertTrue("a root role merely named 'User...' must be listed", ids.contains(userManagers.getId()));
         assertFalse("the personal role must still be excluded", ids.contains(personal.getId()));
+    }
+
+    // ==================== GET /v1/users/filter — profile fields per caller ====================
+
+    /** Keys every caller gets for each listed user: enough to identify and display the user. */
+    private static final Set<String> DIRECTORY_KEYS = Set.of("userId", "id", "firstName", "lastName",
+            "fullName", "name", "emailAddress", "emailaddress", "gravitar", "type");
+
+    /** Keys of the full profile that only Users-portlet holders and CMS Administrators get. */
+    private static final Set<String> FULL_PROFILE_ONLY_KEYS = Set.of("lastLoginIP", "lastLoginDate",
+            "failedLoginAttempts", "admin", "passwordExpired", "passwordReset", "passwordExpirationDate",
+            "hasConsoleAccess", "active", "backendUser", "frontendUser", "additionalInfo", "createDate",
+            "modificationDate");
+
+    /** A persisted back-end user holding the given extra roles, registered for cleanup. */
+    private static User backendUser(final String tag, final String password, final Role... extraRoles)
+            throws Exception {
+        final Role[] roles = new Role[extraRoles.length + 1];
+        System.arraycopy(extraRoles, 0, roles, 0, extraRoles.length);
+        roles[extraRoles.length] = TestUserUtils.getBackendRole();
+        final User created = new UserDataGen().firstName("Profile").lastName(tag)
+                .emailAddress(tag + "@dotcms.com").password(password).roles(roles).nextPersisted();
+        usersToClean.add(created);
+        return created;
+    }
+
+    /** A persisted role whose layout grants the given portlet, registered for cleanup. */
+    private static Role roleWithPortlet(final String tag, final PortletID portlet) throws Exception {
+        final Role role = new RoleDataGen().key(tag).nextPersisted();
+        rolesToClean.add(role);
+        final Layout layout = new LayoutDataGen().name("Layout " + tag).portletIds(portlet.toString())
+                .nextPersisted();
+        layoutsToClean.add(layout);
+        APILocator.getRoleAPI().addLayoutToRole(layout, role);
+        return role;
+    }
+
+    /**
+     * Method to test: {@link UserResource#filter}
+     * Given Scenario: A back-end user who is not a CMS Administrator and has no access to the Users portlet
+     * lists users.
+     * Expected Result: The call succeeds (200) and every item carries only the directory fields -- id, names,
+     * email and gravatar -- none of the account-state fields such as last login, failed attempts or flags.
+     */
+    @Test
+    public void test_filter_withoutUsersPortlet_itemsCarryDirectoryFieldsOnly() throws Exception {
+        final String suffix = uniq();
+        final String password = "pw" + suffix;
+        final Role plain = new RoleDataGen().key("nousersportlet" + suffix).nextPersisted();
+        rolesToClean.add(plain);
+        final User caller = backendUser("nousersportlet" + suffix, password, plain);
+        assertFalse("precondition: caller must not be an admin", caller.isAdmin());
+        assertFalse("precondition: caller must lack Users portlet access",
+                APILocator.getLayoutAPI().doesUserHaveAccessToPortlet(PortletID.USERS.toString(), caller));
+
+        final List<Map<String, Object>> page = items(resource.filter(
+                mockRequestAs(caller.getEmailAddress(), password), response,
+                "", 1, 100, null, "ASC", false, false, null, 0, null, null, false, null));
+        assertFalse("the list must not be empty", page.isEmpty());
+
+        final Map<String, Object> adminItem = itemFor(page, adminUser.getUserId());
+        assertEquals(adminUser.getEmailAddress(), adminItem.get("emailAddress"));
+        assertEquals(adminUser.getFullName(), adminItem.get("fullName"));
+        for (final Map<String, Object> item : page) {
+            assertTrue("item " + item.get("userId") + " must carry every directory key: " + item.keySet(),
+                    item.keySet().containsAll(DIRECTORY_KEYS));
+            for (final String key : FULL_PROFILE_ONLY_KEYS) {
+                assertFalse("item " + item.get("userId") + " must not carry '" + key + "'", item.containsKey(key));
+            }
+        }
+    }
+
+    /**
+     * Method to test: {@link UserResource#filter}
+     * Given Scenario: A back-end user who is not a CMS Administrator but has access to the Users portlet lists
+     * users, and so does a CMS Administrator.
+     * Expected Result: Both receive the full profile of each user, including the account-state fields the
+     * Users portlet displays.
+     */
+    @Test
+    public void test_filter_usersPortletHolderAndAdmin_itemsCarryFullProfile() throws Exception {
+        final String suffix = uniq();
+        final String password = "pw" + suffix;
+        final Role usersPortlet = roleWithPortlet("usersportlet" + suffix, PortletID.USERS);
+        final User caller = backendUser("usersportlet" + suffix, password, usersPortlet);
+        assertFalse("precondition: caller must not be an admin", caller.isAdmin());
+        assertTrue("precondition: caller must have Users portlet access",
+                APILocator.getLayoutAPI().doesUserHaveAccessToPortlet(PortletID.USERS.toString(), caller));
+
+        final Map<String, Object> asPortletHolder = itemFor(items(resource.filter(
+                mockRequestAs(caller.getEmailAddress(), password), response,
+                adminUser.getUserId(), 1, 40, null, "ASC", false, false, null, 0, null, null, false, null)),
+                adminUser.getUserId());
+        final Map<String, Object> asAdmin = itemFor(items(resource.filter(
+                mockRequest(), response,
+                adminUser.getUserId(), 1, 40, null, "ASC", false, false, null, 0, null, null, false, null)),
+                adminUser.getUserId());
+
+        // The account-state fields (minus the admin flag) go to any full-profile caller: the Users-portlet
+        // holder and the administrator alike. The admin flag itself is gated separately on Role-administrator
+        // access (CMS Administrator, or Roles+Users portlets), so a Users-portlet-only holder does not get it.
+        final Set<String> accountStateSansAdmin = new HashSet<>(FULL_PROFILE_ONLY_KEYS);
+        accountStateSansAdmin.remove("admin");
+        for (final Map<String, Object> item : List.of(asPortletHolder, asAdmin)) {
+            assertTrue("full profile must carry every directory key: " + item.keySet(),
+                    item.keySet().containsAll(DIRECTORY_KEYS));
+            assertTrue("full profile must carry every account-state key: " + item.keySet(),
+                    item.keySet().containsAll(accountStateSansAdmin));
+        }
+        assertFalse("a Users-portlet-only holder is not a Role administrator, so it gets no admin flag",
+                asPortletHolder.containsKey("admin"));
+        assertEquals("the administrator keeps the admin flag", Boolean.TRUE, asAdmin.get("admin"));
     }
 
     // ==================== GET /v1/users/filter — orderby / direction (#37458) ====================
@@ -1074,7 +1878,7 @@ public class UserResourceIntegrationTest {
     private List<Map<String, Object>> sorted(final String prefix, final String orderBy, final String direction)
             throws Exception {
         return items(resource.filter(mockRequest(), response, prefix, 0, 100, orderBy, direction,
-                false, false, null, 0, null, null, false));
+                false, false, null, 0, null, null, false, null));
     }
 
     /** One field of every item, in response order; {@link Date} values are reduced to epoch millis. */
@@ -1223,6 +2027,7 @@ public class UserResourceIntegrationTest {
         final String suffix = uniq();
         final com.dotmarketing.business.Layout layout = new com.dotcms.datagen.LayoutDataGen()
                 .name("Users and Roles " + suffix).portletIds("users", "roles").nextPersisted();
+        layoutsToClean.add(layout);
         final Role toolsRole = new RoleDataGen().layout(layout).nextPersisted();
         rolesToClean.add(toolsRole);
 
@@ -1239,6 +2044,29 @@ public class UserResourceIntegrationTest {
                 layoutAPI.doesUserHaveAccessToPortlet(PortletID.USERS.toString(), manager)
                         && layoutAPI.doesUserHaveAccessToPortlet(PortletID.ROLES.toString(), manager));
         return manager;
+    }
+
+    /**
+     * Creates a back-end user who is not a CMS Administrator and whose only tools are the given portlets,
+     * with the password {@link #requestAs(User)} signs in with. Registered for cleanup.
+     *
+     * @param portletIds The portlets of the user's only layout, e.g. {@code "users"}.
+     *
+     * @return The persisted user.
+     */
+    private static User newToolsUser(final String... portletIds) throws Exception {
+        final String suffix = uniq();
+        final com.dotmarketing.business.Layout layout = new com.dotcms.datagen.LayoutDataGen()
+                .name("Tools " + String.join("+", portletIds) + " " + suffix).portletIds(portletIds).nextPersisted();
+        layoutsToClean.add(layout);
+        final Role toolsRole = new RoleDataGen().layout(layout).nextPersisted();
+        rolesToClean.add(toolsRole);
+        final User user = new UserDataGen().firstName("Tools").lastName("User" + suffix)
+                .emailAddress("toolsuser" + suffix + "@dotcms.com").password(USER_MANAGER_PASSWORD)
+                .roles(TestUserUtils.getBackendRole(), toolsRole).nextPersisted();
+        usersToClean.add(user);
+        assertFalse("precondition: the caller must not be a CMS Administrator", user.isAdmin());
+        return user;
     }
 
     private static HttpServletRequest requestAs(final User user) {
@@ -1508,5 +2336,319 @@ public class UserResourceIntegrationTest {
 
         assertThrows(com.dotmarketing.business.NoSuchUserException.class,
                 () -> APILocator.getUserAPI().loadUserById(newUserId));
+    }
+
+    // ==================== POST/PUT /v1/users — active status (#38730) ====================
+
+    /** Builds a back-end user with a known password, registered for cleanup. */
+    private static User newPlainBackendUser() throws DotDataException {
+        final String suffix = uniq();
+        final User plain = new UserDataGen().firstName("Plain").lastName("User" + suffix)
+                .emailAddress("plainuser" + suffix + "@dotcms.com").password(USER_MANAGER_PASSWORD)
+                .roles(TestUserUtils.getBackendRole()).nextPersisted();
+        usersToClean.add(plain);
+        return plain;
+    }
+
+    /** Sets the given user's male flag straight through the API, bypassing the resource under test. */
+    private static void setMaleDirectly(final User user) throws Exception {
+        final User toSave = (User) APILocator.getUserAPI().loadUserById(user.getUserId()).clone();
+        toSave.setMale(true);
+        APILocator.getUserAPI().save(toSave, APILocator.systemUser(), false);
+    }
+
+    /** Makes the given user inactive straight through the API, bypassing the resource under test. */
+    private static void deactivateDirectly(final User user) throws Exception {
+        final User toSave = (User) APILocator.getUserAPI().loadUserById(user.getUserId()).clone();
+        toSave.setActive(false);
+        APILocator.getUserAPI().save(toSave, APILocator.systemUser(), false);
+    }
+
+    /**
+     * Method to test: {@link UserResource#update(HttpServletRequest, HttpServletResponse, UserForm)}
+     * Given Scenario: A CMS Administrator updates an active user with {@code active = false}.
+     * Expected Result: 200; the stored user is inactive and its login token id was replaced, which
+     * is what ends the user's sessions (see {@code UserAPIImpl#deactivates}).
+     */
+    @Test
+    public void test_update_activeFalse_deactivatesTheUser() throws Exception {
+        final User target = newPlainBackendUser();
+        assertTrue("precondition: the user must start active", target.isActive());
+        final String tokenIdBefore = APILocator.getUserAPI().loadUserById(target.getUserId())
+                .getRememberMeToken();
+
+        final Response resourceResponse = resource.update(mockRequest(), response,
+                updateFormFor(target).active(false).build());
+
+        assertEquals(Status.OK.getStatusCode(), resourceResponse.getStatus());
+        final User stored = APILocator.getUserAPI().loadUserById(target.getUserId());
+        assertFalse("the user must be inactive", stored.isActive());
+        assertNotEquals("deactivating must replace the login token id", tokenIdBefore,
+                stored.getRememberMeToken());
+    }
+
+    /**
+     * Method to test: {@link UserResource#update(HttpServletRequest, HttpServletResponse, UserForm)}
+     * Given Scenario: A CMS Administrator updates an inactive user with {@code active = true}.
+     * Expected Result: 200; the stored user is active again.
+     */
+    @Test
+    public void test_update_activeTrue_reactivatesTheUser() throws Exception {
+        final User target = newPlainBackendUser();
+        deactivateDirectly(target);
+        assertFalse("precondition: the user must start inactive",
+                APILocator.getUserAPI().loadUserById(target.getUserId()).isActive());
+
+        final Response resourceResponse = resource.update(mockRequest(), response,
+                updateFormFor(target).active(true).build());
+
+        assertEquals(Status.OK.getStatusCode(), resourceResponse.getStatus());
+        assertTrue("the user must be active again",
+                APILocator.getUserAPI().loadUserById(target.getUserId()).isActive());
+    }
+
+    /**
+     * Method to test: {@link UserResource#update(HttpServletRequest, HttpServletResponse, UserForm)}
+     * Given Scenario: A CMS Administrator updates an inactive user with a payload that carries no
+     * {@code active} field at all — what every client written before the field was honoured sends.
+     * Expected Result: 200; the user stays inactive. An absent field must never be read as
+     * "deactivate", which is what a primitive boolean would do.
+     */
+    @Test
+    public void test_update_activeAbsent_leavesTheStatusUntouched() throws Exception {
+        final User target = newPlainBackendUser();
+        deactivateDirectly(target);
+
+        final Response resourceResponse = resource.update(mockRequest(), response,
+                updateFormFor(target).firstName("Renamed").build());
+
+        assertEquals(Status.OK.getStatusCode(), resourceResponse.getStatus());
+        final User stored = APILocator.getUserAPI().loadUserById(target.getUserId());
+        assertFalse("an absent active field must not reactivate the user", stored.isActive());
+        assertEquals("the rest of the payload must still be applied", "Renamed", stored.getFirstName());
+    }
+
+    /**
+     * Method to test: {@link UserResource#update(HttpServletRequest, HttpServletResponse, UserForm)}
+     * Given Scenario: A CMS Administrator updates an active user with a payload that carries no
+     * {@code active} field.
+     * Expected Result: 200; the user stays active and keeps its login token id, so an ordinary
+     * profile edit does not sign the user out.
+     */
+    @Test
+    public void test_update_activeAbsent_keepsAnActiveUserActive() throws Exception {
+        final User target = newPlainBackendUser();
+        final String tokenIdBefore = APILocator.getUserAPI().loadUserById(target.getUserId())
+                .getRememberMeToken();
+
+        final Response resourceResponse = resource.update(mockRequest(), response,
+                updateFormFor(target).firstName("Renamed").build());
+
+        assertEquals(Status.OK.getStatusCode(), resourceResponse.getStatus());
+        final User stored = APILocator.getUserAPI().loadUserById(target.getUserId());
+        assertTrue("an absent active field must not deactivate the user", stored.isActive());
+        assertEquals("a profile edit must keep the login token id", tokenIdBefore,
+                stored.getRememberMeToken());
+    }
+
+    // Not covered here: a Role administrator who is not a CMS Administrator changing ANOTHER
+    // user's status. That needs EDIT on the target's UserProxy, and an individual permission on a
+    // UserProxy cannot be stored at all today — UserProxy#getPermissionId returns "user:" + a
+    // 36-character user id, 41 characters in all, while permission_reference.asset_id is
+    // varchar(36), so PermissionBitFactoryImpl#upsertPermissionReferences fails with "value too
+    // long for type character varying(36)". Status changes by a CMS Administrator and the refusals
+    // below cover the behaviour this change introduces; the permission gate itself is unchanged.
+
+    /**
+     * Method to test: {@link UserResource#update(HttpServletRequest, HttpServletResponse, UserForm)}
+     * Given Scenario: A user with the Users and Roles tools sends {@code active = false} for their
+     * own account. Deactivating takes the caller's own login tokens and session away, and on an
+     * instance with a single administrator nobody would be left who could undo it, which is why
+     * the legacy Users portlet refuses it in {@code UserAjax#saveUserAdditionalInfo}.
+     * Expected Result: 400; the account is still active and nothing else in the payload was applied.
+     */
+    @Test
+    public void test_update_selfDeactivation_isRefused() throws Exception {
+        final User manager = newUserManager();
+
+        assertThrows(BadRequestException.class, () -> resource.update(requestAs(manager), response,
+                updateFormFor(manager).firstName("Renamed").active(false).build()));
+
+        final User stored = APILocator.getUserAPI().loadUserById(manager.getUserId());
+        assertTrue("the caller must still be active", stored.isActive());
+        assertNotEquals("the refused request must not have applied the rest of the payload",
+                "Renamed", stored.getFirstName());
+    }
+
+    /**
+     * Method to test: {@link UserResource#update(HttpServletRequest, HttpServletResponse, UserForm)}
+     * Given Scenario: A CMS Administrator sends {@code active = false} for their own account.
+     * Expected Result: 400; being a CMS Administrator does not buy an exception to the refusal.
+     */
+    @Test
+    public void test_update_adminSelfDeactivation_isRefused() throws Exception {
+        assertThrows(BadRequestException.class, () -> resource.update(mockRequest(), response,
+                updateFormFor(adminUser).active(false).build()));
+
+        assertTrue("the administrator must still be active",
+                APILocator.getUserAPI().loadUserById(adminUser.getUserId()).isActive());
+    }
+
+    /**
+     * Method to test: {@link UserResource#deactivate(HttpServletRequest, HttpServletResponse, String)}
+     * Given Scenario: A CMS Administrator calls the deactivate endpoint on their own user id. The
+     * endpoint had the same gap the update endpoint had.
+     * Expected Result: 400; the administrator is still active.
+     */
+    @Test
+    public void test_deactivateEndpoint_self_isRefused() throws Exception {
+        assertThrows(BadRequestException.class,
+                () -> resource.deactivate(mockRequest(), response, adminUser.getUserId()));
+
+        assertTrue("the administrator must still be active",
+                APILocator.getUserAPI().loadUserById(adminUser.getUserId()).isActive());
+    }
+
+    /**
+     * Method to test: {@link UserResource#deactivate(HttpServletRequest, HttpServletResponse, String)}
+     * and {@link UserResource#active(HttpServletRequest, HttpServletResponse, String)}
+     * Given Scenario: A CMS Administrator deactivates and then reactivates another user. Guards the
+     * self-deactivation refusal against being written so broadly that it blocks the ordinary path.
+     * Expected Result: 200 each time, with the stored status following the call.
+     */
+    @Test
+    public void test_deactivateEndpoint_otherUser_stillWorks() throws Exception {
+        final User target = newPlainBackendUser();
+
+        assertEquals("the response must name the user that was deactivated", target.getUserId(),
+                resource.deactivate(mockRequest(), response, target.getUserId())
+                        .getEntity().get(UserResource.USER_ID));
+        assertFalse("the other user must be inactive",
+                APILocator.getUserAPI().loadUserById(target.getUserId()).isActive());
+
+        assertEquals("the response must name the user that was reactivated", target.getUserId(),
+                resource.active(mockRequest(), response, target.getUserId())
+                        .getEntity().get(UserResource.USER_ID));
+        assertTrue("the other user must be active again",
+                APILocator.getUserAPI().loadUserById(target.getUserId()).isActive());
+    }
+
+    /**
+     * Method to test: {@link UserResource#update(HttpServletRequest, HttpServletResponse, UserForm)}
+     * Given Scenario: A CMS Administrator updates a user whose {@code male} flag is set, with a
+     * payload that carries no {@code male} field — what the Users (Beta) portlet sends on every
+     * save.
+     * Expected Result: 200; the stored flag is untouched. A primitive read the omission as
+     * {@code false} and overwrote it on every save.
+     */
+    @Test
+    public void test_update_maleAbsent_leavesTheValueUntouched() throws Exception {
+        final User target = newPlainBackendUser();
+        setMaleDirectly(target);
+
+        final Response resourceResponse = resource.update(mockRequest(), response,
+                updateFormFor(target).firstName("Renamed").build());
+
+        assertEquals(Status.OK.getStatusCode(), resourceResponse.getStatus());
+        final User stored = APILocator.getUserAPI().loadUserById(target.getUserId());
+        assertTrue("an absent male field must not clear the stored value", stored.isMale());
+        assertEquals("the rest of the payload must still be applied", "Renamed", stored.getFirstName());
+    }
+
+    /**
+     * Method to test: {@link UserResource#update(HttpServletRequest, HttpServletResponse, UserForm)}
+     * Given Scenario: A CMS Administrator updates a user whose {@code male} flag is set, sending
+     * {@code male = false} explicitly.
+     * Expected Result: 200; the stored flag is cleared. An explicit value is still applied.
+     */
+    @Test
+    public void test_update_maleExplicit_appliesTheValue() throws Exception {
+        final User target = newPlainBackendUser();
+        setMaleDirectly(target);
+
+        final Response resourceResponse = resource.update(mockRequest(), response,
+                updateFormFor(target).male(false).build());
+
+        assertEquals(Status.OK.getStatusCode(), resourceResponse.getStatus());
+        assertFalse("an explicit male=false must be applied",
+                APILocator.getUserAPI().loadUserById(target.getUserId()).isMale());
+    }
+
+    /**
+     * Method to test: {@link UserResource#create(HttpServletRequest, HttpServletResponse, UserForm)}
+     * Given Scenario: A CMS Administrator creates a user with {@code active = false}.
+     * Expected Result: 200; the created user is inactive.
+     */
+    @Test
+    public void test_create_activeFalse_createsAnInactiveUser() throws Exception {
+        final String newUserId = "createdinactive-" + uniq();
+
+        final Response resourceResponse = resource.create(mockRequest(), response,
+                createFormFor(newUserId).active(false).build());
+
+        assertEquals(Status.OK.getStatusCode(), resourceResponse.getStatus());
+        final User created = APILocator.getUserAPI().loadUserById(newUserId);
+        usersToClean.add(created);
+        assertFalse("the created user must be inactive", created.isActive());
+    }
+
+    /**
+     * Method to test: {@link UserResource#create(HttpServletRequest, HttpServletResponse, UserForm)}
+     * Given Scenario: A CMS Administrator creates a user with a payload that carries no
+     * {@code active} field.
+     * Expected Result: 200; the created user is active, the status a new user has always had.
+     */
+    @Test
+    public void test_create_activeAbsent_createsAnActiveUser() throws Exception {
+        final String newUserId = "createnoflag-" + uniq();
+
+        final Response resourceResponse = resource.create(mockRequest(), response,
+                new UserForm.Builder().userId(newUserId).firstName("NoFlag")
+                        .lastName("Active" + uniq()).email("noflagactive-" + uniq() + "@dotcms.com")
+                        .password("Passw0rd!-Neutral26".toCharArray()).build());
+
+        assertEquals(Status.OK.getStatusCode(), resourceResponse.getStatus());
+        final User created = APILocator.getUserAPI().loadUserById(newUserId);
+        usersToClean.add(created);
+        assertTrue("a user created without the field must be active", created.isActive());
+    }
+
+    /**
+     * Method to test: {@link UserResource#create(HttpServletRequest, HttpServletResponse, UserForm)}
+     * Given Scenario: A CMS Administrator creates a user with a payload that carries no
+     * {@code male} field.
+     * Expected Result: 200; the created user is not male. Making the field nullable so that an
+     * update can leave the stored value alone must not change what a create without the field
+     * stores, and {@code UserAPI#createUser} seeds a new user with {@code true}.
+     */
+    @Test
+    public void test_create_maleAbsent_storesFalse() throws Exception {
+        final String newUserId = "createnomale-" + uniq();
+
+        final Response resourceResponse = resource.create(mockRequest(), response,
+                createFormFor(newUserId).build());
+
+        assertEquals(Status.OK.getStatusCode(), resourceResponse.getStatus());
+        final User created = APILocator.getUserAPI().loadUserById(newUserId);
+        usersToClean.add(created);
+        assertFalse("a user created without the male field must not be male", created.isMale());
+    }
+
+    /**
+     * Method to test: {@link UserResource#create(HttpServletRequest, HttpServletResponse, UserForm)}
+     * Given Scenario: A CMS Administrator creates a user sending {@code male = true}.
+     * Expected Result: 200; the created user is male. The field is still honoured on create.
+     */
+    @Test
+    public void test_create_maleExplicit_appliesTheValue() throws Exception {
+        final String newUserId = "createmale-" + uniq();
+
+        final Response resourceResponse = resource.create(mockRequest(), response,
+                createFormFor(newUserId).male(true).build());
+
+        assertEquals(Status.OK.getStatusCode(), resourceResponse.getStatus());
+        final User created = APILocator.getUserAPI().loadUserById(newUserId);
+        usersToClean.add(created);
+        assertTrue("an explicit male=true must be applied on create", created.isMale());
     }
 }

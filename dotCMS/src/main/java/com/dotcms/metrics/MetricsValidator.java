@@ -115,7 +115,7 @@ public class MetricsValidator {
             if (dynamicTagCount == 0) {
                 warnings.add("No dynamic environment tags found with prefix " + prefix + " - metrics may lack deployment context");
             } else {
-                Logger.debug(this, "Found " + dynamicTagCount + " dynamic environment tags");
+                Logger.debug(this, () -> "Found " + dynamicTagCount + " dynamic environment tags");
             }
         } else {
             Logger.debug(this, "Non-Kubernetes environment detected - dynamic tagging still available");

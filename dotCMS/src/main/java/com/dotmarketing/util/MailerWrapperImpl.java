@@ -1,5 +1,7 @@
 package com.dotmarketing.util;
 
+import javax.activation.DataSource;
+
 public class MailerWrapperImpl implements MailerWrapper {
     private final Mailer mailer;
 
@@ -25,6 +27,11 @@ public class MailerWrapperImpl implements MailerWrapper {
     @Override
     public void setHTMLBody(String body) {
         mailer.setHTMLBody(body);
+    }
+
+    @Override
+    public void setHTMLBody(final String body, final String contentId, final DataSource image) {
+        mailer.setHTMLBody(body, contentId, image);
     }
 
     @Override

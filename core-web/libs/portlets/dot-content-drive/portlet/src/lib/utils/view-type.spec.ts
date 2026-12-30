@@ -1,13 +1,6 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
-import {
-    browserStorage,
-    parseViewType,
-    readStoredViewType,
-    resolveViewType,
-    viewTypeStorageKey,
-    writeStoredViewType
-} from './view-type';
+import { parseViewType, resolveViewType, viewTypeScreen } from './view-type';
 
 describe('view type (#37930, US4)', () => {
     describe('parseViewType', () => {
@@ -80,69 +73,15 @@ describe('view type (#37930, US4)', () => {
         });
     });
 
-    describe('viewTypeStorageKey', () => {
+    describe('viewTypeScreen', () => {
         it('should keep one remembered view per screen (US4 #4)', () => {
-            expect(viewTypeStorageKey('content-drive')).toBe(
-                'dotcms.content-drive.view-type.content-drive'
-            );
-            expect(viewTypeStorageKey('c_blogs')).toBe('dotcms.content-drive.view-type.c_blogs');
+            expect(viewTypeScreen('content-drive')).toBe('content-drive');
+            expect(viewTypeScreen('c_blogs')).toBe('c_blogs');
         });
 
         it('should fall back to the Drive when the screen is unknown', () => {
-            expect(viewTypeStorageKey('')).toBe('dotcms.content-drive.view-type.content-drive');
-        });
-    });
-
-    describe('storage (FR-024)', () => {
-        const key = viewTypeStorageKey('content-drive');
-
-        it('should read a remembered view', () => {
-            const storage = { getItem: vi.fn().mockReturnValue('card') };
-
-            expect(readStoredViewType(storage, key)).toBe('card');
-            expect(storage.getItem).toHaveBeenCalledWith(key);
-        });
-
-        it('should treat storage that throws as empty', () => {
-            const storage = {
-                getItem: vi.fn(() => {
-                    throw new Error('SecurityError');
-                })
-            };
-
-            expect(readStoredViewType(storage, key)).toBeNull();
-        });
-
-        it('should treat missing storage as empty', () => {
-            expect(readStoredViewType(null, key)).toBeNull();
-        });
-
-        it('should remember a view', () => {
-            const storage = { setItem: vi.fn() };
-
-            writeStoredViewType(storage, key, 'card');
-
-            expect(storage.setItem).toHaveBeenCalledWith(key, 'card');
-        });
-
-        it('should give up quietly when storage refuses the write (US4 #7)', () => {
-            const storage = {
-                setItem: vi.fn(() => {
-                    throw new Error('QuotaExceededError');
-                })
-            };
-
-            expect(() => writeStoredViewType(storage, key, 'card')).not.toThrow();
-        });
-
-        it('should hand back no storage when the browser blocks reaching it', () => {
-            const spy = vi.spyOn(globalThis, 'localStorage', 'get').mockImplementation(() => {
-                throw new Error('SecurityError');
-            });
-
-            expect(browserStorage()).toBeNull();
-
-            spy.mockRestore();
+            expect(viewTypeScreen('')).toBe('content-drive');
+            expect(viewTypeScreen(undefined)).toBe('content-drive');
         });
     });
 });

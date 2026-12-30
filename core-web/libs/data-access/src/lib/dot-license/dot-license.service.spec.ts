@@ -128,6 +128,16 @@ describe('DotLicenseService', () => {
         });
     });
 
+    it('should title the Forms portlet as Forms for a user without an enterprise license', () => {
+        vi.spyOn(dotLicenseService, 'isEnterprise').mockReturnValue(of(false));
+        let titleKey: string | undefined;
+        dotLicenseService.unlicenseData.subscribe((data) => (titleKey = data.titleKey));
+
+        dotLicenseService.canAccessEnterprisePortlet('/forms').subscribe();
+
+        expect(titleKey).toBe('com.dotcms.repackage.javax.portlet.title.forms');
+    });
+
     it('should not make any request if license is setted', () => {
         dotLicenseService.setLicense({
             displayServerId: 'test',
@@ -161,5 +171,41 @@ describe('DotLicenseService', () => {
 
     afterEach(() => {
         httpMock.verify();
+    });
+
+    describe('license levels', () => {
+        /** Answers the license request with the given level. */
+        const flushLevel = (level: number) =>
+            httpMock
+                .expectOne('/api/v1/appconfiguration')
+                .flush({ entity: { config: { license: { level } } } });
+
+        it('reads the level from the app configuration', () => {
+            let level: number | undefined;
+            dotLicenseService.getLevel().subscribe((value) => (level = value));
+            flushLevel(300);
+            expect(level).toBe(300);
+        });
+
+        it.each([
+            [200, false],
+            [300, true],
+            [500, true]
+        ])('level %i is Professional or above: %s', (level, expected) => {
+            let result: boolean | undefined;
+            dotLicenseService.isProfessional().subscribe((value) => (result = value));
+            flushLevel(level);
+            expect(result).toBe(expected);
+        });
+
+        it.each([
+            [400, false],
+            [500, true]
+        ])('level %i is Platform: %s', (level, expected) => {
+            let result: boolean | undefined;
+            dotLicenseService.isPlatform().subscribe((value) => (result = value));
+            flushLevel(level);
+            expect(result).toBe(expected);
+        });
     });
 });

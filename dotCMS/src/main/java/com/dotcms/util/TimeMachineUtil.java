@@ -88,7 +88,7 @@ public final class TimeMachineUtil {
             instant = Instant.parse(dateAsISO8601);
         } catch (DateTimeParseException e) {
             //Quietly ignore the exception and return an empty Optional
-            Logger.debug(TimeMachineUtil.class, "Failed to parse date: " + dateAsISO8601, e);
+            Logger.debug(TimeMachineUtil.class, e, () -> "Failed to parse date: " + dateAsISO8601);
         }
 
         if (instant == null) {
