@@ -139,6 +139,10 @@ export class DotObservabilityProfileDialogComponent {
         const action = this.extending() ? 'extend' : 'turn-on';
         const prefix = `observability.logging.dialog.${action}`;
 
+        if (minutes === 1) {
+            return this.#messages.get(`${prefix}.minute`);
+        }
+
         if (minutes === 60) {
             return this.#messages.get(`${prefix}.hour`);
         }

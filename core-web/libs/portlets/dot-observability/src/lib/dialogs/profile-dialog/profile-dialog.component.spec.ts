@@ -256,6 +256,13 @@ describe('DotObservabilityProfileDialogComponent', () => {
             expect(submit()).not.toBeDisabled();
         });
 
+        it('should name one minute in the singular', () => {
+            pick('profile-dialog-duration-custom');
+            typeMinutes('1');
+
+            expect(submit()?.textContent?.trim()).toBe('Turn on for 1 minute');
+        });
+
         it('should accept the 1 and 240 minute bounds', () => {
             pick('profile-dialog-duration-custom');
 
@@ -527,6 +534,13 @@ describe('DotObservabilityProfileDialogComponent', () => {
             pick('profile-dialog-duration-60');
 
             expect(submit()).toHaveText('Extend by 1 hour');
+        });
+
+        it('should name an extension of one minute in the singular', () => {
+            pick('profile-dialog-duration-custom');
+            typeMinutes('1');
+
+            expect(submit()?.textContent?.trim()).toBe('Extend by 1 minute');
         });
 
         it('should show the resulting end time', () => {

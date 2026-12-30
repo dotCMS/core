@@ -144,6 +144,10 @@ export class DotObservabilityLevelDialogComponent {
             return this.#messages.get('observability.logging.level-dialog.set.level', level);
         }
 
+        if (minutes === 1) {
+            return this.#messages.get('observability.logging.level-dialog.set.minute', level);
+        }
+
         if (minutes === 60) {
             return this.#messages.get('observability.logging.level-dialog.set.hour', level);
         }

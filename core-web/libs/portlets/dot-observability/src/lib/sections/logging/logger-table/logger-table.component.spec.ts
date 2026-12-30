@@ -571,6 +571,20 @@ describe('DotObservabilityLoggerTableComponent', () => {
             expect(notice).toContainText('Confirmed on all 2 nodes.');
         });
 
+        it('should name one minute in the singular', () => {
+            store.levelNotice.set(
+                createLevelChange({
+                    createdAt: '2026-12-09T14:00:00Z',
+                    endsAt: '2026-12-09T14:01:00Z'
+                })
+            );
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('level-notice'))).toContainText(
+                'com.dotcms.content set to DEBUG for 1 minute.'
+            );
+        });
+
         it('should say no node has confirmed when the change asked no node', () => {
             store.levelNotice.set(
                 createLevelChange({

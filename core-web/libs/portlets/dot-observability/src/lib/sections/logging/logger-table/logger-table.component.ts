@@ -199,12 +199,19 @@ export class DotObservabilityLoggerTableComponent {
             const minutes = Math.round(
                 (Date.parse(change.endsAt) - Date.parse(change.createdAt)) / 60_000
             );
-            text = this.#messages.get(
-                'observability.logging.level-notice.timed',
-                names,
-                change.level,
-                `${minutes}`
-            );
+            text =
+                minutes === 1
+                    ? this.#messages.get(
+                          'observability.logging.level-notice.timed.minute',
+                          names,
+                          change.level
+                      )
+                    : this.#messages.get(
+                          'observability.logging.level-notice.timed',
+                          names,
+                          change.level,
+                          `${minutes}`
+                      );
         }
 
         const confirmation = change.confirmation;
