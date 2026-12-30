@@ -283,6 +283,7 @@ public class ConfirmationCollectorTest {
     @Test
     public void nodeStartedAfterATimedChange_isJudgedByItsVersion() {
         when(runningNodes.list()).thenReturn(List.of(startedAfter("n2", Duration.ofMinutes(5))));
+        clock.advance(Duration.ofMinutes(6));
         applied("n2", 5, null);
 
         assertEquals(NodeConfirmation.State.CONFIRMED, states(collector().collect(change(5))).get("n2"));
@@ -296,9 +297,29 @@ public class ConfirmationCollectorTest {
     @Test
     public void nodeStartedAfterATurnedOffChange_isJudgedByItsVersion() {
         when(runningNodes.list()).thenReturn(List.of(startedAfter("n2", Duration.ofMinutes(5))));
+        clock.advance(Duration.ofMinutes(6));
         applied("n2", 6, null);
         final LoggingChange off = ImmutableLoggingChange.copyOf(untimed(6)).withStatus(ChangeStatus.TURNED_OFF);
 
         assertEquals(NodeConfirmation.State.CONFIRMED, states(collector().collect(off)).get("n2"));
+    }
+
+    /**
+     * Given: a restarted node whose state row, with a high enough version, was written before this start, because it
+     *        has not reconciled yet.
+     * When:  the confirmations are collected.
+     * Then:  it is NOT_CONFIRMED until it writes a row after its start.
+     */
+    @Test
+    public void rowWrittenBeforeTheNodeStarted_isNotConfirmed() {
+        applied("n2", 5, null);
+        when(runningNodes.list()).thenReturn(List.of(startedAfter("n2", Duration.ofMinutes(5))));
+
+        assertEquals(NodeConfirmation.State.NOT_CONFIRMED, states(collector().current(change(5))).get("n2"));
+
+        clock.advance(Duration.ofMinutes(6));
+        applied("n2", 5, null);
+
+        assertEquals(NodeConfirmation.State.CONFIRMED, states(collector().current(change(5))).get("n2"));
     }
 }

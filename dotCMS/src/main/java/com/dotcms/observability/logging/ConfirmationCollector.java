@@ -142,7 +142,13 @@ public class ConfirmationCollector {
      * has read: its engine skips the change, so the change is not in force there. This is decided from the node's
      * start time and the change's creation time, the same comparison the engine makes, so nothing is stored for it.
      * A change that was turned off is judged by version like any other, since the turn-off needs nothing from a node
-     * that never held the change.
+     * that never held the change. A state row written before the node's current start is left over from its previous
+     * run, so the node is NOT_CONFIRMED until it reconciles again.
+     *
+     * @param server the running node
+     * @param state  the node's state row, or {@code null} when it has none
+     * @param change the change being confirmed
+     * @return the node's answer
      */
     private NodeConfirmation confirmation(final Server server, final NodeState state, final LoggingChange change) {
         final ImmutableNodeConfirmation.Builder node = node(server);
@@ -150,7 +156,8 @@ public class ConfirmationCollector {
                 && Instant.ofEpochMilli(server.getStartupTime()).isAfter(change.createdAt())) {
             return node.state(NodeConfirmation.State.RESTARTED).build();
         }
-        if (state == null || state.appliedVersion() < change.version()) {
+        if (state == null || state.appliedVersion() < change.version()
+                || state.appliedAt().isBefore(Instant.ofEpochMilli(server.getStartupTime()))) {
             return node.state(NodeConfirmation.State.NOT_CONFIRMED).build();
         }
         node.confirmedAt(state.appliedAt());
