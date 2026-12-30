@@ -1,6 +1,7 @@
 import { Subject } from 'rxjs';
 
 import {
+    afterRenderEffect,
     ChangeDetectionStrategy,
     Component,
     computed,
@@ -10,12 +11,14 @@ import {
     inject,
     signal,
     untracked,
-    viewChild
+    viewChild,
+    viewChildren
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
 import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
+import { MessageModule } from 'primeng/message';
 import { SkeletonModule } from 'primeng/skeleton';
 
 import { debounceTime } from 'rxjs/operators';
@@ -28,7 +31,13 @@ import { DotObservabilityCopyNameComponent } from '../../../components/copy-name
 import { DotObservabilityLevelDialogComponent } from '../../../dialogs/level-dialog/level-dialog.component';
 import { OBSERVABILITY_PAGE_SIZE } from '../../../services/dot-observability.service';
 import { ObservabilityStore } from '../../../store/observability.store';
-import { isLoggerName, loggerLabel, profileLabel } from '../../../utils/logging-text';
+import {
+    isLoggerName,
+    loggerLabel,
+    loggerName,
+    loggerNames,
+    profileLabel
+} from '../../../utils/logging-text';
 
 /** How long typing must pause before the search runs. */
 export const LOGGER_SEARCH_DEBOUNCE_MS = 300;
@@ -46,6 +55,7 @@ export const LOGGER_SEARCH_MAX_LENGTH = 300;
 @Component({
     selector: 'dot-observability-logger-table',
     imports: [
+        MessageModule,
         ButtonModule,
         InputTextModule,
         SkeletonModule,
@@ -73,6 +83,11 @@ export class DotObservabilityLoggerTableComponent {
     private readonly nextButton = viewChild('nextButton', { read: ElementRef });
     private readonly titleEl = viewChild<ElementRef<HTMLElement>>('titleEl');
     private readonly staleRetry = viewChild('staleRetry', { read: ElementRef });
+    private readonly searchInput = viewChild<ElementRef<HTMLElement>>('searchInput');
+    private readonly setTypedButton = viewChild('setTypedButton', { read: ElementRef });
+    private readonly setLevelButtons = viewChildren('setLevelButton', { read: ElementRef });
+    /** The logger whose level control takes focus back once the rows are there. */
+    readonly #returnFocusTo = signal<string | null>(null);
     /** The answer count when Try again was pressed, until the read it started is answered. */
     #retryFrom: number | null = null;
     /** The change whose Undo was pressed here, so focus can move to the notice once it is done. */
@@ -119,6 +134,24 @@ export class DotObservabilityLoggerTableComponent {
             }
         });
 
+        // A search that ran while the level dialog was open replaced the button that opened it.
+        // Focus goes to the same logger's control in the new rows, or to the search box when the
+        // logger is not listed any more, unless the person has moved on while the rows loaded.
+        afterRenderEffect(() => {
+            const name = this.#returnFocusTo();
+            if (name === null || this.isLoading()) {
+                return;
+            }
+
+            untracked(() => {
+                this.#returnFocusTo.set(null);
+                const active = this.#document.activeElement;
+                if (active === this.#document.body || active?.closest('[role="dialog"]')) {
+                    this.#levelControl(name)?.focus();
+                }
+            });
+        });
+
         // Read again on every opening: levels may have changed since an earlier visit's rows.
         this.store.searchLoggers({
             filter: this.store.loggersFilter(),
@@ -142,8 +175,12 @@ export class DotObservabilityLoggerTableComponent {
             label: loggerLabel(this.#messages, logger.name),
             setLevelLabel: this.#messages.get(
                 'observability.logging.loggers.set-level.label',
-                logger.name
+                loggerName(this.#messages, logger.name)
             ),
+            inheritedFrom:
+                logger.source === 'INHERITED' && logger.inheritedFrom
+                    ? loggerName(this.#messages, logger.inheritedFrom)
+                    : null,
             heldBy:
                 logger.source === 'PROFILE' && logger.profileId
                     ? profileLabel(this.#messages, logger.profileId)
@@ -184,7 +221,7 @@ export class DotObservabilityLoggerTableComponent {
             return null;
         }
 
-        const names = change.names.join(', ');
+        const names = loggerNames(this.#messages, change.names);
         const undone = change.state !== 'ACTIVE';
         let text: string;
         if (undone) {
@@ -199,12 +236,19 @@ export class DotObservabilityLoggerTableComponent {
             const minutes = Math.round(
                 (Date.parse(change.endsAt) - Date.parse(change.createdAt)) / 60_000
             );
-            text = this.#messages.get(
-                'observability.logging.level-notice.timed',
-                names,
-                change.level,
-                `${minutes}`
-            );
+            text =
+                minutes === 1
+                    ? this.#messages.get(
+                          'observability.logging.level-notice.timed.minute',
+                          names,
+                          change.level
+                      )
+                    : this.#messages.get(
+                          'observability.logging.level-notice.timed',
+                          names,
+                          change.level,
+                          `${minutes}`
+                      );
         }
 
         const confirmation = change.confirmation;
@@ -279,7 +323,27 @@ export class DotObservabilityLoggerTableComponent {
         this.store.undoLevel(changeId);
     }
 
+    protected typedLabel(name: string): string {
+        return loggerName(this.#messages, name);
+    }
+
+    protected returnFocus(name: string): void {
+        this.#returnFocusTo.set(name);
+    }
+
+    /** The control that sets this logger's level now: in its row, or else for the typed name. */
+    #levelControl(name: string): HTMLElement | undefined {
+        const index = this.rows().findIndex((row) => row.logger.name === name);
+        const control =
+            index === -1
+                ? this.typedName() === name && this.setTypedButton()
+                : this.setLevelButtons()[index];
+
+        return (control || this.searchInput())?.nativeElement;
+    }
+
     protected openDialog(name: string, level: string | null): void {
+        this.#returnFocusTo.set(null);
         this.dialogName.set(name);
         this.dialogLevel.set(level);
         this.dialogOpen.set(true);

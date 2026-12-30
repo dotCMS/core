@@ -55,7 +55,7 @@ This is a **Model Context Protocol (MCP) server** for dotCMS, built with [xmcp](
 
 ### Core Architecture
 
-**Framework**: xmcp auto-discovers tools from `src/tools/`. Each tool exports `schema`, `metadata`, and a default handler function. `src/skills/` is served through the MCP Skills extension (`io.modelcontextprotocol/skills`): the files are embedded at build time and read back as `skill://` resources. The one skill today is `dot-ui-vtl-migration`. The files under `src/skills/dot-ui-vtl-migration/` are the copy that ships: they are not fetched from or compared against any other repository, so a change to the skill is an edit to those files. The smoke test checks what the built server serves.
+**Framework**: xmcp auto-discovers tools from `src/tools/`. Each tool exports `schema`, `metadata`, and a default handler function. `src/skills/` is served through the MCP Skills extension (`io.modelcontextprotocol/skills`): the files are embedded at build time and read back as `skill://` resources. The skills are `dot-ui-vtl-migration`, `dotcms-best-practices` and `dotcms-create-sites`. The files under `src/skills/` are the only copy: they are not fetched from or compared against any other repository, so a change to a skill is an edit to those files. Adding a skill folder also means adding its name to `SERVED_SKILLS` in the smoke test, which checks that the built server serves exactly the skills and files on disk.
 
 **Entry Point**: xmcp generates the entry point at build time (`dist/stdio.js`).
 

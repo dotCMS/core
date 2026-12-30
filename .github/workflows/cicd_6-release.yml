@@ -619,3 +619,58 @@ jobs:
           SLACK_ICON: https://avatars.slack-edge.com/temp/2021-12-08/2830145934625_e4e464d502865ff576e4.png
           SLACK_MESSAGE: "<!channel> This automated script is excited to announce the release of a new version of dotCMS `${{ needs.release-prepare.outputs.release_version }}` :rocket:\n:docker: Produced images: [${{ needs.deployment.outputs.formatted_tags || needs.deployment.outputs.docker_tags }}]"
         if: success() && github.event.inputs.notify_slack == 'true'
+
+  # Notify Failure - tell #dot-releases that a release failed, linking the jobs that broke.
+  # Scheduled releases (cicd_scheduled_release.yml) are started by a bot, so GitHub emails
+  # nobody when they fail. Runs last so that it can list every failed job. A run cancelled
+  # by a person is not a failure and sends nothing.
+  notify-failure:
+    name: Notify Failure
+    needs: [ verify-branch, initialize, release-prepare, build, deployment, promote-latest, bump-min-sdk-version, release, finalize, report ]
+    if: ${{ !cancelled() && contains(needs.*.result, 'failure') && github.repository == 'dotcms/core' }}
+    runs-on: ubuntu-${{ vars.UBUNTU_RUNNER_VERSION || '24.04' }}
+    permissions:
+      contents: read
+      actions: read # list the jobs of this run
+    steps:
+      # Tested by .github/workflows/tests/release-failure-alert.test.sh, which extracts this
+      # step by its id, so the script must stay free of `${{ }}` expressions.
+      - name: List failed jobs
+        id: failed-jobs
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          # Finalize fails whenever another job does, so it is only listed if nothing else failed.
+          # The alert must go out even if this lookup fails: it always links the run.
+          # shellcheck disable=SC2016 # $step is a jq variable
+          if ! failed=$(gh api --paginate "repos/${REPO}/actions/runs/${RUN_ID}/attempts/${RUN_ATTEMPT}/jobs?per_page=100" \
+            --jq '.jobs[]
+              | select(.conclusion == "failure" or .conclusion == "timed_out")
+              | (first(.steps[]? | select(.conclusion == "failure") | .name) // "") as $step
+              | "• <\(.html_url)|\(.name)>" + (if $step == "" then "" else " at _\($step)_" end)'); then
+            echo "::warning::Could not list the failed jobs; the alert will only link the run."
+            failed=''
+          fi
+          list=$(grep -vF '|Finalize / ' <<< "${failed}" || true)
+          {
+            echo 'list<<FAILED_JOBS_EOF'
+            echo "${list:-${failed}}"
+            echo 'FAILED_JOBS_EOF'
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Checkout for Slack action
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Slack Notification
+        uses: ./.github/actions/core-cicd/notification/notify-slack
+        with:
+          channel-id: 'CE1TBQU00' # #dot-releases
+          slack-bot-token: ${{ secrets.SLACK_BOT_TOKEN }}
+          payload: |
+            :rotating_light: *Release `${{ github.event.inputs.release_version }}` FAILED* (started by `${{ github.actor }}`)
+            ${{ steps.failed-jobs.outputs.list }}
+            <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View run>

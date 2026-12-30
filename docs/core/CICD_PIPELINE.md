@@ -14,6 +14,8 @@ Merge to Main → cicd_3-trunk.yml → cicd_4-nightly.yml
 All workflows → cicd_post-workflow-reporting.yml
 
 Manual Trigger: cicd_5-lts.yml (LTS releases)
+
+Mondays and Thursdays: cicd_scheduled_release.yml → cicd_6-release.yml (also manual)
 ```
 
 ### File Structure
@@ -25,6 +27,8 @@ Manual Trigger: cicd_5-lts.yml (LTS releases)
 │   ├── cicd_3-trunk.yml        # Post-merge processing
 │   ├── cicd_4-nightly.yml      # Nightly builds
 │   ├── cicd_5-lts.yml          # LTS releases (manual)
+│   ├── cicd_6-release.yml      # Releases (scheduled or manual)
+│   ├── cicd_scheduled_release.yml  # Starts a release on Mondays and Thursdays
 │   ├── cicd_comp_*.yml         # Reusable components
 │   ├── cicd_post-workflow-reporting.yml  # Status aggregation
 │   └── legacy-*.yml            # Legacy workflows (deprecated)

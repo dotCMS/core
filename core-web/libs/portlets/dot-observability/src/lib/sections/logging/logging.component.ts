@@ -38,7 +38,7 @@ import { ObservabilityStore } from '../../store/observability.store';
                     {{ 'observability.refresh' | dm }}
                 </button>
             </div>
-            @if (store.loggingActiveStale()) {
+            @if (store.loggingActiveStale() && !store.loggingActive().length) {
                 <p class="m-0 text-sm text-red-800" data-testid="logging-stale">
                     {{ 'observability.logging.stale' | dm }}
                     <dot-observability-time [value]="store.loggingActiveUpdatedAt()" />

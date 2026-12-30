@@ -256,6 +256,13 @@ describe('DotObservabilityProfileDialogComponent', () => {
             expect(submit()).not.toBeDisabled();
         });
 
+        it('should name one minute in the singular', () => {
+            pick('profile-dialog-duration-custom');
+            typeMinutes('1');
+
+            expect(submit()?.textContent?.trim()).toBe('Turn on for 1 minute');
+        });
+
         it('should accept the 1 and 240 minute bounds', () => {
             pick('profile-dialog-duration-custom');
 
@@ -278,6 +285,16 @@ describe('DotObservabilityProfileDialogComponent', () => {
             });
         }
 
+        it('should not call the custom minutes invalid, or name 0 minutes, before anything is typed', () => {
+            pick('profile-dialog-duration-custom');
+
+            expect(
+                spectator.query(byTestId('profile-dialog-duration-error'), { root: true })
+            ).not.toExist();
+            expect(submit()?.textContent?.trim()).toBe('Turn on');
+            expect(submit()).toBeDisabled();
+        });
+
         it('should turn on the chosen profile for the chosen duration', () => {
             pick('profile-dialog-duration-120');
 
@@ -298,6 +315,25 @@ describe('DotObservabilityProfileDialogComponent', () => {
             expect(submit()).toBeDisabled();
         });
 
+        it('should offer Close, not Cancel, once the change has been made', () => {
+            const cancel = () =>
+                spectator.query(byTestId('profile-dialog-cancel'), { root: true })?.textContent;
+            const headerClose = () =>
+                spectator
+                    .query('.p-dialog-close-button', { root: true })
+                    ?.getAttribute('aria-label');
+            expect(cancel()?.trim()).toBe('Cancel');
+            expect(headerClose()).toBe('Cancel');
+
+            store.loggingLastChange.set(
+                createLoggingChange({ confirmation: createConfirmation() })
+            );
+            spectator.detectChanges();
+
+            expect(cancel()?.trim()).toBe('Close');
+            expect(headerClose()).toBe('Close');
+        });
+
         it('should name the profile in an unknown-profile refusal', () => {
             store.loggingErrorKey.set('observability.error.UNKNOWN_PROFILE');
             spectator.detectChanges();
@@ -305,6 +341,14 @@ describe('DotObservabilityProfileDialogComponent', () => {
             expect(spectator.query(byTestId('profile-dialog-error'), { root: true })).toHaveText(
                 'There is no log profile with the id sign-in.'
             );
+        });
+
+        it('should not let the profile change while a change is being saved', () => {
+            store.loggingSaving.set(true);
+            spectator.detectChanges();
+
+            const radio = spectator.query(byTestId('profile-dialog-radio-sign-in'), { root: true });
+            expect(radio?.matches(':disabled')).toBe(true);
         });
 
         it('should not send while a change is being saved', () => {
@@ -485,6 +529,14 @@ describe('DotObservabilityProfileDialogComponent', () => {
             ).toContainText('This profile is already on, turned on by Second Admin.');
         });
 
+        it('should clear the earlier refusal when another profile is chosen', () => {
+            store.clearLoggingResult.mockClear();
+
+            pick('profile-dialog-radio-indexing');
+
+            expect(store.clearLoggingResult).toHaveBeenCalledTimes(1);
+        });
+
         it('should extend the active change when that is chosen', () => {
             pick('profile-dialog-extend-instead');
 
@@ -527,6 +579,13 @@ describe('DotObservabilityProfileDialogComponent', () => {
             pick('profile-dialog-duration-60');
 
             expect(submit()).toHaveText('Extend by 1 hour');
+        });
+
+        it('should name an extension of one minute in the singular', () => {
+            pick('profile-dialog-duration-custom');
+            typeMinutes('1');
+
+            expect(submit()?.textContent?.trim()).toBe('Extend by 1 minute');
         });
 
         it('should show the resulting end time', () => {

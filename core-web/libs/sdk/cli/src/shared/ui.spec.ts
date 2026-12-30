@@ -8,11 +8,10 @@ const ok = (id: string): TargetOutcome => ({
     path: `/tmp/${id}.json`,
     result: 'written',
     reason: null,
-    permissionsApplied: true,
-    skillsInstalled: 'yes'
+    permissionsApplied: true
 });
 
-describe('renderSummary (FR-028, FR-024e, FR-027)', () => {
+describe('renderSummary (FR-028, FR-024e)', () => {
     it('lists each target with its scope, file and result', () => {
         const out = renderSummary({
             outcomes: [ok('cursor'), ok('claude-code')],
@@ -39,14 +38,6 @@ describe('renderSummary (FR-028, FR-024e, FR-027)', () => {
         });
         expect(out).toMatch(/did not start/i);
         expect(out).not.toMatch(/\bready\b/i);
-    });
-
-    it('never claims skills landed for a target whose location is unconfirmed', () => {
-        const out = renderSummary({
-            outcomes: [{ ...ok('vscode'), skillsInstalled: 'unverified' }],
-            connection: 'ok'
-        });
-        expect(out).toMatch(/unverified|not confirmed/i);
     });
 
     it('does NOT blame permissions for a target that failed to write at all', () => {
@@ -143,22 +134,5 @@ describe('"Ready" means everything we were asked to do actually happened', () =>
     it('counts a replacement as done', () => {
         const replaced = { ...ok('cursor'), result: 'replaced' as const };
         expect(renderSummary({ outcomes: [replaced], connection: 'ok' })).toMatch(/Ready/);
-    });
-});
-
-describe('a skipped step says so (FR-032a)', () => {
-    it('reports that --skip-skills was honoured', () => {
-        const out = renderSummary({
-            outcomes: [ok('cursor')],
-            connection: 'ok',
-            skillsSkipped: true
-        });
-        expect(out).toMatch(/skills.*skipped/i);
-        expect(out).toContain('--skip-skills');
-    });
-
-    it('says nothing about skills when they were not skipped', () => {
-        const out = renderSummary({ outcomes: [ok('cursor')], connection: 'ok' });
-        expect(out).not.toMatch(/--skip-skills/);
     });
 });

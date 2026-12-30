@@ -3,8 +3,14 @@ package com.dotcms.observability.logviewer;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -14,6 +20,7 @@ import org.apache.logging.log4j.core.LogEvent;
 import org.apache.logging.log4j.core.LoggerContext;
 import org.apache.logging.log4j.core.appender.AbstractAppender;
 import org.apache.logging.log4j.core.config.Configuration;
+import org.apache.logging.log4j.core.config.DefaultConfiguration;
 import org.apache.logging.log4j.core.config.LoggerConfig;
 import org.apache.logging.log4j.core.config.Property;
 import org.apache.logging.log4j.core.config.builder.api.ConfigurationBuilder;
@@ -369,5 +376,24 @@ public class LogCaptureAppenderTest {
         public void append(final LogEvent event) {
             messages.add(event.getMessage().getFormattedMessage());
         }
+    }
+
+    /**
+     * Given: a logger context that fails to register the configuration listener once.
+     * When:  the capture is attached, and the reconcile backstop then calls {@code ensureAttached()} twice.
+     * Then:  the first backstop call registers the listener, and the second does not register it again.
+     */
+    @Test
+    public void listenerRegistrationThatFails_isRetriedByEnsureAttached() {
+        final LoggerContext failing = mock(LoggerContext.class);
+        when(failing.getConfiguration()).thenReturn(new DefaultConfiguration());
+        doThrow(new IllegalStateException("boom")).doNothing().when(failing).addPropertyChangeListener(any());
+        final LogCapture retrying = new LogCapture(failing, buffer);
+
+        assertThrows(IllegalStateException.class, retrying::attach);
+        retrying.ensureAttached();
+        retrying.ensureAttached();
+
+        verify(failing, times(2)).addPropertyChangeListener(any());
     }
 }

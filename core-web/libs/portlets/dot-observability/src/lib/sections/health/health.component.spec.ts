@@ -6,8 +6,6 @@ import {
 } from '@openng/spectator/vitest';
 import { vi } from 'vitest';
 
-import { Clipboard } from '@angular/cdk/clipboard';
-
 import { DotMessageService } from '@dotcms/data-access';
 import { LoginService } from '@dotcms/dotcms-js';
 import { ComponentStatus } from '@dotcms/dotcms-models';
@@ -37,7 +35,6 @@ describe('DotObservabilityHealthComponent', () => {
         component: DotObservabilityHealthComponent,
         detectChanges: false,
         providers: [
-            mockProvider(Clipboard),
             // as after a page reload: only the signed-in user's language is known
             mockProvider(LoginService, { currentUserLanguageId: 'en_US' }),
             { provide: DotMessageService, useFactory: createObservabilityMessageService }
@@ -132,6 +129,7 @@ describe('DotObservabilityHealthComponent', () => {
                 'Search cluster did not answer within 750 ms'
             );
             expect(within(search, 'health-check-error')).toHaveText('connect timed out');
+            expect(within(search, 'health-check-error')).toContainText('Error:');
         });
 
         it('should show the last run and how long it took', () => {
@@ -184,7 +182,7 @@ describe('DotObservabilityHealthComponent', () => {
 
         it('should build the tolerance explanation from the seconds and the failures in a row', () => {
             expect(within(row('database'), 'health-check-tolerance')).toHaveText(
-                'A failure shows as Degraded at first and as Down after at most 30 seconds of failures or 3 failed runs in a row. Some checks go Down sooner.'
+                'A failure shows as Degraded, then as Down after at most 30 seconds or 3 failed runs in a row.'
             );
         });
 

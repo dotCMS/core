@@ -23,6 +23,7 @@ import com.dotcms.rest.AnonymousAccess;
 import com.dotcms.rest.api.v1.DotObjectMapperProvider;
 import com.dotcms.util.IntegrationTestInitService;
 import com.dotcms.util.network.IPUtils;
+import com.dotcms.util.ConfigTestHelper;
 import com.dotmarketing.beans.Host;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.UserAPI;
@@ -67,6 +68,7 @@ import org.glassfish.jersey.media.multipart.BodyPart;
 import org.glassfish.jersey.media.multipart.FormDataMultiPart;
 import org.glassfish.jersey.media.multipart.MultiPart;
 import org.glassfish.jersey.media.multipart.file.StreamDataBodyPart;
+import org.junit.AfterClass;
 import org.junit.BeforeClass;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -80,10 +82,13 @@ public class TempFileResourceTest {
     static Host defaultHost;
     static User systemUser;
 
+    private static String previousAnonymousAccess;
+
     @BeforeClass
     public static void prepare() throws Exception {
         // Setting web app environment
         IntegrationTestInitService.getInstance().init();
+        previousAnonymousAccess = Config.getStringProperty(AnonymousAccess.CONTENT_APIS_ALLOW_ANONYMOUS, null);
 
         resource = new TempFileResource();
         user = new UserDataGen().nextPersisted();
@@ -91,6 +96,12 @@ public class TempFileResourceTest {
 
         systemUser = APILocator.systemUser();
         defaultHost = APILocator.getHostAPI().findDefaultHost(systemUser, true);
+    }
+
+    /** Puts back the anonymous access level that {@link #resetTempResourceConfig()} changes. */
+    @AfterClass
+    public static void restoreAnonymousAccess() {
+        ConfigTestHelper.restoreEnvironmentProperty(AnonymousAccess.CONTENT_APIS_ALLOW_ANONYMOUS, previousAnonymousAccess);
     }
 
     private static File testFile() throws Exception {
@@ -111,7 +122,7 @@ public class TempFileResourceTest {
         Config.setProperty(TempFileAPI.TEMP_RESOURCE_MAX_FILE_SIZE, -1);
         Config.setProperty(TempFileAPI.TEMP_RESOURCE_ENABLED, true);
         Config.setProperty(TempFileAPI.TEMP_RESOURCE_MAX_AGE_SECONDS, 1800);
-        Config.setProperty(AnonymousAccess.CONTENT_APIS_ALLOW_ANONYMOUS, "WRITE");
+        ConfigTestHelper.setEnvironmentProperty(AnonymousAccess.CONTENT_APIS_ALLOW_ANONYMOUS, "WRITE");
     }
 
 

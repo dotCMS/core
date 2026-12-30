@@ -1,13 +1,7 @@
-import {
-    byTestId,
-    createComponentFactory,
-    mockProvider,
-    Spectator
-} from '@openng/spectator/vitest';
-
-import { Clipboard } from '@angular/cdk/clipboard';
+import { byTestId, createComponentFactory, Spectator } from '@openng/spectator/vitest';
 
 import { DotMessageService } from '@dotcms/data-access';
+import { DotCopyButtonComponent } from '@dotcms/ui';
 import { MockDotMessageService } from '@dotcms/utils-testing';
 
 import { DotObservabilityCopyNameComponent } from './copy-name.component';
@@ -18,7 +12,6 @@ describe('DotObservabilityCopyNameComponent', () => {
     const createComponent = createComponentFactory({
         component: DotObservabilityCopyNameComponent,
         providers: [
-            mockProvider(Clipboard),
             {
                 provide: DotMessageService,
                 useValue: new MockDotMessageService({ 'observability.copy-name.copy': 'Copy {0}' })
@@ -45,15 +38,25 @@ describe('DotObservabilityCopyNameComponent', () => {
         ).toBe(true);
     });
 
+    it('should show a name once when the readable and the technical name are the same', () => {
+        spectator.setInput('label', 'elasticsearch');
+        spectator.detectChanges();
+
+        expect(spectator.query(byTestId('copy-name-label'))).not.toExist();
+        expect(spectator.query(byTestId('copy-name-technical'))).toHaveText('elasticsearch');
+    });
+
     it('should give the copy button an accessible name that says what it copies', () => {
-        const button = spectator.query(byTestId('copy-name-button'));
+        const button = spectator.query('[data-testid="copy-name-button"] button');
 
         expect(button).toHaveAttribute('aria-label', 'Copy elasticsearch');
     });
 
-    it('should copy the technical name', () => {
-        spectator.click(byTestId('copy-name-button'));
+    it('should not take focus when the page opens', () => {
+        expect(spectator.query('[autofocus]')).not.toExist();
+    });
 
-        expect(spectator.inject(Clipboard).copy).toHaveBeenCalledWith('elasticsearch');
+    it('should copy the technical name', () => {
+        expect(spectator.query(DotCopyButtonComponent)?.copy()).toBe('elasticsearch');
     });
 });

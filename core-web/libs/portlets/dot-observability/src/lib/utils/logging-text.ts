@@ -41,7 +41,11 @@ export function changeLabel(
 ): string {
     return change.type === 'PROFILE' && change.profileId
         ? profileLabel(messages, change.profileId)
-        : messages.get('observability.logging.notice.level', change.names.join(', '), change.level);
+        : messages.get(
+              'observability.logging.notice.level',
+              loggerNames(messages, change.names),
+              change.level
+          );
 }
 
 /** Whole minutes left before `endsAt` on the server clock, or null for a change that lasts until restart. */
@@ -74,6 +78,11 @@ export function loggerName(messages: DotMessageService, name: string): string {
     return name === OBSERVABILITY_ROOT_LOGGER
         ? messages.get('observability.logging.logger.root')
         : name;
+}
+
+/** The logger names of a change on one line, with the root logger in words. */
+export function loggerNames(messages: DotMessageService, names: string[]): string {
+    return names.map((name) => loggerName(messages, name)).join(', ');
 }
 
 /**

@@ -121,6 +121,15 @@ describe('DotObservabilityProfileListComponent', () => {
             ).toHaveText('High volume');
         });
 
+        it('should name one logger in the singular', () => {
+            setLoadedProfiles(store, [createLogProfile({ loggerCount: 1 })]);
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('profile-list-count'))?.textContent?.trim()).toBe(
+                '1 logger'
+            );
+        });
+
         it('should show a profile that is off as off, with a labelled turn-on action', () => {
             expect(item('sign-in')?.querySelector('[data-testid="profile-list-state"]')).toHaveText(
                 'Off'

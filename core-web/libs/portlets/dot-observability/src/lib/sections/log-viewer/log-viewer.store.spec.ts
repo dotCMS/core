@@ -627,6 +627,60 @@ describe('LogViewerStore', () => {
             expect(poll.observed).toBe(true);
         });
 
+        it('should catch up from the cursor of a poll that was in flight when the tab was shown again', () => {
+            open();
+            const poll = new Subject<LogEntries>();
+            answers(poll);
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+            setVisibility(true);
+            setVisibility(false);
+
+            poll.next(createLogEntries({ entries: [], cursor: 20_500 }));
+            poll.complete();
+
+            expect(getLogs).toHaveBeenCalledTimes(3);
+            expect(paging(2)).toEqual({ after: 20_500, limit: OPEN_PAGE.maxEntries });
+
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+
+            expect(getLogs).toHaveBeenCalledTimes(4);
+            expect(paging(3).limit).toBe(LOG_VIEWER_PAGE_SIZE);
+        });
+
+        it('should still catch up at the next poll when the poll in flight fails', () => {
+            open();
+            const poll = new Subject<LogEntries>();
+            answers(poll);
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+            setVisibility(true);
+            setVisibility(false);
+
+            poll.error(new HttpErrorResponse({ status: 503 }));
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+
+            expect(getLogs).toHaveBeenCalledTimes(3);
+            expect(paging(2)).toEqual({ after: 20_000, limit: OPEN_PAGE.maxEntries });
+        });
+
+        it('should leave the catch-up for the next time the tab is shown when it is hidden again', () => {
+            open();
+            const poll = new Subject<LogEntries>();
+            answers(poll);
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+            setVisibility(true);
+            setVisibility(false);
+            setVisibility(true);
+
+            poll.next(createLogEntries({ entries: [], cursor: 20_500 }));
+            poll.complete();
+
+            expect(getLogs).toHaveBeenCalledTimes(2);
+
+            setVisibility(false);
+
+            expect(paging(2)).toEqual({ after: 20_500, limit: OPEN_PAGE.maxEntries });
+        });
+
         it('should not resume on visibility when the administrator had paused', () => {
             open();
             store.pause();

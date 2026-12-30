@@ -23,6 +23,3 @@ export const SERVER_ENV = {
     url: 'DOTCMS_URL',
     token: 'AUTH_TOKEN'
 } as const;
-
-/** The skills toolkit, delegated to the `skills` CLI. Public repository (verified). */
-export const SKILLS_SOURCE = 'dotCMS/agent-toolkit';

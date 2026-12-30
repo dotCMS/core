@@ -192,6 +192,14 @@ describe('DotObservabilityLevelDialogComponent', () => {
             expect(submit()).not.toBeDisabled();
         });
 
+        it('should name one minute in the singular', () => {
+            pick('level-dialog-duration-custom');
+            spectator.typeInElement('1', query('level-dialog-custom-minutes') as HTMLElement);
+            spectator.detectChanges();
+
+            expect(submit()?.textContent?.trim()).toBe('Set to DEBUG for 1 minute');
+        });
+
         it('should not call an empty custom duration invalid before it is filled in', () => {
             pick('level-dialog-duration-custom');
 

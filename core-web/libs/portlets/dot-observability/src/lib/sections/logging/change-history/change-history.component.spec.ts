@@ -522,6 +522,26 @@ describe('DotObservabilityChangeHistoryComponent', () => {
             }
         });
 
+        it('should call the root logger what the logger table calls it', () => {
+            setLoadedHistory(store, [
+                createChangeRecordEntry({
+                    id: 103,
+                    type: 'LEVEL',
+                    profileId: null,
+                    names: ['ROOT']
+                })
+            ]);
+            spectator.detectChanges();
+
+            const entry = spectator.query(byTestId('change-history-entry-103'));
+            expect(entry).toContainText('Root logger');
+            expect(entry).not.toContainText('ROOT');
+            expect(viewOutput(103).link).toHaveAttribute(
+                'aria-label',
+                'View output of Root logger'
+            );
+        });
+
         it('should not narrow the Log viewer to a name for a root logger change', () => {
             setLoadedHistory(store, [
                 createChangeRecordEntry({

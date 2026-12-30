@@ -31,6 +31,7 @@ import com.dotcms.mock.response.MockHttpResponse;
 import com.dotcms.rest.WebResource.InitBuilder;
 import com.dotcms.rest.exception.SecurityException;
 import com.dotcms.util.IntegrationTestInitService;
+import com.dotcms.util.ConfigTestHelper;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.Role;
 import com.dotmarketing.exception.DotDataException;
@@ -108,7 +109,7 @@ public class WebResourceIntegrationTest extends IntegrationTestBase {
       }
     } finally {
       Config.setProperty("ALLOW_BASIC_AUTH", previousBasicAuth);
-      Config.setProperty(AnonymousAccess.CONTENT_APIS_ALLOW_ANONYMOUS, previousAnonymousAccess);
+      ConfigTestHelper.restoreEnvironmentProperty(AnonymousAccess.CONTENT_APIS_ALLOW_ANONYMOUS, previousAnonymousAccess);
       Config.setProperty("FORCE_SSL_ON_RESP_API", previousForceSsl);
       PrincipalThreadLocal.setName(previousPrincipal);
       HttpServletRequestThreadLocal.INSTANCE.setRequest(previousRequest);
@@ -523,7 +524,7 @@ public class WebResourceIntegrationTest extends IntegrationTestBase {
 
   @Test(expected = com.dotcms.rest.exception.SecurityException.class)
   public void disallow_anon_access_default() throws Exception {
-    Config.setProperty(AnonymousAccess.CONTENT_APIS_ALLOW_ANONYMOUS, WRITE);
+    ConfigTestHelper.setEnvironmentProperty(AnonymousAccess.CONTENT_APIS_ALLOW_ANONYMOUS, WRITE);
     InitDataObject initDataObject = new WebResource
         .InitBuilder()
         .requestAndResponse(anonymousRequest(), response).init();
@@ -599,7 +600,7 @@ public class WebResourceIntegrationTest extends IntegrationTestBase {
 
   @Test(expected = com.dotcms.rest.exception.SecurityException.class)
   public void disallow_anon_access_server_if_anon_access_set_NONE() throws Exception {
-    Config.setProperty(AnonymousAccess.CONTENT_APIS_ALLOW_ANONYMOUS, WRITE);
+    ConfigTestHelper.setEnvironmentProperty(AnonymousAccess.CONTENT_APIS_ALLOW_ANONYMOUS, WRITE);
     final InitDataObject initDataObject = new WebResource.InitBuilder()
         .requiredFrontendUser(true)
         .requiredAnonAccess(AnonymousAccess.NONE)
@@ -756,7 +757,7 @@ public class WebResourceIntegrationTest extends IntegrationTestBase {
 
   @Test
   public void allow_anon_access_if_server_set_to_write() throws Exception {
-    Config.setProperty(AnonymousAccess.CONTENT_APIS_ALLOW_ANONYMOUS, WRITE);
+    ConfigTestHelper.setEnvironmentProperty(AnonymousAccess.CONTENT_APIS_ALLOW_ANONYMOUS, WRITE);
     InitDataObject initDataObject =
         new WebResource.InitBuilder()
         .requiredAnonAccess(AnonymousAccess.WRITE)
@@ -768,7 +769,7 @@ public class WebResourceIntegrationTest extends IntegrationTestBase {
   
   @Test
   public void allow_anon_access_if_server_set_to_write_and_read_required() throws Exception {
-    Config.setProperty(AnonymousAccess.CONTENT_APIS_ALLOW_ANONYMOUS, WRITE);
+    ConfigTestHelper.setEnvironmentProperty(AnonymousAccess.CONTENT_APIS_ALLOW_ANONYMOUS, WRITE);
     InitDataObject initDataObject =
         new WebResource.InitBuilder()
         .requiredAnonAccess(AnonymousAccess.READ)
@@ -780,7 +781,7 @@ public class WebResourceIntegrationTest extends IntegrationTestBase {
   
   @Test
   public void allow_anon_access_if_server_set_to_write_and_read_required_with_required_roles() throws Exception {
-    Config.setProperty(AnonymousAccess.CONTENT_APIS_ALLOW_ANONYMOUS, WRITE);
+    ConfigTestHelper.setEnvironmentProperty(AnonymousAccess.CONTENT_APIS_ALLOW_ANONYMOUS, WRITE);
     InitDataObject initDataObject =
         new WebResource.InitBuilder()
         .requiredAnonAccess(AnonymousAccess.READ)
@@ -794,7 +795,7 @@ public class WebResourceIntegrationTest extends IntegrationTestBase {
   
   @Test
   public void allow_anon_access_if_server_set_to_write_and_frontend_user() throws Exception {
-    Config.setProperty(AnonymousAccess.CONTENT_APIS_ALLOW_ANONYMOUS, WRITE);
+    ConfigTestHelper.setEnvironmentProperty(AnonymousAccess.CONTENT_APIS_ALLOW_ANONYMOUS, WRITE);
     InitDataObject initDataObject =
         new WebResource.InitBuilder()
         .requiredAnonAccess(AnonymousAccess.WRITE)

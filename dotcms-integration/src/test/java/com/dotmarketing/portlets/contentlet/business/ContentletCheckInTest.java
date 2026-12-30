@@ -20,6 +20,7 @@ import com.dotcms.datagen.ContentletDataGen;
 import com.dotcms.datagen.FieldDataGen;
 import com.dotcms.rest.AnonymousAccess;
 import com.dotcms.util.CollectionsUtils;
+import com.dotcms.util.ConfigTestHelper;
 import com.dotmarketing.beans.Host;
 import com.dotmarketing.beans.Permission;
 import com.dotmarketing.business.APILocator;
@@ -53,6 +54,8 @@ import java.time.temporal.ChronoUnit;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import org.junit.After;
+import org.junit.Before;
 import org.junit.Test;
 
 /**
@@ -62,6 +65,20 @@ import org.junit.Test;
  */
 public class ContentletCheckInTest extends ContentletBaseTest{
 
+  private String previousAnonymousAccess;
+
+  /** Saves the anonymous access level that the anonymous tests change. */
+  @Before
+  public void saveAnonymousAccess() {
+      previousAnonymousAccess = Config.getStringProperty(AnonymousAccess.CONTENT_APIS_ALLOW_ANONYMOUS, null);
+  }
+
+  /** Puts back the anonymous access level. */
+  @After
+  public void restoreAnonymousAccess() {
+      ConfigTestHelper.restoreEnvironmentProperty(AnonymousAccess.CONTENT_APIS_ALLOW_ANONYMOUS, previousAnonymousAccess);
+  }
+
     
    /**
     * This tests to insure that an anonymous user with write permissions can check in content 
@@ -69,7 +86,7 @@ public class ContentletCheckInTest extends ContentletBaseTest{
     */
   @Test
   public void checkin_content_anonymously () throws Exception {
-      Config.setProperty(AnonymousAccess.CONTENT_APIS_ALLOW_ANONYMOUS, "WRITE");
+      ConfigTestHelper.setEnvironmentProperty(AnonymousAccess.CONTENT_APIS_ALLOW_ANONYMOUS, "WRITE");
       ContentType contentType = createContentType("testingType");
       final String textFieldString = "title";
       createTextField(textFieldString,contentType.id());
@@ -216,7 +233,7 @@ public class ContentletCheckInTest extends ContentletBaseTest{
    */
   @Test
   public void publish_content_anonymously () throws Exception {
-      Config.setProperty(AnonymousAccess.CONTENT_APIS_ALLOW_ANONYMOUS, "WRITE");
+      ConfigTestHelper.setEnvironmentProperty(AnonymousAccess.CONTENT_APIS_ALLOW_ANONYMOUS, "WRITE");
       final ContentType contentType = createContentType("testingType");
 
       final Role cmsAnon = APILocator.getRoleAPI().loadCMSAnonymousRole();

@@ -39,7 +39,7 @@ const STATE_ICONS: Record<string, string> = {
                 <span class="inline-flex items-center gap-1">
                     @if (stateIcon(); as icon) {
                         <span
-                            class="material-symbols-outlined text-xl leading-none"
+                            class="material-symbols-rounded text-xl! leading-none!"
                             aria-hidden="true"
                             data-testid="metric-state-icon">
                             {{ icon }}

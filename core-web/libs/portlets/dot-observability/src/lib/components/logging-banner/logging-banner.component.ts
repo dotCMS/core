@@ -59,12 +59,12 @@ const WHEN_FORMAT: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle
                         <dot-observability-time [value]="store.loggingActiveUpdatedAt()" />
                     </p>
                 }
-                <ul class="m-0 flex list-none flex-col gap-1 p-0">
+                <ul class="m-0 flex max-h-40 list-none flex-col overflow-y-auto p-0">
                     @for (row of rows(); track row.change.changeId) {
                         <li
                             class="flex flex-wrap items-center gap-3"
                             data-testid="logging-banner-row">
-                            <span class="font-semibold">{{ row.label }}</span>
+                            <span class="font-semibold wrap-anywhere">{{ row.label }}</span>
                             @if (row.change.createdBy; as createdBy) {
                                 <span data-testid="logging-banner-who">
                                     {{
@@ -76,6 +76,7 @@ const WHEN_FORMAT: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle
                             <span data-testid="logging-banner-remaining">{{ row.remaining }}</span>
                             <a
                                 pButton
+                                class="no-underline!"
                                 size="small"
                                 [text]="true"
                                 [routerLink]="row.link.commands"
@@ -159,6 +160,7 @@ export class DotObservabilityLoggingBannerComponent {
                   ),
             acceptLabel: this.#messages.get('observability.logging.confirm.turn-off.accept'),
             rejectLabel: this.#messages.get('observability.logging.confirm.cancel'),
+            rejectButtonStyleClass: 'p-button-outlined',
             accept: () => this.store.turnOffChange(change.changeId)
         });
     }

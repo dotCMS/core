@@ -244,11 +244,14 @@ describe('mcp-server boot smoke test', () => {
         expect(packed).toContain('README.md');
     });
 
-    it('serves the VTL migration skill and nothing that belongs to the core checkout', async () => {
-        const skillFile = join(__dirname, '..', 'skills', 'dot-ui-vtl-migration', 'SKILL.md');
-        const frontmatter = parseYaml(
-            readFileSync(skillFile, 'utf8').match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] ?? ''
-        ) as { name: string; description: string };
+    it('serves every skill under src/skills, and nothing that belongs to the core checkout', async () => {
+        // What is on disk is what must be served: every folder is a skill, and every file in
+        // it is part of that skill's manifest.
+        const onDisk = readdirSync(SKILLS_DIR, { withFileTypes: true })
+            .filter((entry) => entry.isDirectory())
+            .map((entry) => entry.name)
+            .sort();
+        expect(onDisk).toEqual(SERVED_SKILLS);
 
         const listed = await speak(
             [
@@ -291,7 +294,8 @@ describe('mcp-server boot smoke test', () => {
                 | undefined
         )?.skills;
         expect(listed.responses.find((response) => response.id === 2)?.error).toBeUndefined();
-        // One skill, so a cursor would mean the test did not see the whole catalog.
+        // Fewer skills than a page holds, so a cursor would mean the test did not see the
+        // whole catalog.
         expect(
             (
                 listed.responses.find((response) => response.id === 2)?.result as {
@@ -300,26 +304,34 @@ describe('mcp-server boot smoke test', () => {
             )?.nextCursor
         ).toBeUndefined();
 
-        // FR-006: one skill. Found by address below, so without this a second skill would
-        // ship unnoticed.
-        expect(skills).toHaveLength(1);
-
-        const skill = skills?.find(
-            (entry) => entry.uri === 'skill://dot-ui-vtl-migration/SKILL.md'
+        // Exactly the skills on disk: a skill that fails to register, or one served from
+        // somewhere else, shows up here.
+        expect((skills ?? []).map((entry) => entry.uri).sort()).toEqual(
+            SERVED_SKILLS.map((name) => `skill://${name}/SKILL.md`)
         );
-        expect(skill?.frontmatter.name).toBe(frontmatter.name);
-        expect(skill?.frontmatter.description).toBe(frontmatter.description);
-        expect(skill?.frontmatter.name).toBe('dot-ui-vtl-migration');
 
-        const manifest = skill?.resources;
-        expect(Array.isArray(manifest)).toBe(true);
-        const uris = (manifest ?? []).map((entry) => entry.uri).sort();
-        expect(uris).toEqual([
-            'skill://dot-ui-vtl-migration/SKILL.md',
-            'skill://dot-ui-vtl-migration/reference/instance-migration.md',
-            'skill://dot-ui-vtl-migration/reference/migration-guide.md',
-            'skill://dot-ui-vtl-migration/scripts/vtl_migration.py'
-        ]);
+        const manifest: SkillEntry['resources'] = [];
+        for (const name of SERVED_SKILLS) {
+            const skillDir = join(SKILLS_DIR, name);
+            const frontmatter = parseYaml(
+                readFileSync(join(skillDir, 'SKILL.md'), 'utf8').match(
+                    /^---\r?\n([\s\S]*?)\r?\n---/
+                )?.[1] ?? ''
+            ) as { name: string; description: string };
+
+            const skill = skills?.find((entry) => entry.uri === `skill://${name}/SKILL.md`);
+            expect(skill?.frontmatter.name).toBe(name);
+            expect(skill?.frontmatter.name).toBe(frontmatter.name);
+            expect(skill?.frontmatter.description).toBe(frontmatter.description);
+
+            expect(Array.isArray(skill?.resources), name).toBe(true);
+            const files = readdirSync(skillDir, { recursive: true, encoding: 'utf-8' })
+                .filter((file) => statSync(join(skillDir, file)).isFile())
+                .map((file) => `skill://${name}/${file.split(sep).join('/')}`)
+                .sort();
+            expect((skill?.resources ?? []).map((entry) => entry.uri).sort(), name).toEqual(files);
+            manifest.push(...(skill?.resources ?? []));
+        }
 
         const reads = await speak(
             [
@@ -365,6 +377,10 @@ describe('mcp-server boot smoke test', () => {
             );
             expect(bytes.byteLength, entry.uri).toBe(entry.size);
 
+            // The markers only apply to the VTL skill, which was adapted from a copy that ran
+            // inside a core checkout. The other skills name the public dotCMS/core repository
+            // on purpose, for its example apps.
+            if (!entry.uri.startsWith('skill://dot-ui-vtl-migration/')) continue;
             const text = bytes.toString('utf8');
             for (const forbidden of FORBIDDEN_IN_SERVED_SKILL) {
                 expect(text, `${entry.uri} references ${forbidden.label}`).not.toMatch(
@@ -401,7 +417,7 @@ describe('mcp-server boot smoke test', () => {
     // SHA-256 to check against. If the script changes and the guide does not, the agent would
     // reject the real script, or accept a stale one.
     it('documents the SHA-256 of the migration script the agent has to write to disk', () => {
-        const skillDir = join(__dirname, '..', 'skills', 'dot-ui-vtl-migration');
+        const skillDir = join(SKILLS_DIR, 'dot-ui-vtl-migration');
         const sha256 = createHash('sha256')
             .update(readFileSync(join(skillDir, 'scripts', 'vtl_migration.py')))
             .digest('hex');
@@ -413,6 +429,10 @@ describe('mcp-server boot smoke test', () => {
 
 /** `core-web/apps/mcp-server`, where `project.json` and `scripts/` live. */
 const APP_ROOT = join(__dirname, '..', '..');
+
+/** Every skill the server ships. A new folder under src/skills has to be added here too. */
+const SKILLS_DIR = join(__dirname, '..', 'skills');
+const SERVED_SKILLS = ['dot-ui-vtl-migration', 'dotcms-best-practices', 'dotcms-create-sites'];
 
 interface SkillEntry {
     uri: string;

@@ -11,7 +11,7 @@
     @if (notice(); as notice) {
         <div
             #noticeEl
-            class="flex flex-wrap items-start gap-3 rounded-sm border border-gray-300 bg-white p-3"
+            class="flex flex-wrap items-start gap-3 rounded-sm border border-gray-300 bg-gray-50 p-3 wrap-anywhere"
             role="status"
             tabindex="-1"
             data-testid="level-notice">
@@ -46,9 +46,9 @@
                     </div>
                 }
                 @if (store.levelNoticeErrorKey(); as errorKey) {
-                    <p class="p-error m-0" role="alert" data-testid="level-notice-error">
+                    <p-message severity="error" data-testid="level-notice-error">
                         {{ errorKey | dm: [notice.changeId] }}
-                    </p>
+                    </p-message>
                 }
             </div>
             <div class="flex gap-2">
@@ -75,8 +75,8 @@
         </div>
     }
 
-    <div class="field">
-        <label for="observability-logger-search">
+    <div class="flex flex-col gap-1">
+        <label for="observability-logger-search" class="text-sm font-medium">
             {{ 'observability.logging.loggers.search' | dm }}
         </label>
         <input
@@ -97,18 +97,19 @@
                 pButton
                 type="button"
                 [outlined]="true"
+                #setTypedButton
                 (click)="openDialog(name, null)"
                 data-testid="logger-table-set-typed">
-                {{ 'observability.logging.loggers.set-typed' | dm: [name] }}
+                {{ 'observability.logging.loggers.set-typed' | dm: [typedLabel(name)] }}
             </button>
         </div>
     }
 
     @if (isError() && rows().length === 0) {
         <div class="flex flex-wrap items-center gap-3">
-            <p class="m-0" role="alert" data-testid="logger-table-error">
+            <p-message severity="error" data-testid="logger-table-error">
                 {{ 'observability.logging.loggers.error' | dm }}
-            </p>
+            </p-message>
             <button
                 pButton
                 type="button"
@@ -149,88 +150,97 @@
                 </button>
             </div>
         }
-        <table class="w-full border-collapse text-left">
-            <thead>
-                <tr class="border-b border-gray-300">
-                    <th scope="col" class="p-2">
-                        {{ 'observability.logging.loggers.column.logger' | dm }}
-                    </th>
-                    <th scope="col" class="p-2">
-                        {{ 'observability.logging.loggers.column.level' | dm }}
-                    </th>
-                    <th scope="col" class="p-2">
-                        {{ 'observability.logging.loggers.column.source' | dm }}
-                    </th>
-                    <th scope="col" class="p-2">
-                        {{ 'observability.logging.loggers.column.action' | dm }}
-                    </th>
-                </tr>
-            </thead>
-            <tbody>
-                @for (row of rows(); track row.logger.name; let index = $index) {
-                    <tr
-                        class="border-b border-gray-200 align-top"
-                        [attr.data-testid]="'logger-table-row-' + row.logger.name">
-                        <td class="p-2">
-                            <dot-observability-copy-name
-                                [label]="row.label"
-                                [technicalName]="row.logger.name" />
-                            @if (row.heldBy; as profile) {
-                                <p
-                                    class="m-0 mt-1 text-sm text-gray-700"
-                                    data-testid="logger-table-profile-note">
-                                    {{
-                                        'observability.logging.loggers.held-by-profile'
-                                            | dm: [profile]
-                                    }}
-                                </p>
-                            }
-                        </td>
-                        <td class="p-2 font-mono" data-testid="logger-table-level">
-                            {{ row.logger.level }}
-                        </td>
-                        <td class="p-2" data-testid="logger-table-source">
-                            {{ 'observability.logging.source.' + row.logger.source | dm }}
-                            @if (row.logger.source === 'INHERITED' && row.logger.inheritedFrom) {
-                                {{
-                                    'observability.logging.loggers.inherited-from'
-                                        | dm: [row.logger.inheritedFrom]
-                                }}
-                            }
-                        </td>
-                        <td class="p-2">
-                            <div class="flex flex-col items-start gap-1">
-                                <button
-                                    pButton
-                                    type="button"
-                                    [text]="true"
-                                    [disabled]="row.logger.protected"
-                                    [attr.aria-label]="row.setLevelLabel"
-                                    [attr.aria-describedby]="
-                                        row.logger.protected ? 'logger-table-reason-' + index : null
-                                    "
-                                    (click)="openDialog(row.logger.name, row.logger.level)"
-                                    data-testid="logger-table-set-level">
-                                    {{ 'observability.logging.loggers.set-level' | dm }}
-                                </button>
-                                @if (row.logger.protected) {
-                                    <span
-                                        class="text-sm font-semibold"
-                                        data-testid="logger-table-protected">
-                                        {{ 'observability.logging.loggers.protected' | dm }}
-                                    </span>
-                                    <span
-                                        class="text-sm text-gray-700"
-                                        [id]="'logger-table-reason-' + index">
-                                        {{ 'observability.logging.loggers.protected.reason' | dm }}
-                                    </span>
-                                }
-                            </div>
-                        </td>
+        <div class="overflow-x-auto">
+            <table class="w-full border-collapse text-left text-sm">
+                <thead>
+                    <tr class="border-b border-gray-300">
+                        <th scope="col" class="p-2">
+                            {{ 'observability.logging.loggers.column.logger' | dm }}
+                        </th>
+                        <th scope="col" class="p-2">
+                            {{ 'observability.logging.loggers.column.level' | dm }}
+                        </th>
+                        <th scope="col" class="p-2">
+                            {{ 'observability.logging.loggers.column.source' | dm }}
+                        </th>
+                        <th scope="col" class="p-2">
+                            {{ 'observability.logging.loggers.column.action' | dm }}
+                        </th>
                     </tr>
-                }
-            </tbody>
-        </table>
+                </thead>
+                <tbody>
+                    @for (row of rows(); track row.logger.name; let index = $index) {
+                        <tr
+                            class="border-b border-gray-200 align-top"
+                            [attr.data-testid]="'logger-table-row-' + row.logger.name">
+                            <td class="p-2">
+                                <dot-observability-copy-name
+                                    [label]="row.label"
+                                    [technicalName]="row.logger.name" />
+                                @if (row.heldBy; as profile) {
+                                    <p
+                                        class="m-0 mt-1 text-sm text-gray-700"
+                                        data-testid="logger-table-profile-note">
+                                        {{
+                                            'observability.logging.loggers.held-by-profile'
+                                                | dm: [profile]
+                                        }}
+                                    </p>
+                                }
+                            </td>
+                            <td class="p-2" data-testid="logger-table-level">
+                                {{ row.logger.level }}
+                            </td>
+                            <td class="p-2 whitespace-nowrap" data-testid="logger-table-source">
+                                {{ 'observability.logging.source.' + row.logger.source | dm }}
+                                @if (row.inheritedFrom; as from) {
+                                    {{
+                                        'observability.logging.loggers.inherited-from' | dm: [from]
+                                    }}
+                                }
+                            </td>
+                            <td class="p-2">
+                                <div class="flex min-w-28 flex-col items-start gap-1">
+                                    <button
+                                        pButton
+                                        type="button"
+                                        class="-my-1 -ml-2 whitespace-nowrap"
+                                        size="small"
+                                        [text]="true"
+                                        [disabled]="row.logger.protected"
+                                        [attr.aria-label]="row.setLevelLabel"
+                                        [attr.aria-describedby]="
+                                            row.logger.protected
+                                                ? 'logger-table-reason-' + index
+                                                : null
+                                        "
+                                        #setLevelButton
+                                        (click)="openDialog(row.logger.name, row.logger.level)"
+                                        data-testid="logger-table-set-level">
+                                        {{ 'observability.logging.loggers.set-level' | dm }}
+                                    </button>
+                                    @if (row.logger.protected) {
+                                        <span
+                                            class="text-sm font-semibold"
+                                            data-testid="logger-table-protected">
+                                            {{ 'observability.logging.loggers.protected' | dm }}
+                                        </span>
+                                        <span
+                                            class="text-sm text-gray-700"
+                                            [id]="'logger-table-reason-' + index">
+                                            {{
+                                                'observability.logging.loggers.protected.reason'
+                                                    | dm
+                                            }}
+                                        </span>
+                                    }
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
     }
 
     <!-- Outside the rows, so the button pressed keeps focus while the next page loads. -->
@@ -268,5 +278,6 @@
     <dot-observability-level-dialog
         [(visible)]="dialogOpen"
         [name]="dialogName()"
-        [currentLevel]="dialogLevel()" />
+        [currentLevel]="dialogLevel()"
+        (openerGone)="returnFocus($event)" />
 </section>
