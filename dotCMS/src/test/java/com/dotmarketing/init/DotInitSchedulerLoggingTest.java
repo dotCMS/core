@@ -8,6 +8,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import com.dotcms.cdi.CDIUtils;
 import com.dotcms.observability.ObservabilityFeature;
 import com.dotcms.observability.logging.LoggingStateReconciler;
+import com.dotcms.observability.logviewer.LogCapture;
 import org.junit.After;
 import org.junit.Test;
 import org.mockito.MockedStatic;
@@ -30,27 +31,32 @@ public class DotInitSchedulerLoggingTest {
     @Test
     public void testStartLoggingStateReconciler_WhenFeatureIsOff_ShouldNotLookUpOrStartTheReconciler() {
         ObservabilityFeature.setEnabledForTesting(false);
-        try (MockedStatic<CDIUtils> cdi = mockStatic(CDIUtils.class)) {
+        try (MockedStatic<CDIUtils> cdi = mockStatic(CDIUtils.class);
+             MockedStatic<LogCapture> capture = mockStatic(LogCapture.class)) {
             DotInitScheduler.startLoggingStateReconciler();
 
             cdi.verifyNoInteractions();
+            capture.verifyNoInteractions();
         }
     }
 
     /**
      * Given Scenario: the feature flag is on.
-     * Expected Result: the reconciler of the node is started.
+     * Expected Result: the reconciler of the node is started, and the Log viewer's capture is left to its own
+     * start-up listener, so the scheduler does not touch it.
      */
     @Test
     public void testStartLoggingStateReconciler_WhenFeatureIsOn_ShouldStartTheReconciler() {
         ObservabilityFeature.setEnabledForTesting(true);
         final LoggingStateReconciler reconciler = mock(LoggingStateReconciler.class);
-        try (MockedStatic<CDIUtils> cdi = mockStatic(CDIUtils.class)) {
+        try (MockedStatic<CDIUtils> cdi = mockStatic(CDIUtils.class);
+             MockedStatic<LogCapture> capture = mockStatic(LogCapture.class)) {
             cdi.when(() -> CDIUtils.getBeanThrows(LoggingStateReconciler.class)).thenReturn(reconciler);
 
             DotInitScheduler.startLoggingStateReconciler();
 
             verify(reconciler).start();
+            capture.verifyNoInteractions();
         }
     }
 }

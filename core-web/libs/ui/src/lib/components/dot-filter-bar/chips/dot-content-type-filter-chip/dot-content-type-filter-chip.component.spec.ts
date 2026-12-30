@@ -10,7 +10,7 @@ import {
     DotCMSContentType,
     DotPagination
 } from '@dotcms/dotcms-models';
-import { MockDotMessageService } from '@dotcms/utils-testing';
+import { createFakeContentType, MockDotMessageService } from '@dotcms/utils-testing';
 
 import { DotContentTypeFilterChipComponent } from './dot-content-type-filter-chip.component';
 
@@ -38,9 +38,22 @@ describe('DotContentTypeFilterChipComponent', () => {
             { provide: DOT_FILTER_FACADE, useValue: facade },
             mockProvider(DotContentTypeService, {
                 getAllContentTypes: vi.fn().mockReturnValue(of([])),
-                getContentTypesWithPagination: vi
-                    .fn()
-                    .mockReturnValue(of({ contentTypes: [], pagination: {} }))
+                // A server that has every type it is asked to ensure. The selector asks about the
+                // stored types and reports the ones the server lacks, and these tests trigger
+                // that report themselves.
+                getContentTypesWithPagination: vi.fn(({ ensure }: { ensure?: string }) =>
+                    of({
+                        contentTypes: (ensure?.split(',') ?? []).map((variable) =>
+                            createFakeContentType({
+                                variable,
+                                name: variable,
+                                baseType: 'CONTENT',
+                                system: false
+                            })
+                        ),
+                        pagination: {}
+                    })
+                )
             }),
             { provide: DotMessageService, useValue: new MockDotMessageService({}) }
         ]

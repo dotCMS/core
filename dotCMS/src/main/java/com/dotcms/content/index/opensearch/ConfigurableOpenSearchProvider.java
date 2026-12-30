@@ -13,6 +13,7 @@ import org.apache.hc.client5.http.impl.auth.BasicCredentialsProvider;
 import org.apache.hc.client5.http.ssl.ClientTlsStrategyBuilder;
 import org.apache.hc.client5.http.psl.PublicSuffixMatcherLoader;
 import org.apache.hc.client5.http.ssl.DefaultHostnameVerifier;
+import org.apache.hc.client5.http.ssl.HostnameVerificationPolicy;
 import org.apache.hc.client5.http.ssl.NoopHostnameVerifier;
 import org.apache.hc.client5.http.ssl.TrustAllStrategy;
 import org.apache.hc.client5.http.ssl.TrustSelfSignedStrategy;
@@ -177,7 +178,10 @@ class ConfigurableOpenSearchProvider {
     }
 
     /**
-     * Create OpenSearch transport based on configuration
+     * Creates the OpenSearch transport: endpoints, authentication, timeouts, TLS and connection pool.
+     *
+     * @param config the resolved client configuration
+     * @return the transport the OpenSearch client sends its requests through
      */
     private OpenSearchTransport createTransport(OSClientConfig config) {
         HttpHost[] hosts = createHttpHosts(config.endpoints());
@@ -190,6 +194,10 @@ class ConfigurableOpenSearchProvider {
                 configureAuthentication(httpClientBuilder, config);
                 configureRequestTimeouts(httpClientBuilder, config);
                 configureConnectionManager(httpClientBuilder, config);
+                // opensearch-java unzips gzip responses itself, going by the Content-Encoding header.
+                // Since httpclient5 5.6 the async client also unzips them and leaves that header in
+                // place, so without this every gzip response fails with "Not in GZIP format".
+                httpClientBuilder.disableContentCompression();
                 return httpClientBuilder;
             } catch (Exception e) {
                 Logger.error(this.getClass(), "Error configuring HTTP client", e);
@@ -292,7 +300,10 @@ class ConfigurableOpenSearchProvider {
                 // JVM trust manager, and the trust manager installed for OS_TLS_TRUST_SELF_SIGNED skips it.
                 tlsBuilder.setHostnameVerifier(new DefaultHostnameVerifier(PublicSuffixMatcherLoader.getDefault()));
             } else {
-                tlsBuilder.setHostnameVerifier(NoopHostnameVerifier.INSTANCE);
+                // Both are needed: with a verifier alone the client also asks the JDK to check the name
+                // (policy BOTH), and since httpclient5 5.6.4 that check takes effect on this async client.
+                tlsBuilder.setHostnameVerifier(NoopHostnameVerifier.INSTANCE)
+                    .setHostnameVerificationPolicy(HostnameVerificationPolicy.CLIENT);
                 Logger.warn(this.getClass(), "OpenSearch TLS server certificate and hostname verification"
                     + " is turned off (OS_TLS_CERT_REQUIRED=false). Set it to true, and set OS_TLS_CA_CERT"
                     + " when the server certificate is signed by a private CA.");

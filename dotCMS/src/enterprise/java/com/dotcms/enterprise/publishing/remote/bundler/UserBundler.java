@@ -16,6 +16,7 @@ import com.dotcms.publisher.pusher.PushPublisherConfig;
 import com.dotcms.publisher.pusher.wrapper.UserWrapper;
 import com.dotcms.publishing.*;
 import com.dotcms.publishing.output.BundleOutput;
+import com.dotcms.rendering.velocity.viewtools.util.UserCopies;
 import com.dotmarketing.beans.UserProxy;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.Role;
@@ -62,13 +63,12 @@ public class UserBundler implements IBundler {
     }
 
     /**
-     * Prepares all the bundler structure in order to push a user
+     * Writes one file per queued user, under the bundle's users folder, with the user's data and
+     * its own role. Credential fields are left out (see {@link #copyForBundle(User)}).
      *
-     *
-     * @param bundleOutput
-     * @param status
-     * @throws com.dotcms.publishing.DotBundleException
-     *
+     * @param bundleOutput the bundle the user files are written to
+     * @param status the status of the bundle build, which records a failure
+     * @throws DotBundleException if a user cannot be loaded or written
      */
     @Override
     public void generate(final BundleOutput bundleOutput, final BundlerStatus status) throws DotBundleException {
@@ -97,8 +97,8 @@ public class UserBundler implements IBundler {
 
                 Role userRole = APILocator.getRoleAPI().getUserRole(user);
 
-                //Prepare and Bundle the found user
-                UserWrapper wrapper = new UserWrapper( user, userRole );
+                //Prepare and Bundle the found user, without its credential fields
+                UserWrapper wrapper = new UserWrapper( copyForBundle( user ), userRole );
                 wrapper.setOperation( operation );
 
                 //Prepare the file where we are going to write all this user information
@@ -124,6 +124,19 @@ public class UserBundler implements IBundler {
             status.addFailure();
             throw new DotBundleException( this.getClass().getName() + " : " + "generate()" + e.getMessage() + ": Unable to pull content", e );
         }
+    }
+
+    /**
+     * Returns the copy of a user that goes into a bundle file: the profile fields of the given
+     * user without its password, password-reset token or remember-me token, none of which a
+     * receiving instance uses (it gives a new user a password of its own). The given user, often
+     * the cached instance, is not changed.
+     *
+     * @param user the user to bundle
+     * @return a new {@link User} with the same profile values and no credential fields
+     */
+    static User copyForBundle(final User user) {
+        return UserCopies.withoutCredentials(user);
     }
 
     @Override

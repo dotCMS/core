@@ -7,6 +7,7 @@ import {
 import { vi } from 'vitest';
 
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
+import { provideRouter } from '@angular/router';
 
 import { DotMessageService } from '@dotcms/data-access';
 import { LoginService } from '@dotcms/dotcms-js';
@@ -36,6 +37,7 @@ describe('DotObservabilityProfileListComponent', () => {
         component: DotObservabilityProfileListComponent,
         detectChanges: false,
         providers: [
+            provideRouter([]),
             provideNoopAnimations(),
             mockProvider(LoginService, { currentUserLanguageId: 'en_US' }),
             { provide: DotMessageService, useFactory: createObservabilityMessageService }
@@ -175,6 +177,27 @@ describe('DotObservabilityProfileListComponent', () => {
             expect(spectator.query(byTestId('profile-dialog-submit'), { root: true })).toHaveText(
                 'Extend by 30 minutes'
             );
+        });
+
+        it('should link to the Log viewer on its names since it was turned on', () => {
+            const link = item('sign-in')?.querySelector(
+                '[data-testid="profile-list-view-output"]'
+            ) as HTMLAnchorElement;
+            const url = new URL(link.href);
+
+            expect(link).toHaveText('View output');
+            expect(link).toHaveAttribute('aria-label', 'View output of Sign-in and authentication');
+            expect(url.pathname).toBe('/observability-beta/logs');
+            expect(url.searchParams.get('names')).toBe(
+                'com.dotcms.auth,com.dotcms.cms.login,com.dotcms.rest.WebResource'
+            );
+            expect(url.searchParams.get('from')).toBe('2026-12-09T14:00:00Z');
+        });
+
+        it('should not link a profile that is off', () => {
+            expect(
+                item('indexing')?.querySelector('[data-testid="profile-list-view-output"]')
+            ).toBeNull();
         });
 
         it('should take the active state from the active changes, not only the profile list', () => {

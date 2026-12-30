@@ -8,12 +8,13 @@ import {
 import { of } from 'rxjs';
 
 import { DotContentTypeService, DotWorkflowActionsFireService } from '@dotcms/data-access';
-import { DotContentletDepths } from '@dotcms/dotcms-models';
+import { DotCMSContentlet, DotContentletDepths } from '@dotcms/dotcms-models';
 import { DotBrowsingService } from '@dotcms/ui';
 import { createFakeContentlet } from '@dotcms/utils-testing';
 
 import { DotEditContentService } from './dot-edit-content.service';
 
+import { getContentPermissions } from '../utils/content-permissions.util';
 import { CONTENT_TYPE_MOCK } from '../utils/mocks';
 
 const CONTENT_API_ENDPOINT = '/api/v1/content';
@@ -45,6 +46,21 @@ describe('DotEditContentService', () => {
             const ID = '1';
             spectator.service.getContentById({ id: ID }).subscribe();
             spectator.expectOne(`${CONTENT_API_ENDPOINT}/${ID}`, HttpMethod.GET);
+        });
+
+        it("should keep the user's permissions with the content, leaving its fields alone (#39178)", () => {
+            let contentlet: DotCMSContentlet | undefined;
+            spectator.service.getContentById({ id: '1' }).subscribe((value) => {
+                contentlet = value;
+            });
+
+            spectator
+                .expectOne(`${CONTENT_API_ENDPOINT}/1`, HttpMethod.GET)
+                .flush(JSON.stringify({ entity: { title: 'Hi' }, permissions: ['READ'] }));
+
+            expect(contentlet?.title).toBe('Hi');
+            expect(contentlet).not.toHaveProperty('permissions');
+            expect(getContentPermissions(contentlet)).toEqual(['READ']);
         });
 
         it('should get content by id and language', () => {

@@ -26,6 +26,10 @@ regression risk, acceptance) using the dotCMS issue template, and then feeds the
 `/speckit-plan` → `/speckit-tasks` → `/speckit-implement` → `/speckit-converge` flow — so the plan phase's
 **Legacy Impact** and **ADR Alignment** gates still apply.
 
+**This is optional.** Bug fixes, legacy bugs included, and small behavior changes do not need a
+spec in this repo; only new functionality does. Run this when the user asks for a spec for a fix,
+never as a required step before fixing a bug.
+
 Use `/speckit-specify` instead when the work is a NEW FEATURE rather than fixing existing
 behavior.
 

@@ -23,13 +23,7 @@ test.describe('AssetPicker keyboard', () => {
     let contentTypeId: string;
     let contentTypeVariable: string;
 
-    test.beforeEach(async ({ apiHelpers, testSuffix, adminPage }) => {
-        // The picker reopens on the globally remembered location; clearing it keeps these tests
-        // independent of whatever ran before them.
-        await adminPage.addInitScript(() =>
-            window.localStorage.removeItem('dotcms.asset-picker.lastPath')
-        );
-
+    test.beforeEach(async ({ apiHelpers, testSuffix }) => {
         const contentType = await apiHelpers.createContentType(
             apiHelpers.assetPickerPayload(testSuffix)
         );

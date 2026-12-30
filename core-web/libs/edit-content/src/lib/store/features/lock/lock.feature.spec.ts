@@ -30,6 +30,7 @@ import {
 import { withLock } from './lock.feature';
 
 import { EDIT_CONTENT_HOST } from '../../../services/host/edit-content-host.model';
+import { attachContentPermissions } from '../../../utils/content-permissions.util';
 import { initialRootState } from '../../edit-content.store';
 import { withUI } from '../ui/ui.feature';
 
@@ -396,6 +397,74 @@ describe('LockFeature', () => {
                 patchState(store, { initialContentletState: 'new' });
 
                 expect(store.isReadOnly()).toBe(false);
+            });
+
+            describe("with the user's permissions on the content (#39178)", () => {
+                /**
+                 * Content the user may lock and has actions for, which is what edit on the
+                 * content type alone gives, with the given permissions on the content itself.
+                 */
+                const lockableState = (permissions: string[], extra: object = {}) => {
+                    dotContentletService.canLock.mockReturnValue(
+                        of({ canLock: true, locked: false } as DotContentletCanLock)
+                    );
+                    patchState(store, {
+                        contentlet: attachContentPermissions(
+                            { inode: 'inode-1', locked: false } as DotCMSContentlet,
+                            permissions
+                        ),
+                        initialContentletState: 'existing',
+                        canLock: true,
+                        currentContentActions: { scheme: [ACTION] } as any,
+                        ...extra
+                    });
+                };
+
+                it('should be true without WRITE, even if the user can lock and has actions', () => {
+                    lockableState(['READ']);
+
+                    expect(store.isReadOnly()).toBe(true);
+                });
+
+                it('should be false with WRITE', () => {
+                    lockableState(['READ', 'WRITE']);
+
+                    expect(store.isReadOnly()).toBe(false);
+                });
+
+                it("should still be true with WRITE when someone else's lock blocks the user", () => {
+                    lockableState(['READ', 'WRITE'], { canLock: false, currentContentActions: {} });
+
+                    expect(store.isReadOnly()).toBe(true);
+                });
+
+                it('should be false for new content', () => {
+                    lockableState(['READ'], { initialContentletState: 'new' });
+
+                    expect(store.isReadOnly()).toBe(false);
+                });
+
+                it('should stay true after the content is locked', () => {
+                    lockableState(['READ']);
+                    dotContentletService.lockContent.mockReturnValue(
+                        of({ inode: 'inode-1', locked: true } as DotCMSContentlet)
+                    );
+
+                    store.lockContent();
+
+                    expect(store.contentlet().locked).toBe(true);
+                    expect(store.isReadOnly()).toBe(true);
+                });
+
+                it('should stay true on an older version, which is loaded without permissions', () => {
+                    lockableState(['READ']);
+                    patchState(store, {
+                        originalContentlet: store.contentlet(),
+                        contentlet: { inode: 'inode-0' } as DotCMSContentlet
+                    });
+
+                    expect(store.isReadOnly()).toBe(true);
+                });
             });
         });
 

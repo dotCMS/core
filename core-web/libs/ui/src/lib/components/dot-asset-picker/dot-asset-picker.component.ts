@@ -31,6 +31,7 @@ import {
 } from '@dotcms/data-access';
 import {
     ComponentStatus,
+    DotAssetPickerLocation,
     DotCMSBaseTypesContentTypes,
     DotCMSContentlet,
     DotContentDriveBrowseItem,
@@ -49,7 +50,7 @@ import {
     SUCCESS_MESSAGE_LIFE,
     WARNING_MESSAGE_LIFE
 } from './constants';
-import { DotAssetPickerLocation, writeLastAssetLocation } from './last-asset-path';
+import { writeLastAssetLocation } from './last-asset-path';
 import { provideAssetPickerFieldFilterHost } from './store/asset-picker-field-filter-host';
 import { provideAssetPickerFilterFacade } from './store/asset-picker-filter-facade';
 import { DotAssetPickerStore } from './store/dot-asset-picker.store';

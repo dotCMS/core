@@ -115,11 +115,25 @@
     @switch ($step()) {
         @case (Step.ITEMS) {
             <div class="flex min-h-0 flex-1 flex-col" data-testid="pq-setup-bundle-items">
-                <div class="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
+                <div class="flex min-h-0 flex-1 flex-col overflow-hidden">
+                    <!-- The paginator of the other portlets' tables (dot-users, Content Drive):
+                         page report and arrows, items per page, no page links or first and last.
+                         Scrollable with a flex height, so it pins below the rows. -->
                     <p-table
                         [value]="$tableRows()"
+                        [paginator]="true"
+                        [showFirstLastIcon]="false"
+                        [showPageLinks]="false"
+                        [showCurrentPageReport]="true"
+                        [currentPageReportTemplate]="('Page' | dm) + ' {currentPage}'"
+                        paginatorDropdownAppendTo="body"
+                        [rows]="$assetsState.rows()"
+                        [first]="$tableFirst()"
+                        [rowsPerPageOptions]="assetsRowsPerPageOptions"
+                        (onPage)="onAssetsPage($event)"
                         dataKey="asset"
-                        [scrollable]="false"
+                        [scrollable]="true"
+                        scrollHeight="flex"
                         [rowHover]="true"
                         [tableStyle]="tableStyleFixed"
                         data-testid="pq-setup-bundle-asset-table">
@@ -253,45 +267,6 @@
                             </tr>
                         </ng-template>
                     </p-table>
-                </div>
-
-                <div
-                    class="flex items-center justify-center gap-2 border-t border-gray-200 px-4 py-2">
-                    <span
-                        class="text-color-secondary text-sm"
-                        data-testid="pq-setup-bundle-asset-page">
-                        {{ 'publishing-queue.setup-bundle.page' | dm }} {{ $assetsState.page() }}
-                    </span>
-                    <p-button
-                        [text]="true"
-                        [rounded]="true"
-                        size="small"
-                        severity="secondary"
-                        [disabled]="$isFirstAssetsPage()"
-                        (onClick)="onAssetsPagePrev()"
-                        [ariaLabel]="'publishing-queue.setup-bundle.prev-page' | dm"
-                        data-testid="pq-setup-bundle-asset-prev">
-                        <ng-template #icon>
-                            <span class="material-symbols-rounded" aria-hidden="true">
-                                keyboard_arrow_left
-                            </span>
-                        </ng-template>
-                    </p-button>
-                    <p-button
-                        [text]="true"
-                        [rounded]="true"
-                        size="small"
-                        severity="secondary"
-                        [disabled]="$isLastAssetsPage()"
-                        (onClick)="onAssetsPageNext()"
-                        [ariaLabel]="'publishing-queue.setup-bundle.next-page' | dm"
-                        data-testid="pq-setup-bundle-asset-next">
-                        <ng-template #icon>
-                            <span class="material-symbols-rounded" aria-hidden="true">
-                                keyboard_arrow_right
-                            </span>
-                        </ng-template>
-                    </p-button>
                 </div>
             </div>
 

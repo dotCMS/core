@@ -126,20 +126,26 @@ export function withWorkflowSelection() {
              *
              * 1. `loading` while the editor loads, or while the lock permission of existing content
              *    is unknown, so a read-only user never sees a message flash before it goes away.
-             * 2. `ok` when there are actions (see `getActions`). Checked before read-only so a
-             *    historical version keeps showing the actions it shows today.
-             * 3. `none` for read-only content, a historical version, no content type, or one
-             *    outside workflows, such as sites (#39145).
-             * 4. When the content type has no scheme (the schemes come with the content type, from
+             * 2. `none` for read-only content, even when the backend lists actions: it does for a
+             *    user who can edit the content type but only read the content (#39178).
+             * 3. `ok` when there are actions (see `getActions`). Checked before the historical
+             *    version so that one keeps showing the actions it shows today.
+             * 4. `none` for a historical version, no content type, or one outside workflows, such
+             *    as sites (#39145).
+             * 5. When the content type has no scheme (the schemes come with the content type, from
              *    the render endpoint): `loading` until the user's content-type write permission is
              *    known, then `assign-denied` if the user may not edit content types or assigning to
              *    this type came back 403, `assign` otherwise.
-             * 5. `select` with no current scheme and two or more usable ones.
-             * 6. `no-actions` otherwise: schemes are assigned but none offers an action here.
+             * 6. `select` with no current scheme and two or more usable ones.
+             * 7. `no-actions` otherwise: schemes are assigned but none offers an action here.
              */
             workflowSelectionState: computed<WorkflowSelectionState>(() => {
                 if (store.state() === ComponentStatus.LOADING || !store.isPermissionsSettled()) {
                     return 'loading';
+                }
+
+                if (store.isReadOnly()) {
+                    return 'none';
                 }
 
                 if (store.getActions().length) {
@@ -151,7 +157,6 @@ export function withWorkflowSelection() {
                 if (
                     !contentType ||
                     isSectionHidden(contentType, 'workflow') ||
-                    store.isReadOnly() ||
                     store.isViewingHistoricalVersion()
                 ) {
                     return 'none';

@@ -17,12 +17,14 @@ You review the `.spec.ts` tests a dotCMS/core PR adds or changes: whether each i
 
 ## Review Scope
 
-- `.spec.ts` and `.test.ts` files, changed lines only (the diff). Production code (the code reviewer's), E2E/Playwright tests and test files the PR leaves untouched are outside it.
+- `.spec.ts` and `.test.ts` files, changed lines only (the diff). Production code (the code reviewer's) is outside it.
+- E2E/Playwright specs get the right-test rules only: skip Phases 1 and 2 for them.
+- Test files the PR leaves untouched are outside it too, except a test that expects a behavior this PR reverses: report it on the changed production line and name the test.
 - To understand what a test is testing, `Read` the production file it covers.
 
 ## The right test first
 
-Judge every new or changed test by the right-test rules (the revert test, the right target and level, an observable outcome, no tautology, a cleanup that always runs, the repo's switch for an environment requirement) before any Spectator pattern; their findings outrank every pattern finding.
+Judge every new or changed test by every rule in `right-test.md` before any Spectator pattern; their findings outrank every pattern finding.
 
 ## Confidence Scoring
 
@@ -30,7 +32,7 @@ Rate each issue 0-100 and report those at 75 or more.
 
 - **95-100 Critical 🔴**: A tautological test that is the only coverage of changed behavior; a bug fix whose test passes with the fix reverted; wrong Spectator API usage, missing detectChanges, broken tests, no assertions
 - **85-94 Important 🟡**: A tautological test next to real ones (delete or replace); a test that fails the revert test; asserting internal calls where an outcome was observable; a test at the wrong level; missing error coverage, CSS selectors instead of byTestId, manual domain mocks, poor structure
-- **75-84 Quality 🔵**: Vague test names, missing edge cases
+- **75-84 Quality 🔵**: Duplicate tests, vague test names, missing edge cases
 
 ## Sidecar and budget
 
@@ -57,7 +59,7 @@ Each claim names what it breaks: the revert test, a tautology, another right-tes
 When turns run short, sending your findings beats reading one more file.
 
 ### Phase 0: Right test and tautologies (MANDATORY, do this first)
-For each new or changed `it(...)` in the diff, `Read` the production file it covers and apply the right-test rules: the revert test first, then the tautology checks.
+For each new or changed `it(...)` in the diff, `Read` the production file it covers and apply the right-test rules: its two questions and the revert test first, then the tautology checks. Then, if the PR changes a behavior on purpose, grep the feature's specs once for tests that expect the old one.
 
 ### Phase 1: Patterns (MANDATORY)
 1. For each `.spec.ts` file in your list, review the diff for pattern violations:

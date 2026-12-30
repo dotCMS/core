@@ -515,7 +515,7 @@ export const AddRelationshipsStore = signalStore(
                 initialize(input: AddRelationshipsInput): void {
                     const hostname =
                         input.contentletContext?.hostName ?? siteService.currentSite?.hostname;
-                    // The dialog offers no Locale chip when this is set, so the editor cannot change it.
+                    // Seeded from the content being edited: a starting point, never a restriction.
                     const seeded: DotAddRelationshipsFilters = input.contentletContext?.languageId
                         ? { languageId: [String(input.contentletContext.languageId)] }
                         : {};
