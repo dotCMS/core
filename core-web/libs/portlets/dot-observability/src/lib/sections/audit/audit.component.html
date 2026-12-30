@@ -72,9 +72,9 @@
             </p>
         }
     } @else if (isError()) {
-        <p class="m-0" role="alert" data-testid="audit-error">
+        <p-message severity="error" data-testid="audit-error">
             {{ 'observability.audit.error' | dm }}
-        </p>
+        </p-message>
     } @else {
         <div
             class="flex flex-col gap-2"

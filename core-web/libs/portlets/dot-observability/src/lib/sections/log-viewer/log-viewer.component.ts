@@ -13,6 +13,7 @@ import { ButtonModule } from 'primeng/button';
 import { MessageModule } from 'primeng/message';
 import { SkeletonModule } from 'primeng/skeleton';
 
+import { DotMessageService } from '@dotcms/data-access';
 import { LoginService } from '@dotcms/dotcms-js';
 import { ComponentStatus } from '@dotcms/dotcms-models';
 import { DotMessagePipe } from '@dotcms/ui';
@@ -26,6 +27,7 @@ import { LogViewerStore } from './log-viewer.store';
 import { DotObservabilityTimeComponent } from '../../components/time/time.component';
 import { LogEntry, LogViewerFilter } from '../../models/log-viewer.models';
 import { DotObservabilityLogsService } from '../../services/dot-observability-logs.service';
+import { loggerName } from '../../utils/logging-text';
 import { userLocale } from '../../utils/user-locale';
 
 /** True when two filters differ only in whether to follow. */
@@ -54,7 +56,7 @@ function sameExceptFollow(a: LogViewerFilter | null, b: LogViewerFilter): boolea
     providers: [LogViewerStore],
     changeDetection: ChangeDetectionStrategy.OnPush,
     templateUrl: './log-viewer.component.html',
-    host: { class: 'flex h-full min-h-0 flex-col gap-3 p-3' }
+    host: { class: 'flex h-full min-h-0 flex-col gap-3 p-4' }
 })
 export class DotObservabilityLogViewerComponent {
     protected readonly store = inject(LogViewerStore);
@@ -62,6 +64,7 @@ export class DotObservabilityLogViewerComponent {
     readonly #route = inject(ActivatedRoute);
     readonly #logs = inject(DotObservabilityLogsService);
     readonly #login = inject(LoginService);
+    readonly #messages = inject(DotMessageService);
     protected readonly table = viewChild(DotLogEntryTableComponent);
 
     protected readonly filter = signal<LogViewerFilter | null>(null);
@@ -74,6 +77,14 @@ export class DotObservabilityLogViewerComponent {
             ? this.#logs.downloadUrl(filter, Intl.DateTimeFormat().resolvedOptions().timeZone)
             : null;
     });
+
+    /** The notes on levels, with the root logger in words. */
+    protected readonly levelNotes = computed(() =>
+        this.store.levelNotes().map((note) => ({
+            ...note,
+            label: loggerName(this.#messages, note.name)
+        }))
+    );
 
     protected readonly isLoading = computed(() => this.store.status() === ComponentStatus.LOADING);
     protected readonly isError = computed(() => this.store.status() === ComponentStatus.ERROR);

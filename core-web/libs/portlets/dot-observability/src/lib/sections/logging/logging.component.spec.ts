@@ -65,6 +65,7 @@ describe('DotObservabilityLoggingComponent', () => {
     });
 
     it('should say the active changes are out of date, and when they last loaded, after a failed refresh', () => {
+        store.loggingActive.set([]);
         store.loggingActiveStale.set(true);
         spectator.detectChanges();
 
@@ -72,6 +73,14 @@ describe('DotObservabilityLoggingComponent', () => {
         expect(stale).toContainText('The active logging changes are out of date');
         expect(stale?.querySelector('time')).toExist();
         expect(spectator.query(byTestId('profile-list-item-sign-in'))).toExist();
+    });
+
+    it('should leave that to the notice above the sections while it lists the changes', () => {
+        store.loggingActive.set([createLoggingChange()]);
+        store.loggingActiveStale.set(true);
+        spectator.detectChanges();
+
+        expect(spectator.query(byTestId('logging-stale'))).not.toExist();
     });
 
     it('should hold the profiles, the logger levels and the record of changes, in that order', () => {

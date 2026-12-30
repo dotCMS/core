@@ -20,11 +20,11 @@ const STATUS_LOOK: Record<ObservabilityCheckStatus, { icon: string; tone: string
     changeDetection: ChangeDetectionStrategy.OnPush,
     template: `
         <span
-            class="inline-flex items-center gap-1 rounded-sm px-2 py-0.5 text-sm font-medium"
+            class="inline-flex items-center gap-1 rounded-sm px-2 py-0.5 text-sm font-medium whitespace-nowrap"
             [class]="look().tone"
             data-testid="status-tag">
             <span
-                class="material-symbols-outlined text-base leading-none"
+                class="material-symbols-rounded text-base! leading-none!"
                 [class]="'status-icon-' + status()"
                 aria-hidden="true"
                 data-testid="status-tag-icon">

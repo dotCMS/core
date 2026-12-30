@@ -2,7 +2,9 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { RouterLink } from '@angular/router';
 
 import { ButtonModule } from 'primeng/button';
+import { MessageModule } from 'primeng/message';
 import { SkeletonModule } from 'primeng/skeleton';
+import { TagModule } from 'primeng/tag';
 
 import { DotMessageService } from '@dotcms/data-access';
 import { ComponentStatus } from '@dotcms/dotcms-models';
@@ -23,6 +25,8 @@ import { logViewerLink } from '../../log-viewer/log-viewer-query-params';
 @Component({
     selector: 'dot-observability-profile-list',
     imports: [
+        TagModule,
+        MessageModule,
         ButtonModule,
         SkeletonModule,
         DotMessagePipe,

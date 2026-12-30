@@ -56,7 +56,8 @@ public interface LogLevelEngine {
      * Searches the registered loggers, the configured logger configurations and the names held by a change for names
      * containing the filter, without creating a logger.
      *
-     * @param filter part of a name, case ignored; empty matches every name
+     * @param filter part of a name, case ignored; empty matches every name. The root logger, whose name is empty, is
+     *               found by part of {@code ROOT} or "Root logger"
      * @return the matching states, sorted by name
      */
     List<LoggerState> find(String filter);

@@ -18,6 +18,7 @@ import {
 import { ButtonModule } from 'primeng/button';
 import { DialogModule } from 'primeng/dialog';
 import { InputTextModule } from 'primeng/inputtext';
+import { MessageModule } from 'primeng/message';
 
 import { DotMessageService } from '@dotcms/data-access';
 import { LoginService } from '@dotcms/dotcms-js';
@@ -46,7 +47,7 @@ const TIME_FORMAT: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle
  */
 @Component({
     selector: 'dot-observability-profile-dialog',
-    imports: [ButtonModule, DialogModule, InputTextModule, DotMessagePipe],
+    imports: [MessageModule, ButtonModule, DialogModule, InputTextModule, DotMessagePipe],
     changeDetection: ChangeDetectionStrategy.OnPush,
     templateUrl: './profile-dialog.component.html'
 })
@@ -64,10 +65,14 @@ export class DotObservabilityProfileDialogComponent {
     readonly #injector = inject(Injector);
     private readonly body = viewChild<ElementRef<HTMLElement>>('body');
 
+    /** A logger name has nowhere to break, so a long one must wrap or it pushes the close button out. */
+    protected readonly dialogPt = { title: { class: 'min-w-0 wrap-anywhere' } };
     protected readonly durationChoices = DURATION_CHOICES;
     protected readonly selectedProfileId = signal<string | null>(null);
     protected readonly duration = signal<DurationChoice>(30);
     protected readonly customMinutes = signal('');
+    /** True once the custom minutes field has been typed in or left, so it is not called invalid before. */
+    protected readonly customTouched = signal(false);
     /** The change being extended: the one passed in, or the one that refused a turn-on. */
     protected readonly extending = signal<ObservabilityLoggingChange | null>(null);
 
@@ -115,6 +120,10 @@ export class DotObservabilityProfileDialogComponent {
         return /^\d+$/.test(text) && value >= 1 && value <= MAX_MINUTES ? value : null;
     });
 
+    protected readonly showMinutesError = computed(
+        () => this.customTouched() && this.minutes() === null
+    );
+
     protected readonly newEndsAt = computed(() => {
         const extending = this.extending();
         const minutes = this.minutes();
@@ -135,9 +144,19 @@ export class DotObservabilityProfileDialogComponent {
     });
 
     protected readonly submitLabel = computed(() => {
-        const minutes = this.minutes() ?? 0;
+        const minutes = this.minutes();
         const action = this.extending() ? 'extend' : 'turn-on';
         const prefix = `observability.logging.dialog.${action}`;
+
+        if (minutes === null) {
+            return this.#messages.get(
+                `observability.logging.profiles.${this.extending() ? 'extend' : 'turn-on'}`
+            );
+        }
+
+        if (minutes === 1) {
+            return this.#messages.get(`${prefix}.minute`);
+        }
 
         if (minutes === 60) {
             return this.#messages.get(`${prefix}.hour`);
@@ -240,6 +259,8 @@ export class DotObservabilityProfileDialogComponent {
 
     protected selectProfile(profileId: string): void {
         this.selectedProfileId.set(profileId);
+        // What the last attempt answered, such as "already on", is about the profile chosen before.
+        this.store.clearLoggingResult();
     }
 
     protected extendInstead(): void {
@@ -273,6 +294,7 @@ export class DotObservabilityProfileDialogComponent {
         this.selectedProfileId.set(this.change()?.profileId ?? this.profileId());
         this.duration.set(30);
         this.customMinutes.set('');
+        this.customTouched.set(false);
         this.extending.set(this.change());
         this.store.clearLoggingResult();
         if (!this.change()) {

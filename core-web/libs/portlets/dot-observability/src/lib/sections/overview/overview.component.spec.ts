@@ -6,7 +6,6 @@ import {
 } from '@openng/spectator/vitest';
 import { vi } from 'vitest';
 
-import { Clipboard } from '@angular/cdk/clipboard';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 
 import { DotMessageService } from '@dotcms/data-access';
@@ -55,7 +54,6 @@ describe('DotObservabilityOverviewComponent', () => {
         detectChanges: false,
         providers: [
             provideNoopAnimations(),
-            mockProvider(Clipboard),
             mockProvider(LoginService, { currentUserLanguageId: 'en_US' }),
             { provide: DotMessageService, useFactory: createObservabilityMessageService }
         ]
@@ -416,6 +414,15 @@ describe('DotObservabilityOverviewComponent', () => {
             setLoadedHealth(store, createHealth());
         });
 
+        it('should leave announcing a load failure to the logging banner', () => {
+            store.loggingActiveStatus.set(ComponentStatus.ERROR);
+            spectator.detectChanges();
+
+            expect(
+                spectator.query(byTestId('overview-logging'))?.querySelector('[role="alert"]')
+            ).toBeNull();
+        });
+
         it('should say when no logging change is in effect', () => {
             setActiveChanges(store, []);
             spectator.detectChanges();
@@ -423,6 +430,46 @@ describe('DotObservabilityOverviewComponent', () => {
             expect(spectator.query(byTestId('overview-logging-summary'))).toHaveText(
                 'No logging changes are in effect.'
             );
+        });
+
+        it('should not say that nothing is in effect before the first answer', () => {
+            store.loggingActiveStatus.set(ComponentStatus.LOADING);
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('overview-logging-loading'))).toHaveAttribute(
+                'role',
+                'status'
+            );
+            expect(spectator.query(byTestId('overview-logging-summary'))).not.toExist();
+        });
+
+        it('should not say that nothing is in effect when the changes could not be loaded', () => {
+            store.loggingActiveStatus.set(ComponentStatus.ERROR);
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('overview-logging-error'))).toContainText(
+                'Active logging changes could not be loaded.'
+            );
+            expect(spectator.query(byTestId('overview-logging-summary'))).not.toExist();
+        });
+
+        it('should say that "no changes" is out of date when the last refresh failed', () => {
+            setActiveChanges(store, []);
+            store.loggingActiveStale.set(true);
+            store.loggingActiveUpdatedAt.set('2026-12-09T14:50:00Z');
+            spectator.detectChanges();
+
+            const stale = spectator.query(byTestId('overview-logging-stale'));
+            expect(stale).toContainText('The active logging changes are out of date');
+            expect(stale?.querySelector('time')).toExist();
+        });
+
+        it('should leave the out-of-date message to the notice while changes are listed there', () => {
+            setActiveChanges(store, [createLoggingChange()]);
+            store.loggingActiveStale.set(true);
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('overview-logging-stale'))).not.toExist();
         });
 
         it('should count one change in effect and name its area', () => {

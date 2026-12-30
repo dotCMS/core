@@ -32,6 +32,12 @@ const OVERSCAN = 10;
 /** Viewport height assumed until it has been measured. */
 const DEFAULT_VIEWPORT = 600;
 
+const LEVEL_TONES: Record<string, string> = {
+    WARN: 'text-yellow-800',
+    ERROR: 'text-red-700',
+    FATAL: 'text-red-700'
+};
+
 const LEVEL_ICONS: Record<string, string> = {
     TRACE: 'pi pi-search',
     DEBUG: 'pi pi-cog',
@@ -130,6 +136,11 @@ export class DotLogEntryTableComponent {
             const entries = this.entries();
             untracked(() => this.#keepPosition(entries));
         });
+    }
+
+    /** Colour for the levels that report a problem; the icon and the word say the same. */
+    protected levelTone(level: string): string {
+        return LEVEL_TONES[level] ?? '';
     }
 
     protected levelIcon(level: string): string {

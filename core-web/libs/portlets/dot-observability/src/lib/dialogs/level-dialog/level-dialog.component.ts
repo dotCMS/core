@@ -10,6 +10,7 @@ import {
     Injector,
     input,
     model,
+    output,
     signal,
     untracked,
     viewChild
@@ -19,6 +20,7 @@ import { ConfirmationService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { DialogModule } from 'primeng/dialog';
 import { InputTextModule } from 'primeng/inputtext';
+import { MessageModule } from 'primeng/message';
 
 import { DotMessageService } from '@dotcms/data-access';
 import { DotMessagePipe } from '@dotcms/ui';
@@ -53,7 +55,7 @@ const HIGH_VOLUME_LEVELS: readonly string[] = ['TRACE', 'ALL'];
  */
 @Component({
     selector: 'dot-observability-level-dialog',
-    imports: [ButtonModule, DialogModule, InputTextModule, DotMessagePipe],
+    imports: [MessageModule, ButtonModule, DialogModule, InputTextModule, DotMessagePipe],
     changeDetection: ChangeDetectionStrategy.OnPush,
     templateUrl: './level-dialog.component.html'
 })
@@ -63,6 +65,8 @@ export class DotObservabilityLevelDialogComponent {
     readonly name = input('');
     /** The logger's level now, if it is known. */
     readonly currentLevel = input<string | null>(null);
+    /** Emits the logger's name on closing when the control that opened the dialog has gone. */
+    readonly openerGone = output<string>();
 
     protected readonly store = inject(ObservabilityStore);
     readonly #messages = inject(DotMessageService);
@@ -72,6 +76,8 @@ export class DotObservabilityLevelDialogComponent {
     private readonly body = viewChild<ElementRef<HTMLElement>>('body');
 
     protected readonly levels = OBSERVABILITY_LOGGER_LEVELS;
+    /** A logger name has nowhere to break, so a long one must wrap or it pushes the close button out. */
+    protected readonly dialogPt = { title: { class: 'min-w-0 wrap-anywhere' } };
     protected readonly durationChoices = DURATION_CHOICES;
     protected readonly level = signal<ObservabilityLoggerLevel>('DEBUG');
     protected readonly duration = signal<DurationChoice>(30);
@@ -144,6 +150,10 @@ export class DotObservabilityLevelDialogComponent {
             return this.#messages.get('observability.logging.level-dialog.set.level', level);
         }
 
+        if (minutes === 1) {
+            return this.#messages.get('observability.logging.level-dialog.set.minute', level);
+        }
+
         if (minutes === 60) {
             return this.#messages.get('observability.logging.level-dialog.set.hour', level);
         }
@@ -186,6 +196,7 @@ export class DotObservabilityLevelDialogComponent {
             ),
             acceptLabel: this.#messages.get('observability.logging.confirm.level.accept'),
             rejectLabel: this.#messages.get('observability.logging.confirm.cancel'),
+            rejectButtonStyleClass: 'p-button-outlined',
             accept: () => this.#send()
         });
     }
@@ -227,7 +238,14 @@ export class DotObservabilityLevelDialogComponent {
         this.#opener = null;
         // After the dialog has gone, so its own focus handling cannot take it back.
         if (opener) {
-            setTimeout(() => opener.focus());
+            const name = this.name();
+            setTimeout(() => {
+                if (opener.isConnected) {
+                    opener.focus();
+                } else {
+                    this.openerGone.emit(name);
+                }
+            });
         }
     }
 }
