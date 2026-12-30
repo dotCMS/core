@@ -321,7 +321,7 @@ perform audited actions, and confirm that no audit output is produced.
 
   | Event name | Recorded when |
   |---|---|
-  | `auth.login` | A sign-in that starts a session succeeds or fails, by any method (password, single sign-on, remembered session). |
+  | `auth.login` | A sign-in that starts a session succeeds or fails, by any method (password, single sign-on, remembered session). A sign-in refused because the site's admin-site policy (the setting that limits back-end login to named hosts and secure connections) does not allow back-end login from that host or connection is recorded as a denied sign-in. |
   | `auth.logout` | A user signs out. |
   | `auth.lockout` | A lock takes effect after repeated failed sign-ins or refused WebDAV requests. States whether it applies to one client address, to WebDAV from one client address, or to the whole account. |
   | `auth.impersonation.start`, `auth.impersonation.end` | An administrator starts or ends acting as another user. |
