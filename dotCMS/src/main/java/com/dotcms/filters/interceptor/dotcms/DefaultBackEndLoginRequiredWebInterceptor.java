@@ -43,6 +43,8 @@ public class DefaultBackEndLoginRequiredWebInterceptor implements WebInterceptor
             "\\A/dotscheduledjobs,\\A/dotadmin/#/c/,\\A/edit/," +
             "\\A/dotadmin/c/,\\A/servlet/";
 
+    private static final String BACK_END_LOGIN_PATH = "/dotAdmin/";
+
     private UserWebAPI userWebAPI;
 
     public DefaultBackEndLoginRequiredWebInterceptor() {
@@ -75,7 +77,9 @@ public class DefaultBackEndLoginRequiredWebInterceptor implements WebInterceptor
      * Stops the chain with a 401 page when the request is not logged in to the back end, unless
      * the path the container dispatches to starts with one of the allowed public sub-paths. The
      * allow-list is matched against the dispatched path rather than the raw request URI, so a raw
-     * path that begins with a public prefix but resolves elsewhere is still checked.
+     * path that begins with a public prefix but resolves elsewhere is still checked. A request for
+     * the bare back-end entry point ({@code /c} or {@code /c/}) is redirected to the back-end login
+     * instead of getting the 401 page, so login integrations that start from that page still run.
      *
      * @param request the incoming request
      * @param response the response, written to when the request is refused
@@ -128,6 +132,12 @@ public class DefaultBackEndLoginRequiredWebInterceptor implements WebInterceptor
                     session.setAttribute(WebKeys.REDIRECT_AFTER_LOGIN, SecurityUtils
                             .stripReferer(request, completeRequestedURL));
                 }
+                if (isBareBackEndEntryPoint(dispatchPath)) {
+                    // nothing under /c is served; send the user to the back-end login instead
+                    response.sendRedirect(request.getContextPath() + BACK_END_LOGIN_PATH);
+                    return Result.SKIP_NO_CHAIN;
+                }
+
                 // every path guarded here is back-end and the body is dotCMS's own page
                 ContentSecurityPolicyUtil.addBackendHeader(response);
                 response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
@@ -139,6 +149,19 @@ public class DefaultBackEndLoginRequiredWebInterceptor implements WebInterceptor
         }
 
         return result; // if it is log in, continue!
+    }
+
+    /**
+     * Tells whether the dispatched path is the bare back-end entry point, {@code /c} or
+     * {@code /c/}. Other spellings of the entry point, such as {@code //c} or
+     * {@code /c;jsessionid=1}, never reach this check: the normalization filter refuses them
+     * first. The match is case-sensitive, like the {@code /c/*} servlet mapping.
+     *
+     * @param dispatchPath the path the container dispatches to, may be null
+     * @return true only for exactly {@code /c} or {@code /c/}
+     */
+    private static boolean isBareBackEndEntryPoint(final String dispatchPath) {
+        return "/c".equals(dispatchPath) || "/c/".equals(dispatchPath);
     }
 
     /**

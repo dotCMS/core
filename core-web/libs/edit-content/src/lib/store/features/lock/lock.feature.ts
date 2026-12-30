@@ -29,6 +29,7 @@ import {
 
 import { DotContentletState, LockedContentlet } from '../../../models/dot-edit-content.model';
 import { EDIT_CONTENT_HOST } from '../../../services/host/edit-content-host.model';
+import { lacksWritePermission } from '../../../utils/content-permissions.util';
 import { escapeHtml, resolveLocker } from '../../../utils/functions.util';
 import { EditContentState } from '../../edit-content.store';
 
@@ -105,13 +106,17 @@ export function withLock() {
             /**
              * Whether the current user may only read this content.
              *
-             * Driven by the backend, not by a frontend permission guess: `_canlock` answers
-             * false and the EDITING action list is empty. That is the answer for a user with
-             * READ but no EDIT, and also for an EDIT user blocked by someone else's lock: the
-             * backend gives both the same response, and neither can save, so both get the
-             * disabled form. When someone else holds the lock, the sidebar's lock notice says
-             * why and the layout leaves out the no-permission message. New content and an
-             * unanswered `_canlock` (`null`) are never read-only.
+             * Driven by the backend, not by a frontend permission guess. Either is enough:
+             * - The user's permissions on the content don't include `WRITE`. The lock can't tell:
+             *   edit on the content type is enough to lock the content, but not to save it
+             *   (#39178). An older version is loaded without permissions, so the ones of the
+             *   content it belongs to are used.
+             * - `_canlock` answers false and the EDITING action list is empty, as when someone
+             *   else's lock blocks a user who can edit. The sidebar's lock notice then says why
+             *   and the layout leaves out the no-permission message.
+             *
+             * New content is never read-only, and an unanswered `_canlock` (`null`) doesn't make
+             * the content read-only by itself.
              *
              * @returns boolean - True when the form must render disabled.
              */
@@ -120,6 +125,10 @@ export function withLock() {
 
                 if (!contentlet?.inode || store.initialContentletState() === 'new') {
                     return false;
+                }
+
+                if (lacksWritePermission(store.originalContentlet() ?? contentlet)) {
+                    return true;
                 }
 
                 if (store.canLock() !== false) {

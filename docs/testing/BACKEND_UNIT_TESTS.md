@@ -254,7 +254,7 @@ backend: &backend
 
 ```yaml
 - name: "JVM Unit Tests"
-  maven_args: "test -Dprod -pl :dotcms-core"
+  maven_args: "test -Dprod -pl :dotcms-core,:dotcms-javadoc-doclet"
   stage_name: "JVM Tests"
 ```
 

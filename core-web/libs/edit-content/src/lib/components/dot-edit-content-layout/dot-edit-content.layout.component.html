@@ -92,10 +92,9 @@
             </p-message>
         }
 
-        <!-- Read-only banner: the backend denied the lock and offered no workflow action
-             (READ without EDIT), so the form below is disabled. When someone else holds the
-             lock, the sidebar's lock notice says why the form is disabled, so this banner is
-             not shown (#38655). -->
+        <!-- Read-only banner: the user can read the content but not edit it, so the form below is
+             disabled. When someone else holds the lock, the sidebar's lock notice says why the
+             form is disabled, so this banner is not shown (#38655). -->
         @if (isReadOnly && !lockedByOther) {
             <p-message
                 [dt]="bannerTokens"

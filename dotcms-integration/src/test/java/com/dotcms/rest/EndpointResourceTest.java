@@ -9,6 +9,7 @@ import com.dotcms.enterprise.LicenseUtil;
 import com.dotcms.enterprise.license.LicenseLevel;
 import com.dotcms.publisher.endpoint.bean.PublishingEndPoint;
 import com.dotcms.publisher.environment.bean.Environment;
+import com.dotcms.rest.exception.BadRequestException;
 import com.dotcms.rest.exception.ForbiddenException;
 import com.dotcms.util.IntegrationTestInitService;
 import com.dotmarketing.business.APILocator;
@@ -278,6 +279,104 @@ public class EndpointResourceTest {
         update(endpoint, "https", null, true);
 
         assertEquals(STORED_KEY, storedKey(endpoint));
+    }
+
+    /**
+     * Method to Test: {@link EndpointResource#update(HttpServletRequest, HttpServletResponse, String, EndpointForm)}
+     * Given: a dotCMS receiver stored with an empty key
+     * When:  it is updated with a blank authorization token
+     * Should: refuse the update, since a blank token keeps the stored key and the receiver would
+     *         be left with none.
+     */
+    @Test
+    public void test_update_receiverWithEmptyStoredKey_blankToken_isRefused() throws Exception {
+        final PublishingEndPoint endpoint = APILocator.getPublisherEndPointAPI().createEndPoint("http");
+        endpoint.setServerName(new StringBuilder("endpoint-key-" + System.nanoTime()));
+        endpoint.setProtocol("http");
+        endpoint.setAddress("receiver.example.com");
+        endpoint.setPort("8080");
+        endpoint.setAuthKey(new StringBuilder());
+        endpoint.setEnabled(true);
+        endpoint.setSending(false);
+        endpoint.setGroupId(environment.getId());
+        APILocator.getPublisherEndPointAPI().saveEndPoint(endpoint);
+
+        assertThrows(IllegalArgumentException.class, () -> update(endpoint, "   ", true));
+    }
+
+    /**
+     * Method to Test: {@link EndpointResource#update(HttpServletRequest, HttpServletResponse, String, EndpointForm)}
+     * Given: a dotCMS receiver whose stored key is an empty token, encrypted, as one created with
+     *        an empty token before receivers needed one
+     * When:  it is updated with a blank authorization token
+     * Should: refuse the update, since the stored key decrypts to nothing.
+     */
+    @Test
+    public void test_update_receiverWithEncryptedEmptyKey_blankToken_isRefused() throws Exception {
+        final PublishingEndPoint endpoint = newEndpoint("http", "");
+
+        assertThrows(IllegalArgumentException.class, () -> update(endpoint, "   ", true));
+    }
+
+    /**
+     * Method to Test: {@link EndpointResource#create(HttpServletRequest, HttpServletResponse, EndpointForm)}
+     * Given: an allowed sender whose environment id matches no environment
+     * When:  it is created
+     * Should: refuse it and save nothing.
+     */
+    @Test
+    public void test_create_senderWithUnknownEnvironment_isRefused() throws Exception {
+        final String name = "sender-unknown-env-" + System.nanoTime();
+
+        assertThrows(IllegalArgumentException.class, () -> resource.create(adminRequest(),
+                mock(HttpServletResponse.class), new EndpointForm(name, "http", "sender.example.com",
+                        "8080", "", true, true, "no-such-environment-" + System.nanoTime())));
+
+        assertNull(APILocator.getPublisherEndPointAPI().findEndPointByName(name));
+    }
+
+    /**
+     * Method to Test: {@link EndpointResource#create(HttpServletRequest, HttpServletResponse, EndpointForm)}
+     * Given: an allowed sender with no environment, as the old Publishing Environments screen saves one,
+     *        and with a token
+     * When:  it is created
+     * Should: save it.
+     */
+    @Test
+    public void test_create_senderWithNoEnvironment_isSaved() throws Exception {
+        final String name = "sender-no-env-" + System.nanoTime();
+
+        resource.create(adminRequest(), mock(HttpServletResponse.class),
+                new EndpointForm(name, "http", "sender.example.com", "8080", "a-key", true, true, ""));
+
+        final PublishingEndPoint saved = APILocator.getPublisherEndPointAPI().findEndPointByName(name);
+        try {
+            assertTrue("the sender should be saved", saved != null && saved.isSending());
+        } finally {
+            if (saved != null) {
+                APILocator.getPublisherEndPointAPI().deleteEndPointById(saved.getId());
+            }
+        }
+    }
+
+    /**
+     * Method to Test: {@link EndpointResource#create(HttpServletRequest, HttpServletResponse, EndpointForm)}
+     * Given: an enabled sender with no environment and no token, so the receiver check does not apply
+     * When:  it is created
+     * Should: refuse it with a 400 that says a key is required, and save nothing, since an enabled
+     *         endpoint without a key cannot be used.
+     */
+    @Test
+    public void test_create_enabledSenderWithNoKey_isRefused() throws Exception {
+        final String name = "sender-no-key-" + System.nanoTime();
+
+        final BadRequestException refused = assertThrows(BadRequestException.class, () -> resource.create(
+                adminRequest(), mock(HttpServletResponse.class),
+                new EndpointForm(name, "http", "sender.example.com", "8080", "", true, true, "")));
+
+        assertEquals("A key is required for this endpoint.",
+                refused.getResponse().getHeaderString("error-message"));
+        assertNull(APILocator.getPublisherEndPointAPI().findEndPointByName(name));
     }
 
     /**

@@ -29,7 +29,7 @@ test_types:
       needs_node: false
     suites:
       - name: "JVM Unit Tests"
-        maven_args: "test -Dprod -pl :dotcms-core"
+        maven_args: "test -Dprod -pl :dotcms-core,:dotcms-javadoc-doclet"
         stage_name: "JVM Tests"
       - name: "SAML Plugin Tests"
         maven_args: "test -Dprod -pl :com.dotcms.samlbundle -Dmaven.build.cache.enabled=false"

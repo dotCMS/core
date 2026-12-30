@@ -1,7 +1,7 @@
 package com.dotcms.rest.api.v1.cluster;
 
+import com.dotcms.cluster.business.ServerHeartbeats;
 import com.dotcms.content.index.domain.SearchClusterHealth;
-import com.dotmarketing.util.Config;
 import com.dotmarketing.util.UtilMethods;
 import io.vavr.control.Try;
 import java.io.Serializable;
@@ -68,13 +68,13 @@ final class ClusterNodeMapper {
     /**
      * Returns the heartbeat age after which a server counts as stale:
      * {@code CLUSTER_NODE_STALE_HEARTBEAT_SECONDS}, defaulting to three heartbeat intervals
-     * ({@code SERVER_HEARTBEAT_RUN_EVERY_SECONDS}, default 60), that is 180 seconds.
+     * ({@code SERVER_HEARTBEAT_RUN_EVERY_SECONDS}, default 60), that is 180 seconds. Delegates to
+     * {@link ServerHeartbeats#staleThresholdSeconds()}, which the observability portlet shares.
      *
      * @return the threshold in seconds
      */
     static long staleThresholdSeconds() {
-        return Config.getIntProperty("CLUSTER_NODE_STALE_HEARTBEAT_SECONDS",
-                3 * Config.getIntProperty("SERVER_HEARTBEAT_RUN_EVERY_SECONDS", 60));
+        return ServerHeartbeats.staleThresholdSeconds();
     }
 
     /**

@@ -1,13 +1,15 @@
 import { mockProvider } from '@openng/spectator/vitest';
 import { Subject } from 'rxjs';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ApplicationInitStatus } from '@angular/core';
+import { Location } from '@angular/common';
+import { ApplicationInitStatus, Provider } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
 import { Auth, LoginService, User } from '@dotcms/dotcms-js';
 
-import { setDotStorageContext } from './dot-storage.core';
+import { dotStorage, setDotStorageContext } from './dot-storage.core';
+import { DOT_STORAGE } from './dot-storage.registry';
 import { provideDotStorage } from './provide-dot-storage';
 
 // Spy on the context setter while keeping the real core, so each test can see exactly which
@@ -44,13 +46,14 @@ function fakeAuth(userId: string, loginAsUserId?: string): Auth {
  * Sets up the app providers with `LoginService` reporting `auth` now, and runs the app
  * initializers. Returns the subject standing in for `LoginService.auth$`.
  */
-async function init(auth: Auth | undefined): Promise<Subject<Auth>> {
+async function init(auth: Auth | undefined, providers: Provider[] = []): Promise<Subject<Auth>> {
     const auth$ = new Subject<Auth>();
 
     TestBed.configureTestingModule({
         providers: [
             provideDotStorage(),
-            mockProvider(LoginService, { auth, auth$: auth$.asObservable() })
+            mockProvider(LoginService, { auth, auth$: auth$.asObservable() }),
+            ...providers
         ]
     });
 
@@ -109,6 +112,55 @@ describe('provideDotStorage', () => {
         auth$.next({ user: fakeUser('admin'), loginAsUser: null, isLoginAs: false });
 
         expect(setContext).toHaveBeenLastCalledWith({ userId: 'admin', loginAs: false });
+    });
+
+    /**
+     * Sign In As and Sign Out As change the context and then reload the page at its address,
+     * which belongs to the session that ended. The address is handed to the next page load, so a
+     * screen that saves what it opens on can tell (#38092, FR-015a).
+     */
+    describe('the address a user switch reloads into', () => {
+        const ADDRESS = '/content-drive?filters=status:ARCHIVED';
+        const location = { provide: Location, useValue: { path: () => ADDRESS } };
+        const handedOver = () => dotStorage.take(DOT_STORAGE.auth.switchAddress);
+
+        // Each test starts as a page load does, with no user.
+        beforeEach(() => {
+            setDotStorageContext({ userId: null, loginAs: false });
+            setContext.mockClear();
+        });
+
+        it('should hand over the address when Sign Out As changes the context', async () => {
+            const auth$ = await init(fakeAuth('admin', 'chris'), [location]);
+
+            auth$.next(fakeAuth('admin'));
+
+            expect(handedOver()).toBe(ADDRESS);
+        });
+
+        it('should hand over the address when Sign In As changes the context', async () => {
+            const auth$ = await init(fakeAuth('admin'), [location]);
+
+            auth$.next(fakeAuth('admin', 'chris'));
+
+            expect(handedOver()).toBe(ADDRESS);
+        });
+
+        it('should hand over nothing when the page load sets the first user', async () => {
+            const auth$ = await init(undefined, [location]);
+
+            auth$.next(fakeAuth('admin'));
+
+            expect(handedOver()).toBeNull();
+        });
+
+        it('should hand over nothing when the user signs out', async () => {
+            const auth$ = await init(fakeAuth('admin'), [location]);
+
+            auth$.next(null as unknown as Auth);
+
+            expect(handedOver()).toBeNull();
+        });
     });
 
     /**

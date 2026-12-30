@@ -77,7 +77,7 @@ public class RedisPubSubImpl implements DotPubSubProvider {
             return true;
         } else {
 
-            Logger.debug(this, ()->"(PubSub stopped) Message Filtered: " + eventIn);
+            Logger.debug(this, ()->"(PubSub stopped) Message Filtered: " + eventIn.summary());
         }
 
         return false;

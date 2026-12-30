@@ -24,6 +24,11 @@ import com.dotmarketing.beans.MultiTree;
 import com.dotmarketing.beans.Permission;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.CacheLocator;
+import com.dotmarketing.business.Role;
+import com.dotmarketing.common.db.DotConnect;
+import com.dotcms.datagen.RoleDataGen;
+import com.dotcms.datagen.TestUserUtils;
+import com.dotcms.datagen.UserDataGen;
 import com.dotmarketing.business.PermissionAPI;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotSecurityException;
@@ -2671,5 +2676,127 @@ public class HTMLPageAssetRenderedTest {
 
         // Assert UVE script is present in page.rendered.
         assertTrue("UVE script should be present in page.rendered", html.contains(sdkEditorTestScript));
+    }
+
+    /**
+     * Container code that asks the email template tool for its object and then tries to send.
+     * Each outcome prints a marker, so the page shows what the tool allowed.
+     */
+    private static final String EMAIL_TOOL_CONTAINER_CODE =
+            "[#if($mailer.getMailer())email-object#{else}no-email-object#end]"
+                    + "[#if($mailer.getMailer())#{else}$mailer.sendEmail('to@example.com', "
+                    + "'from@example.com', 'Subject', 'Body', false)#end]";
+
+    /**
+     * Method to test: {@link HTMLPageAssetRenderedAPI#getPageHtml(PageContext, HttpServletRequest,
+     * HttpServletResponse)}
+     * Given scenario: a live page whose container code calls the email template tool, the
+     * container last saved by a user without the Scripting Developer role
+     * Expected result: the tool hands out no object and sending returns its refusal text, so the
+     * author the container render announces reaches the tool
+     */
+    @Test
+    public void emailToolInContainerCodeIsRefusedForAuthorWithoutScriptingRole() throws Exception {
+        final User author = new UserDataGen().nextPersisted();
+        try {
+            final String html = renderPageWithContainerLastSavedBy(author, EMAIL_TOOL_CONTAINER_CODE);
+            assertTrue(html, html.contains("[no-email-object]"));
+            assertFalse(html, html.contains("[email-object]"));
+            assertTrue(html, html.contains("[Sending email is not allowed for the author of this code]"));
+        } finally {
+            deleteUser(author);
+        }
+    }
+
+    /**
+     * Method to test: {@link HTMLPageAssetRenderedAPI#getPageHtml(PageContext, HttpServletRequest,
+     * HttpServletResponse)}
+     * Given scenario: the same container code, the container last saved by a Scripting Developer
+     * Expected result: the tool hands out its object
+     */
+    @Test
+    public void emailToolInContainerCodeHandsOutTheObjectForScriptingDeveloper() throws Exception {
+        Role scriptingRole = APILocator.getRoleAPI().loadRoleByKey(Role.SCRIPTING_DEVELOPER);
+        if (scriptingRole == null) {
+            scriptingRole = new RoleDataGen().key(Role.SCRIPTING_DEVELOPER)
+                    .name(Role.SCRIPTING_DEVELOPER).nextPersisted();
+        }
+        final User author = new UserDataGen().roles(scriptingRole).nextPersisted();
+        try {
+            final String html = renderPageWithContainerLastSavedBy(author, EMAIL_TOOL_CONTAINER_CODE);
+            assertTrue(html, html.contains("[email-object]"));
+            assertFalse(html, html.contains("[no-email-object]"));
+        } finally {
+            deleteUser(author);
+        }
+    }
+
+    /**
+     * Renders, live, a new page holding a new container whose code is the given Velocity, with
+     * the container recorded as last saved by the given user.
+     *
+     * <p>Saving through the API records the saving user, and saving needs permissions on the site
+     * that a test user lacks, so the container is saved by the system user and its stored last
+     * modifier is then set to the given user, the caches dropped so the render reads it.
+     *
+     * @param author the user the container records as its last modifier
+     * @param code   the Velocity the container runs for each content
+     *
+     * @return the page HTML
+     */
+    private String renderPageWithContainerLastSavedBy(final User author, final String code)
+            throws Exception {
+        Container container = new Container();
+        final String containerName = "containerEmailToolTest" + System.currentTimeMillis();
+        container.setFriendlyName(containerName);
+        container.setTitle(containerName);
+        container.setOwner(systemUser.getUserId());
+        container.setMaxContentlets(5);
+        final ContainerStructure cs = new ContainerStructure();
+        cs.setStructureId(contentGenericType.id());
+        cs.setCode(code);
+        final List<ContainerStructure> csList = new ArrayList<>();
+        csList.add(cs);
+        container = APILocator.getContainerAPI().save(container, csList, site, systemUser, false);
+        PublishFactory.publishAsset(container, systemUser, false, false);
+
+        new DotConnect().setSQL("update dot_containers set mod_user = ? where inode = ?")
+                .addParam(author.getUserId())
+                .addParam(container.getInode())
+                .loadResult();
+        CacheLocator.getContainerCache().remove(container);
+        CacheLocator.getVeloctyResourceCache().clearCache();
+
+        final Template template = createTemplate(container);
+        final String pageName = "emailToolPage-" + System.currentTimeMillis();
+        final HTMLPageAsset page = createHtmlPageAsset(template, pageName, 1);
+        createMultiTree(page.getIdentifier(), container.getIdentifier());
+
+        final HttpServletRequest mockRequest = new MockSessionRequest(
+                new MockAttributeRequest(
+                        new MockHttpRequestIntegrationTest("localhost", "/").request())
+                        .request())
+                .request();
+        when(mockRequest.getParameter("host_id")).thenReturn(site.getIdentifier());
+        mockRequest.setAttribute(WebKeys.HTMLPAGE_LANGUAGE, "1");
+        HttpServletRequestThreadLocal.INSTANCE.setRequest(mockRequest);
+        return APILocator.getHTMLPageAssetRenderedAPI().getPageHtml(
+                PageContextBuilder.builder()
+                        .setUser(systemUser)
+                        .setPageUri(page.getURI())
+                        .setPageMode(PageMode.LIVE)
+                        .build(),
+                mockRequest, mock(HttpServletResponse.class));
+    }
+
+    /**
+     * Deletes a user created by a test. Deleting needs a replacement user that owns a user role,
+     * which the system user lacks, so the admin user takes over what the user owned.
+     *
+     * @param user the user to delete
+     */
+    private static void deleteUser(final User user) throws Exception {
+        APILocator.getUserAPI().delete(user, TestUserUtils.getAdminUser(),
+                APILocator.systemUser(), false);
     }
 }

@@ -170,6 +170,8 @@ describe('DotPaletteListStore', () => {
     });
 
     beforeEach(() => {
+        // Start as a page load does, with no user, so no test inherits a user switch.
+        setDotStorageContext({ userId: null, loginAs: false });
         // Real browser storage for a known user, empty, so the store starts from its defaults.
         localStorage.clear();
         setDotStorageContext({ userId: 'u1', loginAs: false });
@@ -1135,6 +1137,7 @@ describe('DotPaletteListStore — saved view, sort and favorites (DOT_STORAGE.uv
     };
 
     beforeEach(() => {
+        setDotStorageContext({ userId: null, loginAs: false });
         localStorage.clear();
         setDotStorageContext({ userId: 'u1', loginAs: false });
     });
@@ -1237,6 +1240,7 @@ describe('DotPaletteListStore — Login As leaves the admin saved palette untouc
     });
 
     beforeEach(() => {
+        setDotStorageContext({ userId: null, loginAs: false });
         localStorage.clear();
 
         for (const [key, value] of Object.entries(ADMIN_KEYS)) {

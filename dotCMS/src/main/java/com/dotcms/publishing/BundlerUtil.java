@@ -17,6 +17,10 @@ import com.dotcms.util.PathContainmentUtil;
 import com.dotmarketing.beans.Host;
 import com.dotmarketing.business.DotStateException;
 import com.dotmarketing.exception.DotRuntimeException;
+import com.dotcms.rendering.velocity.viewtools.util.UserCopies;
+import com.liferay.portal.model.User;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import com.dotmarketing.util.ConfigUtils;
 import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.UtilMethods;
@@ -236,18 +240,44 @@ public class BundlerUtil {
     }
 
 	/**
-	 * write bundle down
-     * @param config
-     * @param output
-     */
+	 * Writes the bundle's configuration to the bundle as {@code bundle.xml}. The user in the
+	 * written copy has no password, password-reset token or remember-me token; the given
+	 * configuration is not changed.
+	 *
+	 * @param config the bundle's configuration
+	 * @param output the bundle the file is written to
+	 */
 	public static void writeBundleXML(final PublisherConfig config, final BundleOutput output){
 		final String bundleXmlFilePath = File.separator + "bundle.xml";
 
 		try (final OutputStream outputStream = output.addFile(bundleXmlFilePath)) {
-            objectToXML(config, outputStream);
+            objectToXML(withoutUserCredentials(config), outputStream);
         } catch ( IOException e ) {
             Logger.error( BundlerUtil.class, e.getMessage(), e );
         }
+	}
+
+	/**
+	 * Returns the configuration to write to {@code bundle.xml}: a copy whose user has no
+	 * credential fields, or the configuration itself when it has no user. The copy has its own
+	 * parameters, so the given configuration keeps its user.
+	 *
+	 * @param config the bundle's configuration
+	 * @return the configuration to write
+	 */
+	private static PublisherConfig withoutUserCredentials(final PublisherConfig config) {
+		final User user = config.getUser();
+		if (null == user) {
+			return config;
+		}
+		try {
+			final PublisherConfig copy = (PublisherConfig) config.clone();
+			copy.params = Collections.synchronizedMap(new LinkedHashMap<>(config.params));
+			copy.setUser(UserCopies.withoutCredentials(user));
+			return copy;
+		} catch (final CloneNotSupportedException e) {
+			throw new DotRuntimeException(e);
+		}
 	}
 
     /**

@@ -9,6 +9,7 @@
         [showPageLinks]="false"
         [showCurrentPageReport]="true"
         [currentPageReportTemplate]="('Page' | dm) + ' {currentPage}'"
+        paginatorDropdownAppendTo="body"
         [rows]="store.rowsPerPage()"
         [totalRecords]="$totalRecords()"
         [first]="$first()"

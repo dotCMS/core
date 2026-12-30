@@ -8,6 +8,10 @@ Condensed rules for reviewing test files. For full patterns and tutorials, see [
 - **Vitest** as test runner
 - **`@dotcms/utils-testing`** createFake functions for domain mocks
 
+## First: Does the Test Prove Anything?
+
+Before any rule below, check each new or changed test against [right-test.md](../../.claude/skills/dot-pr-review/references/right-test.md): it must fail when the code it is named for is broken, and must not repeat a simpler test. That file is the only source for these rules and their severities.
+
 ## Critical Violations 🔴 (Must Fix)
 
 ### Spectator API Misuse
@@ -62,9 +66,9 @@ Condensed rules for reviewing test files. For full patterns and tutorials, see [
 
 ## What NOT to Flag
 
-- **Pre-existing test code** — only flag issues in changed lines
+- **Pre-existing test code** — only flag issues in changed lines, except a test that expects a behavior the PR reverses (right-test.md)
 - **Production code** — component logic, types, Angular patterns (code-reviewer handles this)
-- **E2E tests** — Playwright tests have different patterns
+- **E2E patterns** — Playwright tests have different patterns, so the rules above don't apply to them; only right-test.md does
 - **Legacy test patterns** in files that aren't being modified
 
 ## Available Spectator API Reference

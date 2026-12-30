@@ -2,7 +2,9 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 
 import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
+import { MessageModule } from 'primeng/message';
 import { SkeletonModule } from 'primeng/skeleton';
+import { TagModule } from 'primeng/tag';
 
 import { DotMessageService } from '@dotcms/data-access';
 import { LoginService } from '@dotcms/dotcms-js';
@@ -29,6 +31,8 @@ import { userLocale } from '../../utils/user-locale';
 @Component({
     selector: 'dot-observability-health',
     imports: [
+        TagModule,
+        MessageModule,
         ButtonModule,
         InputTextModule,
         SkeletonModule,

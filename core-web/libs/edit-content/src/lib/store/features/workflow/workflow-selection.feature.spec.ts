@@ -46,6 +46,7 @@ import {
 import { withWorkflowSelection } from './workflow-selection.feature';
 
 import { EDIT_CONTENT_HOST } from '../../../services/host/edit-content-host.model';
+import { attachContentPermissions } from '../../../utils/content-permissions.util';
 import {
     MOCK_CONTENTLET_1_TAB,
     MOCK_CONTENTTYPE_1_TAB,
@@ -727,6 +728,21 @@ describe('WorkflowSelectionFeature', () => {
 
             expect(store.isReadOnly()).toBe(true);
             expect(store.canSwitchWorkflow()).toBe(false);
+        });
+
+        it('should show no actions to a user who can only read the content (#39178)', () => {
+            const saved: Partial<EditContentState> = {
+                ...NEW_ON_ONE_OF_TWO,
+                initialContentletState: 'existing'
+            };
+            const content = MOCK_CONTENTLET_1_TAB as DotCMSContentlet;
+
+            setup({ ...saved, contentlet: attachContentPermissions(content, ['READ', 'WRITE']) });
+            expect(store.workflowSelectionState()).toBe('ok');
+
+            setup({ ...saved, contentlet: attachContentPermissions(content, ['READ']) });
+            expect(store.getActions().length).toBeGreaterThan(0);
+            expect(store.workflowSelectionState()).toBe('none');
         });
 
         it('should not allow switching before a scheme is picked', () => {

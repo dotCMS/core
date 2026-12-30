@@ -103,7 +103,7 @@ export interface AddRelationshipsState {
      * The editor's selection — **accumulated**, not a reading of the rows on screen.
      *
      * Keyed by **identifier** rather than inode: identifiers are stable across saves and inodes are
-     * not, and `RelationshipFieldStore.refreshItem` already depends on exactly that.
+     * not, and `DotRelationshipFieldComponent` refreshes its rows by exactly that.
      *
      * Holding the whole contentlet rather than the id is what lets confirmation return an item that
      * the current page — or any page, or any search — does not contain. With server-side paging

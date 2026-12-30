@@ -4,6 +4,7 @@ import com.dotcms.filters.interceptor.FilterWebInterceptorProvider;
 import com.dotcms.repackage.org.apache.struts.Globals;
 import com.dotcms.repackage.org.apache.struts.config.ModuleConfig;
 import com.dotmarketing.util.Config;
+import com.dotmarketing.util.EnvironmentVariablesService;
 import com.dotmarketing.util.VelocityUtil;
 import com.liferay.portal.struts.MultiMessageResources;
 import com.liferay.portal.struts.MultiMessageResourcesFactory;
@@ -24,6 +25,9 @@ import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -152,6 +156,42 @@ public class ConfigTestHelper extends Config {
           Mockito.when(Config.CONTEXT.getResourceAsStream(toolboxManagerPath)).thenReturn(
                   java.nio.file.Files.newInputStream(Paths.get(toolboxManagerPath)));
         }
+    }
+
+    /** The variable values found before {@link #setEnvironmentProperty(String, String)} changed them. */
+    private static final Map<String, Optional<String>> previousEnvironment = new ConcurrentHashMap<>();
+
+    /**
+     * Sets a property and its environment variable, for settings that behave differently when they
+     * come from the environment. Undo it with {@link #restoreEnvironmentProperty(String, String)}.
+     *
+     * @param key   property name
+     * @param value property value
+     */
+    public static void setEnvironmentProperty(final String key, final String value) {
+        final EnvironmentVariablesService environment = EnvironmentVariablesService.getInstance();
+        previousEnvironment.putIfAbsent(envKey(key),
+                Optional.ofNullable(environment.getenv().get(envKey(key))));
+        environment.put(envKey(key), value);
+        setProperty(key, value);
+    }
+
+    /**
+     * Puts back the variable changed by {@link #setEnvironmentProperty(String, String)}, or removes it
+     * when there was none, and puts the previous property value back. A variable that was not changed
+     * is left alone.
+     *
+     * @param key           property name
+     * @param previousValue the value to restore, or {@code null} to remove the property
+     */
+    public static void restoreEnvironmentProperty(final String key, final String previousValue) {
+        final Optional<String> previous = previousEnvironment.remove(envKey(key));
+        if (previous != null) {
+            final Map<String, String> environment = EnvironmentVariablesService.getInstance().getenv();
+            previous.ifPresentOrElse(value -> environment.put(envKey(key), value),
+                    () -> environment.remove(envKey(key)));
+        }
+        setProperty(key, previousValue);
     }
 
     /**

@@ -7,11 +7,13 @@ npx dotcms agent setup
 ```
 
 It asks where your instance is, how to authenticate, and which editors to wire up — then mints
-and verifies a token, writes the dotCMS MCP server into each editor's own config file, installs
-the dotCMS skills, and launches the server to confirm it responds before reporting success.
+and verifies a token, writes the dotCMS MCP server into each editor's own config file, and
+launches the server to confirm it responds before reporting success.
 
-Replaces four manual steps: find the admin panel, mint a token by hand, hand-edit whichever
-config file your editor reads, install the skills separately.
+Replaces three manual steps: find the admin panel, mint a token by hand, and hand-edit whichever
+config file your editor reads. The dotCMS skills need no install: the MCP server serves them
+through the MCP Skills extension, so an editor that supports the extension gets them when it
+connects.
 
 ## Supported editors
 

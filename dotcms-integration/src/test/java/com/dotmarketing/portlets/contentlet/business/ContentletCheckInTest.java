@@ -3,6 +3,8 @@ package com.dotmarketing.portlets.contentlet.business;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import com.dotcms.contenttype.model.field.CheckboxField;
 import com.dotcms.contenttype.model.field.DataTypes;
@@ -18,12 +20,16 @@ import com.dotcms.datagen.ContentletDataGen;
 import com.dotcms.datagen.FieldDataGen;
 import com.dotcms.rest.AnonymousAccess;
 import com.dotcms.util.CollectionsUtils;
+import com.dotcms.util.ConfigTestHelper;
 import com.dotmarketing.beans.Host;
 import com.dotmarketing.beans.Permission;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.PermissionAPI;
 import com.dotmarketing.business.Role;
+import com.dotmarketing.db.DbConnectionFactory;
+import com.dotmarketing.db.DotConnectionWrapper;
 import com.dotmarketing.exception.DotDataException;
+import com.dotmarketing.exception.DotRuntimeException;
 import com.dotmarketing.exception.DotSecurityException;
 import com.dotmarketing.portlets.ContentletBaseTest;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
@@ -40,7 +46,16 @@ import com.dotmarketing.util.WebKeys.Relationship.RELATIONSHIP_CARDINALITY;
 import com.liferay.portal.model.User;
 import java.io.File;
 import java.io.FileWriter;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
+import org.junit.After;
+import org.junit.Before;
 import org.junit.Test;
 
 /**
@@ -50,6 +65,20 @@ import org.junit.Test;
  */
 public class ContentletCheckInTest extends ContentletBaseTest{
 
+  private String previousAnonymousAccess;
+
+  /** Saves the anonymous access level that the anonymous tests change. */
+  @Before
+  public void saveAnonymousAccess() {
+      previousAnonymousAccess = Config.getStringProperty(AnonymousAccess.CONTENT_APIS_ALLOW_ANONYMOUS, null);
+  }
+
+  /** Puts back the anonymous access level. */
+  @After
+  public void restoreAnonymousAccess() {
+      ConfigTestHelper.restoreEnvironmentProperty(AnonymousAccess.CONTENT_APIS_ALLOW_ANONYMOUS, previousAnonymousAccess);
+  }
+
     
    /**
     * This tests to insure that an anonymous user with write permissions can check in content 
@@ -57,7 +86,7 @@ public class ContentletCheckInTest extends ContentletBaseTest{
     */
   @Test
   public void checkin_content_anonymously () throws Exception {
-      Config.setProperty(AnonymousAccess.CONTENT_APIS_ALLOW_ANONYMOUS, "WRITE");
+      ConfigTestHelper.setEnvironmentProperty(AnonymousAccess.CONTENT_APIS_ALLOW_ANONYMOUS, "WRITE");
       ContentType contentType = createContentType("testingType");
       final String textFieldString = "title";
       createTextField(textFieldString,contentType.id());
@@ -78,6 +107,89 @@ public class ContentletCheckInTest extends ContentletBaseTest{
      
       assertTrue("contentlet is not live", newCon.isWorking() && !newCon.hasLiveVersion());
 
+  }
+
+  /**
+   * Rejecting a past expiration must leave the cached draft unscheduled.
+   */
+  @Test
+  public void rejectPastExpiryKeepsCache() throws Exception {
+      final Contentlet draft = new ContentletDataGen(blogContentType).nextPersisted();
+      try {
+          final Contentlet edit = ContentletDataGen.checkout(draft);
+          final var identifiers = APILocator.getIdentifierAPI();
+          assertNull(identifiers.find(draft).getSysExpireDate());
+
+          edit.setDateProperty(blogContentType.expireDateVar(),
+                  Date.from(Instant.now().minus(1, ChronoUnit.DAYS)));
+          final var error = assertThrows(DotRuntimeException.class,
+                  () -> contentletAPI.checkin(edit, user, false));
+
+          assertEquals("message.contentlet.expired", error.getMessage());
+          assertNull(identifiers.find(draft).getSysExpireDate());
+      } finally {
+          ContentletDataGen.remove(draft);
+      }
+  }
+
+  /**
+   * Two body edits must advance the working version without saving its identifier.
+   * A subsequent publish-date edit must still write the identifier exactly once.
+   */
+  @Test
+  public void skipUnchangedIdentifier() throws Exception {
+      final Contentlet original = new ContentletDataGen(blogContentType)
+              .setProperty("body", "original").nextPersisted();
+
+      try (final Connection connection = DbConnectionFactory.getConnection()) {
+          final var counter = new DotConnectionWrapper(connection) {
+              private int checks;
+              private int updates;
+
+              @Override
+              public PreparedStatement prepareStatement(final String sql) throws SQLException {
+                  final String query = sql.toLowerCase(Locale.ROOT);
+                  if (query.startsWith("select count(id) as test from identifier ")) {
+                      checks++;
+                  } else if (query.startsWith("update identifier ")) {
+                      updates++;
+                  }
+                  return super.prepareStatement(sql);
+              }
+          };
+
+          DbConnectionFactory.setConnection(counter);
+          try {
+              Contentlet working = original;
+              for (final String body : List.of("first edit", "second edit")) {
+                  final Contentlet edit = ContentletDataGen.checkout(working);
+                  edit.setStringProperty("body", body);
+                  final Contentlet saved = contentletAPI.checkin(edit, user, false);
+                  working = contentletAPI.findContentletByIdentifier(original.getIdentifier(),
+                          false, original.getLanguageId(), user, false);
+                  assertEquals(saved.getInode(), working.getInode());
+                  assertEquals(body, working.getStringProperty("body"));
+              }
+              final int bodyChecks = counter.checks;
+              final int bodyUpdates = counter.updates;
+
+              // A real schedule change also proves the counter sees identifier writes.
+              final Contentlet scheduled = ContentletDataGen.checkout(working);
+              final Date tomorrow = Date.from(Instant.now().plus(1, ChronoUnit.DAYS)
+                      .truncatedTo(ChronoUnit.SECONDS));
+              scheduled.setDateProperty(blogContentType.publishDateVar(), tomorrow);
+              contentletAPI.checkin(scheduled, user, false);
+
+              assertEquals(tomorrow, APILocator.getIdentifierAPI()
+                      .find(original.getIdentifier()).getSysPublishDate());
+              assertEquals("Body edits: checks, updates; date edit: updates",
+                      List.of(0, 0, 1), List.of(bodyChecks, bodyUpdates, counter.updates - bodyUpdates));
+          } finally {
+              DbConnectionFactory.setConnection(connection);
+          }
+      } finally {
+          ContentletDataGen.remove(original);
+      }
   }
 
   /**
@@ -121,7 +233,7 @@ public class ContentletCheckInTest extends ContentletBaseTest{
    */
   @Test
   public void publish_content_anonymously () throws Exception {
-      Config.setProperty(AnonymousAccess.CONTENT_APIS_ALLOW_ANONYMOUS, "WRITE");
+      ConfigTestHelper.setEnvironmentProperty(AnonymousAccess.CONTENT_APIS_ALLOW_ANONYMOUS, "WRITE");
       final ContentType contentType = createContentType("testingType");
 
       final Role cmsAnon = APILocator.getRoleAPI().loadCMSAnonymousRole();

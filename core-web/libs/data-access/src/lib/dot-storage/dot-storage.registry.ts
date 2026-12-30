@@ -1,19 +1,22 @@
 import {
     DEFAULT_PALETTE_SORT,
+    DotAssetPickerLocation,
     DotBundle,
     DotCMSContentType,
     DotDriveRunRecord,
     DotDriveRunType,
+    DotDriveSavedStates,
     DotPaletteSortOption,
     DotPaletteViewMode
 } from '@dotcms/dotcms-models';
-import { asArrayOf, Check, isPlainObject, oneOf } from '@dotcms/utils';
+import { asArrayOf, asString, Check, isPlainObject, oneOf } from '@dotcms/utils';
 
 import { registerEntries } from './dot-storage.core';
 import {
     contract,
     DotStorageEntry,
     DotStorageTree,
+    handoff,
     preference,
     reportDeclarationError
 } from './dot-storage.entries';
@@ -176,6 +179,13 @@ const asDriveViewTypes: Check<Record<string, DotDriveViewType>> = (raw) => {
 };
 
 /**
+ * Content Drive's saved params by screen: any object, each screen read by the Drive (#38092,
+ * FR-023). Anything else is rejected, so the Drive opens its default view.
+ */
+const asDriveSavedStates: Check<DotDriveSavedStates> = (raw) =>
+    isPlainObject(raw) ? raw : undefined;
+
+/**
  * Accepts a push-publishing bundle: an object with a string `id` and `name`. The rest is kept as
  * it is, since the legacy dialog stores the whole bundle.
  */
@@ -184,12 +194,49 @@ const asBundle: Check<DotBundle> = (raw) =>
         ? (raw as unknown as DotBundle)
         : undefined;
 
+/** Accepts an AssetPicker location: a site's id and hostname, with an optional folder path. */
+const asAssetPickerLocation: Check<DotAssetPickerLocation> = (raw) => {
+    if (!isPlainObject(raw)) {
+        return undefined;
+    }
+
+    const { siteId, hostname, path } = raw;
+
+    if (typeof siteId !== 'string' || !siteId || typeof hostname !== 'string' || !hostname) {
+        return undefined;
+    }
+
+    if (path === undefined) {
+        return { siteId, hostname };
+    }
+
+    return typeof path === 'string' ? { siteId, hostname, path } : undefined;
+};
+
 /**
  * Every value core-web keeps in browser storage. To store a new value, add an entry here and
  * read it with `dotStorage`, `injectStored` or `withStoredState`. A value that is no longer
  * declared is deleted from users' browsers on the next app load.
  */
 export const DOT_STORAGE = defineDotStorage({
+    auth: {
+        /**
+         * The address the page showed when Sign In As or Sign Out As changed who is signed in.
+         * The reload that follows opens on it, and it belongs to the session that ended, so a
+         * screen that saves what it opens on takes it to know not to (#38092, FR-015a).
+         */
+        switchAddress: handoff<string>(asString)
+    },
+    assetPicker: {
+        /**
+         * The site and folder the AssetPicker reopens on, shared by every field. Kept for the
+         * browser tab only: a location that outlives the session can name a site that no longer
+         * exists.
+         */
+        lastLocation: preference<DotAssetPickerLocation | null>(null, asAssetPickerLocation, {
+            area: 'session'
+        })
+    },
     contentDrive: {
         /**
          * Background runs the user started whose outcome this browser has not shown yet, by job
@@ -200,7 +247,17 @@ export const DOT_STORAGE = defineDotStorage({
          * The view the user last picked with the view switcher, by the portlet id of the screen
          * hosting the Drive, so the Drive and each custom tool remember their own.
          */
-        viewType: preference<Record<string, DotDriveViewType>>({}, asDriveViewTypes)
+        viewType: preference<Record<string, DotDriveViewType>>({}, asDriveViewTypes),
+        /**
+         * The last address params for the folder, filters, sort and tree toggle, by the portlet id
+         * of the screen hosting the Drive, so the Drive opens where the user left it (#38092).
+         */
+        savedStates: preference<DotDriveSavedStates>({}, asDriveSavedStates),
+        /**
+         * The content type last opened in the Content Types editor, which Content Drive offers
+         * once on its next visit in this tab (#38092, FR-026).
+         */
+        editorContentType: handoff<string>(asString)
     },
     legacy: {
         /**

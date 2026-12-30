@@ -23,7 +23,8 @@ import {
     DotHttpErrorManagerService,
     DotMessageService,
     DotRouterService,
-    DotSessionStorageService
+    DOT_STORAGE,
+    dotStorage
 } from '@dotcms/data-access';
 import {
     DotCMSBaseTypesContentTypes,
@@ -62,7 +63,6 @@ export class DotContentTypesEditComponent implements OnInit {
     private dotMessageService = inject(DotMessageService);
     router = inject(Router);
     readonly #globalStore = inject(GlobalStore);
-    readonly #dotSessionStorageService = inject(DotSessionStorageService);
 
     readonly $contentTypesForm = viewChild<ContentTypesFormComponent>('form');
     readonly $fieldsDropZone = viewChild<ContentTypeFieldsDropZoneComponent>('fieldsDropZone');
@@ -100,7 +100,7 @@ export class DotContentTypesEditComponent implements OnInit {
                 const isFirstLoad = !this.data;
                 this.data = contentType;
                 this.layout = contentType.layout;
-                this.#rememberForContentDrive(contentType);
+                this.#handOverToContentDrive(contentType);
                 if (isFirstLoad) {
                     this.checkAndOpenFormDialog();
                 }
@@ -218,14 +218,14 @@ export class DotContentTypesEditComponent implements OnInit {
     }
 
     /**
-     * Remembers the content type open in the editor so the next Content Drive visit in this tab
-     * starts filtered to it (#37903). Forms and system types are forgotten instead, since the
-     * Drive's Content Type filter doesn't offer them. A type still being created has nothing to
-     * remember yet; it is remembered once it reopens in edit mode after the first save.
+     * Hands the content type open in the editor to Content Drive, which offers it on its next
+     * visit in this tab (#38092, FR-026). Forms and system types withdraw the handoff instead,
+     * since the Drive's Content Type filter doesn't offer them. A type still being created has
+     * nothing to hand over yet; it is handed over once it reopens in edit mode after the first save.
      *
      * @param contentType the content type the editor received
      */
-    #rememberForContentDrive(contentType: DotCMSContentType): void {
+    #handOverToContentDrive(contentType: DotCMSContentType): void {
         if (!contentType.id) {
             return;
         }
@@ -234,9 +234,9 @@ export class DotContentTypesEditComponent implements OnInit {
             !contentType.system && contentType.baseType !== DotCMSBaseTypesContentTypes.FORM;
 
         if (isOfferedByDrive) {
-            this.#dotSessionStorageService.setLastContentType(contentType.variable);
+            dotStorage.set(DOT_STORAGE.contentDrive.editorContentType, contentType.variable);
         } else {
-            this.#dotSessionStorageService.removeLastContentType();
+            dotStorage.remove(DOT_STORAGE.contentDrive.editorContentType);
         }
     }
 

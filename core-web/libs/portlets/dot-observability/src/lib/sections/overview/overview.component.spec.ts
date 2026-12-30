@@ -6,7 +6,7 @@ import {
 } from '@openng/spectator/vitest';
 import { vi } from 'vitest';
 
-import { Clipboard } from '@angular/cdk/clipboard';
+import { provideNoopAnimations } from '@angular/platform-browser/animations';
 
 import { DotMessageService } from '@dotcms/data-access';
 import { LoginService } from '@dotcms/dotcms-js';
@@ -19,9 +19,11 @@ import { createObservabilityMessageService } from '../../testing/observability-m
 import {
     createObservabilityStoreMock,
     ObservabilityStoreMock,
+    setActiveChanges,
     setLoadedAudit,
     setLoadedHealth,
-    setLoadedMetrics
+    setLoadedMetrics,
+    setLoadedProfiles
 } from '../../testing/observability-store.mock';
 import {
     createAudit,
@@ -30,6 +32,9 @@ import {
     createDegradedSearchCheck,
     createHealth,
     createHealthCheck,
+    createIndexingProfile,
+    createLoggingChange,
+    createLogProfile,
     createMetric,
     createMetrics,
     createMissingMetric,
@@ -48,7 +53,7 @@ describe('DotObservabilityOverviewComponent', () => {
         component: DotObservabilityOverviewComponent,
         detectChanges: false,
         providers: [
-            mockProvider(Clipboard),
+            provideNoopAnimations(),
             mockProvider(LoginService, { currentUserLanguageId: 'en_US' }),
             { provide: DotMessageService, useFactory: createObservabilityMessageService }
         ]
@@ -401,6 +406,121 @@ describe('DotObservabilityOverviewComponent', () => {
 
             expect(store.refresh).toHaveBeenCalledTimes(1);
             expect(store.rerunHealth).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('logging card', () => {
+        beforeEach(() => {
+            setLoadedHealth(store, createHealth());
+        });
+
+        it('should leave announcing a load failure to the logging banner', () => {
+            store.loggingActiveStatus.set(ComponentStatus.ERROR);
+            spectator.detectChanges();
+
+            expect(
+                spectator.query(byTestId('overview-logging'))?.querySelector('[role="alert"]')
+            ).toBeNull();
+        });
+
+        it('should say when no logging change is in effect', () => {
+            setActiveChanges(store, []);
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('overview-logging-summary'))).toHaveText(
+                'No logging changes are in effect.'
+            );
+        });
+
+        it('should not say that nothing is in effect before the first answer', () => {
+            store.loggingActiveStatus.set(ComponentStatus.LOADING);
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('overview-logging-loading'))).toHaveAttribute(
+                'role',
+                'status'
+            );
+            expect(spectator.query(byTestId('overview-logging-summary'))).not.toExist();
+        });
+
+        it('should not say that nothing is in effect when the changes could not be loaded', () => {
+            store.loggingActiveStatus.set(ComponentStatus.ERROR);
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('overview-logging-error'))).toContainText(
+                'Active logging changes could not be loaded.'
+            );
+            expect(spectator.query(byTestId('overview-logging-summary'))).not.toExist();
+        });
+
+        it('should say that "no changes" is out of date when the last refresh failed', () => {
+            setActiveChanges(store, []);
+            store.loggingActiveStale.set(true);
+            store.loggingActiveUpdatedAt.set('2026-12-09T14:50:00Z');
+            spectator.detectChanges();
+
+            const stale = spectator.query(byTestId('overview-logging-stale'));
+            expect(stale).toContainText('The active logging changes are out of date');
+            expect(stale?.querySelector('time')).toExist();
+        });
+
+        it('should leave the out-of-date message to the notice while changes are listed there', () => {
+            setActiveChanges(store, [createLoggingChange()]);
+            store.loggingActiveStale.set(true);
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('overview-logging-stale'))).not.toExist();
+        });
+
+        it('should count one change in effect and name its area', () => {
+            setActiveChanges(store, [createLoggingChange()]);
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('overview-logging-summary'))).toHaveText(
+                '1 logging change is in effect.'
+            );
+            expect(spectator.query(byTestId('overview-logging'))).toContainText(
+                'Sign-in and authentication'
+            );
+        });
+
+        it('should count several changes in effect', () => {
+            setActiveChanges(store, [
+                createLoggingChange(),
+                createLoggingChange({ changeId: 'c-2', profileId: 'indexing' })
+            ]);
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('overview-logging-summary'))).toHaveText(
+                '2 logging changes are in effect.'
+            );
+        });
+
+        it('should open the profile dialog from "Turn on a log profile"', () => {
+            setLoadedProfiles(store, [createLogProfile(), createIndexingProfile()]);
+            setActiveChanges(store, []);
+            spectator.detectChanges();
+
+            const button = spectator.query(byTestId('overview-turn-on-profile'));
+            expect(button).toHaveText('Turn on a log profile');
+
+            spectator.click(button as HTMLElement);
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('profile-dialog'), { root: true })).toExist();
+            expect(
+                spectator.query(byTestId('profile-dialog-option-sign-in'), { root: true })
+            ).toExist();
+        });
+
+        it('should keep the logging card when health fails to load', () => {
+            store.health.set(null);
+            store.healthStatus.set(ComponentStatus.ERROR);
+            setActiveChanges(store, [createLoggingChange()]);
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('overview-health-error'))).toExist();
+            expect(spectator.query(byTestId('overview-logging-summary'))).toExist();
         });
     });
 

@@ -28,8 +28,7 @@ export type DotAssetPickerMediaMode = Exclude<DotAssetPickerMode, 'file' | 'brow
  * The only two base types that carry an asset.
  *
  * Every entry point is restricted to these — none of them can hold a Widget or a piece of Content.
- * What differs is the *pre-selection*: the media modes start with both selected, `file` starts with
- * none.
+ * None pre-selects them: that would show a filter that narrows nothing (#36514).
  */
 export const ASSET_PICKER_ASSET_BASE_TYPES: DotCMSBaseTypesContentTypes[] = [
     DotCMSBaseTypesContentTypes.DOTASSET,
@@ -155,9 +154,7 @@ export function buildAssetPickerConfig({
 
     return {
         site,
-        // Only when the remembered site is a real, identified one — a legacy bare-path payload has
-        // no site, so its path is applied to the entry site instead.
-        ...(remembered?.siteId
+        ...(remembered
             ? { browseSite: { identifier: remembered.siteId, hostname: remembered.hostname } }
             : {}),
         ...(title ? { title } : {}),
@@ -178,12 +175,7 @@ export function buildAssetPickerConfig({
         ...(isBrowse && status?.length ? { status: [...status] } : {}),
         ...(browseMimeTypes?.length ? { mimeTypes: [...browseMimeTypes] } : {}),
         ...(languageId ? { languageId } : {}),
-        // What starts selected, plus the silent mimetype narrowing — media modes only.
-        ...(mimeTypes
-            ? {
-                  baseTypes: [...ASSET_PICKER_ASSET_BASE_TYPES],
-                  mimeTypes: [...mimeTypes]
-              }
-            : {})
+        // The silent mimetype narrowing — media modes only.
+        ...(mimeTypes ? { mimeTypes: [...mimeTypes] } : {})
     };
 }

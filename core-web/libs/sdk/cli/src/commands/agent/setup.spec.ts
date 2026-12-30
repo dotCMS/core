@@ -5,7 +5,6 @@ import * as path from 'node:path';
 
 import * as gitignore from './gitignore';
 import { runSetup } from './setup';
-import * as skills from './skills';
 import * as registry from './targets/registry';
 
 import {
@@ -18,9 +17,9 @@ import type { PromptPort } from '../../shared/prompts';
 import type { Mock } from 'vitest';
 
 /**
- * setup.spec drives the WHOLE flow, including the skills install and the connection check —
- * both of which spawn processes. Without this, `installSkills` really ran `npx skills add` and
- * wrote skill trees into the repository while the suite stayed green.
+ * setup.spec drives the WHOLE flow, including the connection check, which spawns a process.
+ * Without this, a test that reached a real spawn would run it on the developer's machine while
+ * the suite stayed green.
  */
 vi.mock('node:child_process', async (importOriginal) => ({
     ...(await importOriginal<typeof import('node:child_process')>()),
@@ -61,7 +60,7 @@ function mockRejectedToken() {
 }
 
 describe('ordering guarantee (FR-008a) — the load-bearing test', () => {
-    it('writes NOTHING when the token is rejected: no file, no directory, no skills install', async () => {
+    it('writes NOTHING when the token is rejected: no file, no directory', async () => {
         mockRejectedToken();
         // The error must identify the token rejection. `rejects.toThrow()` alone is satisfied
         // by an unimplemented stub, so it could never go Red.
@@ -183,7 +182,6 @@ describe('overwrite confirmation (FR-017)', () => {
             agents: ['cursor'],
             scope: 'folder',
             cwd: dir,
-            skipSkills: true,
             skipVerify: true,
             confirmOverwrite: confirm
         });
@@ -208,7 +206,6 @@ describe('overwrite confirmation (FR-017)', () => {
             scope: 'folder',
             cwd: dir,
             force: true,
-            skipSkills: true,
             skipVerify: true,
             confirmOverwrite: confirm
         });
@@ -235,7 +232,6 @@ describe('overwrite confirmation (FR-017)', () => {
             agents: ['cursor'],
             scope: 'folder',
             cwd: dir,
-            skipSkills: true,
             skipVerify: true,
             confirmOverwrite: async () => false
         });
@@ -261,7 +257,6 @@ describe('partial failure (FR-020a-d, SC-006a)', () => {
             agents: ['cursor', 'claude-code'],
             scope: 'folder',
             cwd: dir,
-            skipSkills: true,
             skipVerify: true
         });
         const claude = result.outcomes.find((o) => o.targetId === 'claude-code');
@@ -278,7 +273,6 @@ describe('partial failure (FR-020a-d, SC-006a)', () => {
             agents: ['cursor', 'claude-code'],
             scope: 'folder',
             cwd: dir,
-            skipSkills: true,
             skipVerify: true
         });
         const cursor = result.outcomes.find((o) => o.targetId === 'cursor');
@@ -295,7 +289,6 @@ describe('partial failure (FR-020a-d, SC-006a)', () => {
             agents: ['cursor', 'claude-code'],
             scope: 'folder',
             cwd: dir,
-            skipSkills: true,
             skipVerify: true
         });
         expect(result.exitCode).toBe(1);
@@ -310,7 +303,6 @@ describe('partial failure (FR-020a-d, SC-006a)', () => {
             agents: ['claude-code', 'cursor'],
             scope: 'folder',
             cwd: dir,
-            skipSkills: true,
             skipVerify: true
         });
         // claude-code was written BEFORE cursor failed, and must survive it.
@@ -325,7 +317,6 @@ describe('partial failure (FR-020a-d, SC-006a)', () => {
             agents: ['cursor', 'claude-code'],
             scope: 'folder',
             cwd: dir,
-            skipSkills: true,
             skipVerify: true
         });
         expect(result.exitCode).toBe(0);
@@ -345,7 +336,6 @@ describe('defaults never block a run (FR-003j, FR-010, FR-011)', () => {
             authToken: 'good',
             scope: 'folder',
             cwd: dir,
-            skipSkills: true,
             skipVerify: true
         });
 
@@ -364,7 +354,6 @@ describe('defaults never block a run (FR-003j, FR-010, FR-011)', () => {
             authToken: 'good',
             scope: 'folder',
             cwd: dir,
-            skipSkills: true,
             skipVerify: true
         });
         expect(result.outcomes).toEqual([]);
@@ -382,7 +371,6 @@ describe('defaults never block a run (FR-003j, FR-010, FR-011)', () => {
             authToken: 'good',
             agents: ['cursor'],
             cwd: dir,
-            skipSkills: true,
             skipVerify: true
         });
         expect(result.outcomes[0].scope).toBe('folder');
@@ -402,7 +390,6 @@ describe('target selection (FR-010)', () => {
             authToken: 'good',
             scope: 'folder',
             cwd: dir,
-            skipSkills: true,
             skipVerify: true,
             promptPort: { text: vi.fn(), password: vi.fn(), select: vi.fn(), multiSelect }
         });
@@ -419,7 +406,6 @@ describe('target selection (FR-010)', () => {
             authToken: 'good',
             scope: 'folder',
             cwd: dir,
-            skipSkills: true,
             skipVerify: true,
             promptPort: { text: vi.fn(), password: vi.fn(), select: vi.fn(), multiSelect }
         });
@@ -440,7 +426,6 @@ describe('target selection (FR-010)', () => {
             authToken: 'good',
             scope: 'folder',
             cwd: dir,
-            skipSkills: true,
             skipVerify: true,
             promptPort: {
                 text: vi.fn(),
@@ -461,7 +446,6 @@ describe('target selection (FR-010)', () => {
             agents: ['cursor'],
             scope: 'folder',
             cwd: dir,
-            skipSkills: true,
             skipVerify: true,
             promptPort: { text: vi.fn(), password: vi.fn(), select: vi.fn(), multiSelect }
         });
@@ -476,50 +460,9 @@ describe('target selection (FR-010)', () => {
             authToken: 'good',
             scope: 'folder',
             cwd: dir,
-            skipSkills: true,
             skipVerify: true
         });
         expect(result.outcomes.map((o) => o.targetId)).toEqual(['cursor']);
-    });
-});
-
-describe('skills reporting honesty (FR-027)', () => {
-    it('reports "unverified" for a target whose skills location is not confirmed', async () => {
-        mockAcceptedToken();
-        // Simulate a future editor added on documentation alone.
-        vi.spyOn(registry, 'detectTargets').mockResolvedValue([
-            { ...registry.getTarget('cursor'), skillsLocationVerified: false }
-        ]);
-        vi.spyOn(skills, 'installSkills').mockResolvedValue({
-            ok: true,
-            command: 'npx skills add …'
-        });
-
-        const result = await runSetup({
-            url: URL_,
-            authToken: 'good',
-            scope: 'folder',
-            cwd: dir,
-            skipVerify: true
-        });
-        expect(result.outcomes[0].skillsInstalled).toBe('unverified');
-    });
-
-    it('reports "yes" for a target that is confirmed', async () => {
-        mockAcceptedToken();
-        vi.spyOn(skills, 'installSkills').mockResolvedValue({
-            ok: true,
-            command: 'npx skills add …'
-        });
-        const result = await runSetup({
-            url: URL_,
-            authToken: 'good',
-            agents: ['vscode'],
-            scope: 'folder',
-            cwd: dir,
-            skipVerify: true
-        });
-        expect(result.outcomes[0].skillsInstalled).toBe('yes');
     });
 });
 
@@ -568,7 +511,6 @@ describe('a rejected credential is re-asked, up to three times (FR-007)', () => 
             agents: ['cursor'],
             scope: 'folder',
             cwd: dir,
-            skipSkills: true,
             skipVerify: true,
             promptPort: port,
             onAuthRetry
@@ -587,7 +529,6 @@ describe('a rejected credential is re-asked, up to three times (FR-007)', () => 
             agents: ['cursor'],
             scope: 'folder',
             cwd: dir,
-            skipSkills: true,
             skipVerify: true,
             promptPort: portThatRetypes('still-bad'),
             onAuthRetry
@@ -606,7 +547,6 @@ describe('a rejected credential is re-asked, up to three times (FR-007)', () => 
             agents: ['cursor'],
             scope: 'folder',
             cwd: dir,
-            skipSkills: true,
             skipVerify: true,
             promptPort: portThatRetypes('still-bad')
         }).catch(() => undefined);
@@ -622,7 +562,6 @@ describe('a rejected credential is re-asked, up to three times (FR-007)', () => 
             agents: ['cursor'],
             scope: 'folder',
             cwd: dir,
-            skipSkills: true,
             skipVerify: true,
             onAuthRetry
         }).catch(() => undefined);
@@ -640,7 +579,6 @@ describe('a rejected credential is re-asked, up to three times (FR-007)', () => 
             agents: ['cursor'],
             scope: 'folder',
             cwd: dir,
-            skipSkills: true,
             skipVerify: true,
             promptPort: portThatRetypes('x'),
             onAuthRetry
@@ -682,7 +620,6 @@ describe('the instance is validated BEFORE credentials are asked for', () => {
             agents: ['cursor'],
             scope: 'folder',
             cwd: dir,
-            skipSkills: true,
             skipVerify: true,
             promptPort: trackingPort(calls)
         }).catch((e: Error) => e);
@@ -702,7 +639,6 @@ describe('the instance is validated BEFORE credentials are asked for', () => {
             agents: ['cursor'],
             scope: 'folder',
             cwd: dir,
-            skipSkills: true,
             skipVerify: true,
             promptPort: trackingPort(calls)
         }).catch(() => undefined);
@@ -718,7 +654,6 @@ describe('the instance is validated BEFORE credentials are asked for', () => {
             agents: ['cursor'],
             scope: 'folder',
             cwd: dir,
-            skipSkills: true,
             skipVerify: true,
             promptPort: trackingPort(calls)
         }).catch(() => undefined);
@@ -727,35 +662,16 @@ describe('the instance is validated BEFORE credentials are asked for', () => {
     });
 });
 
-describe('--skip-mcp is independent of --skip-skills', () => {
-    it('still installs skills when only writing is skipped', async () => {
-        mockAcceptedToken();
-        const install = vi
-            .spyOn(skills, 'installSkills')
-            .mockResolvedValue({ ok: true, command: 'npx skills add …' });
-
-        await runSetup({
-            url: URL_,
-            authToken: 'good',
-            agents: ['cursor'],
-            scope: 'folder',
-            cwd: dir,
-            skipMcp: true
-        });
-        expect(install).toHaveBeenCalled();
-    });
-
+describe('--skip-mcp', () => {
     it('writes nothing, but SAYS the write was skipped', async () => {
         mockAcceptedToken();
-        vi.spyOn(skills, 'installSkills').mockResolvedValue({ ok: true, command: 'x' });
         const result = await runSetup({
             url: URL_,
             authToken: 'good',
             agents: ['cursor'],
             scope: 'folder',
             cwd: dir,
-            skipMcp: true,
-            skipSkills: true
+            skipMcp: true
         });
         await expect(fs.readdir(dir)).resolves.toEqual([]);
         expect(result.outcomes).toHaveLength(1);
@@ -765,7 +681,6 @@ describe('--skip-mcp is independent of --skip-skills', () => {
 
     it('does not claim files contain a token when none were written', async () => {
         mockAcceptedToken();
-        vi.spyOn(skills, 'installSkills').mockResolvedValue({ ok: true, command: 'x' });
         const confirmExclude = vi.fn().mockResolvedValue(true);
         const result = await runSetup({
             url: URL_,
@@ -774,7 +689,6 @@ describe('--skip-mcp is independent of --skip-skills', () => {
             scope: 'folder',
             cwd: dir,
             skipMcp: true,
-            skipSkills: true,
             confirmExclude
         });
         expect(result.versionControl).toBeUndefined();
@@ -783,7 +697,6 @@ describe('--skip-mcp is independent of --skip-skills', () => {
 
     it('skips the connection check too — there is no configuration to prove', async () => {
         mockAcceptedToken();
-        vi.spyOn(skills, 'installSkills').mockResolvedValue({ ok: true, command: 'x' });
         const result = await runSetup({
             url: URL_,
             authToken: 'good',
@@ -806,7 +719,6 @@ describe('a repeated --agent is counted once', () => {
             agents: ['cursor', 'cursor'],
             scope: 'folder',
             cwd: dir,
-            skipSkills: true,
             skipVerify: true,
             onProgress: (t) => steps.push(t)
         });
@@ -829,7 +741,6 @@ describe('a pre-existing directory keeps its own permissions', () => {
             agents: ['cursor'],
             scope: 'folder',
             cwd: dir,
-            skipSkills: true,
             skipVerify: true
         }).catch(() => undefined);
 
@@ -874,7 +785,6 @@ describe('FR-005a compatibility warning actually reaches the developer', () => {
             agents: ['cursor'],
             scope: 'folder',
             cwd: dir,
-            skipSkills: true,
             skipVerify: true,
             onWarning
         });
@@ -947,7 +857,6 @@ describe('an auth retry asks the human, it does not re-read the environment', ()
             agents: ['cursor'],
             scope: 'folder',
             cwd: dir,
-            skipSkills: true,
             skipVerify: true,
             promptPort: port,
             url: URL_
@@ -973,7 +882,6 @@ describe('an auth retry asks the human, it does not re-read the environment', ()
             agents: ['cursor'],
             scope: 'folder',
             cwd: dir,
-            skipSkills: true,
             skipVerify: true,
             promptPort: port
         });
@@ -1010,7 +918,6 @@ describe('the conventionally-committed warning is driven by the registry (FR-024
             agents: [agent],
             scope: 'folder',
             cwd: dir,
-            skipSkills: true,
             skipVerify: true,
             yes: true
         });
@@ -1036,17 +943,18 @@ describe('a run that configures nothing is not a successful run', () => {
                 authToken: 'good',
                 scope: 'folder',
                 cwd: dir,
-                skipSkills: true,
                 skipVerify: true
             })
         ).resolves.toBeDefined();
     });
 });
 
-describe('a failed skills install hands back the command (FR-026)', () => {
-    it('warns with the reason and the exact command to re-run', async () => {
+describe('skills come from the MCP server, not from an install step', () => {
+    it('never shells out to install skills', async () => {
         mockAcceptedToken();
-        vi.mocked(childProcess.spawnSync).mockReturnValue({ status: 1 } as never);
+        // Module mocks keep their call history across cases; start from zero.
+        vi.mocked(childProcess.spawnSync).mockClear();
+        vi.mocked(childProcess.spawn).mockClear();
         const result = await runSetup({
             url: URL_,
             authToken: 'good',
@@ -1056,31 +964,9 @@ describe('a failed skills install hands back the command (FR-026)', () => {
             skipVerify: true,
             yes: true
         });
-        const said = result.warnings.join(' ');
-        expect(said).toMatch(/skills were not installed/i);
-        // The command was computed and then discarded; without it the developer cannot finish.
-        expect(said).toContain('npx -y skills add');
-        // Still non-fatal (FR-026).
         expect(result.outcomes[0].result).toBe('written');
-    });
-
-    it('reports the real spawn failure, not "code null"', async () => {
-        mockAcceptedToken();
-        vi.mocked(childProcess.spawnSync).mockReturnValue({
-            status: null,
-            error: new Error('spawn npx ENOENT')
-        } as never);
-        const result = await runSetup({
-            url: URL_,
-            authToken: 'good',
-            agents: ['cursor'],
-            scope: 'folder',
-            cwd: dir,
-            skipVerify: true,
-            yes: true
-        });
-        expect(result.warnings.join(' ')).toContain('spawn npx ENOENT');
-        expect(result.warnings.join(' ')).not.toContain('code null');
+        expect(childProcess.spawnSync).not.toHaveBeenCalled();
+        expect(childProcess.spawn).not.toHaveBeenCalled();
     });
 });
 
@@ -1096,7 +982,6 @@ describe('a .gitignore failure must not swallow the summary', () => {
             agents: ['cursor'],
             scope: 'folder',
             cwd: dir,
-            skipSkills: true,
             skipVerify: true,
             yes: true
         });
@@ -1122,7 +1007,6 @@ describe('configuring nothing is not a success exit (spec Edge Cases)', () => {
             authToken: 'good',
             scope: 'folder',
             cwd: dir,
-            skipSkills: true,
             skipVerify: true
         });
         expect(result.outcomes).toEqual([]);
@@ -1138,7 +1022,6 @@ describe('configuring nothing is not a success exit (spec Edge Cases)', () => {
             scope: 'folder',
             cwd: dir,
             skipMcp: true,
-            skipSkills: true,
             skipVerify: true
         });
         expect(result.exitCode).toBe(0);

@@ -752,7 +752,7 @@ describe('DotFileFieldComponent', () => {
             it('should restrict to the dotAsset and File Asset base types', () => {
                 const config = configOf(openPicker(IMAGE_FIELD_MOCK));
 
-                expect(config.baseTypes).toEqual(['DOTASSET', 'FILEASSET']);
+                expect(config.allowedBaseTypes).toEqual(['DOTASSET', 'FILEASSET']);
             });
 
             it('should apply the image mime restriction', () => {

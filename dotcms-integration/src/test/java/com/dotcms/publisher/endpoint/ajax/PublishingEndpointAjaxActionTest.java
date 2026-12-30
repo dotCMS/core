@@ -28,8 +28,10 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -186,6 +188,65 @@ public class PublishingEndpointAjaxActionTest extends IntegrationTestBase {
                 existing.getGroupId(), existing.getId()), responseWithWriter());
 
         assertEquals("replaced-secret", storedKey(existing.getId()));
+    }
+
+    /**
+     * Method to test: {@link PublishingEndpointAjaxAction#addEndpoint}
+     * When: an administrator registers a push publishing endpoint with an empty key, or a key made
+     *       only of spaces
+     * Should: not register the endpoint.
+     */
+    @Test
+    public void test_addEndpoint_withoutKey_isRejected() throws Exception {
+        final Environment environment = new EnvironmentDataGen().nextPersisted();
+
+        for (final String key : new String[]{"", "   "}) {
+            final String name = uniqueName("ajax_nokey_" + key.length());
+            action(adminUser).addEndpoint(
+                    endpointRequest(name, key, environment.getId(), null), responseWithWriter());
+
+            assertNull("an endpoint without a key must not be registered",
+                    APILocator.getPublisherEndPointAPI().findEndPointByName(name));
+        }
+    }
+
+    /**
+     * Method to test: {@link PublishingEndpointAjaxAction#editEndpoint}
+     * When: an administrator clears the key of an existing push publishing endpoint
+     * Should: keep the stored key.
+     */
+    @Test
+    public void test_editEndpoint_withoutKey_keepsStoredKey() throws Exception {
+        final PushPublishingEndPoint existing = existingEndpoint("original-secret");
+
+        action(adminUser).editEndpoint(endpointRequest(
+                existing.getServerName().toString(), "",
+                existing.getGroupId(), existing.getId()), responseWithWriter());
+
+        assertEquals("original-secret", storedKey(existing.getId()));
+    }
+
+    /**
+     * Method to test: {@link PublishingEndpointAjaxAction#editEndpoint}
+     * When: an administrator switches off a stored push publishing endpoint that has no key, and
+     *       then tries to switch it back on, still without a key
+     * Should: save it switched off, and leave it that way.
+     */
+    @Test
+    public void test_editEndpoint_withoutKey_canOnlyBeDisabled() throws Exception {
+        final PushPublishingEndPoint existing = existingEndpoint("");
+        assertTrue(existing.isEnabled());
+        final HttpServletRequest request = endpointRequest(
+                existing.getServerName().toString(), "", existing.getGroupId(), existing.getId());
+
+        // an unchecked box is not sent
+        when(request.getParameter("enabled")).thenReturn(null);
+        action(adminUser).editEndpoint(request, responseWithWriter());
+        assertFalse(APILocator.getPublisherEndPointAPI().findEndPointById(existing.getId()).isEnabled());
+
+        when(request.getParameter("enabled")).thenReturn("true");
+        action(adminUser).editEndpoint(request, responseWithWriter());
+        assertFalse(APILocator.getPublisherEndPointAPI().findEndPointById(existing.getId()).isEnabled());
     }
 
     private static User backendUserWithLayout(final Layout layout) throws Exception {

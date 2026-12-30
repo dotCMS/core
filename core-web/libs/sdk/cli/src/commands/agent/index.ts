@@ -1,3 +1,4 @@
+import { Option, type Command } from 'commander';
 import ora, { type Ora } from 'ora';
 
 import { confirmExclude, confirmOverwrite, inquirerPort } from './prompts';
@@ -6,8 +7,6 @@ import { TARGET_IDS } from './targets/registry';
 
 import { canPrompt, type PromptPort } from '../../shared/prompts';
 import { printBanner, renderSummary, writeOut } from '../../shared/ui';
-
-import type { Command } from 'commander';
 
 /**
  * Progress reporting.
@@ -146,7 +145,9 @@ export function registerAgentCommand(program: Command): void {
         )
         .option('-g, --global', 'write to your user account instead of this folder')
         .option('--skip-mcp', 'do not write configuration')
-        .option('--skip-skills', 'do not install the dotCMS skills')
+        // Accepted and ignored. The skills now come from the MCP server itself, so there is
+        // nothing to skip, but scripts written for earlier versions still pass this flag.
+        .addOption(new Option('--skip-skills').hideHelp())
         .option('--skip-verify', 'do not launch the server to confirm it responds')
         .option('-y, --yes', 'accept confirmations (never skips a required input)')
         .option('--force', 'replace an existing dotcms entry without asking')
@@ -176,7 +177,6 @@ export function registerAgentCommand(program: Command): void {
                     agents: options['agent'] as string[] | undefined,
                     scope: options['global'] ? 'global' : 'folder',
                     skipMcp: Boolean(options['skipMcp']),
-                    skipSkills: Boolean(options['skipSkills']),
                     skipVerify: Boolean(options['skipVerify']),
                     yes: Boolean(options['yes']),
                     force: Boolean(options['force'])
@@ -189,8 +189,7 @@ export function registerAgentCommand(program: Command): void {
                         versionControl: result.versionControl,
                         warnings: result.warnings,
                         connection: result.connection,
-                        connectionReason: result.connectionReason,
-                        skillsSkipped: result.skillsSkipped
+                        connectionReason: result.connectionReason
                     })
                 );
                 process.exitCode = result.exitCode;

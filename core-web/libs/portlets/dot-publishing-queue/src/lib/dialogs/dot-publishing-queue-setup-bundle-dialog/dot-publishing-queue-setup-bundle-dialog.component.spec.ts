@@ -12,6 +12,7 @@ import { Mock, MockInstance, Mocked, vi } from 'vitest';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { Button } from 'primeng/button';
 import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
+import { Table } from 'primeng/table';
 import { Toast } from 'primeng/toast';
 
 /* eslint-disable @nx/enforce-module-boundaries */
@@ -268,6 +269,129 @@ describe('DotPublishingQueueSetupBundleDialogComponent', () => {
 
             expect(service.getBundleAssets).toHaveBeenCalledWith('bundle-1');
             expect(spectator.query(byTestId('pq-setup-bundle-asset-error'))).toBeFalsy();
+        });
+    });
+
+    describe('items pagination: the compact paginator of the other portlets', () => {
+        /** `count` items, named Item 1 to Item `count`. */
+        const manyAssets = (count: number) =>
+            Array.from({ length: count }, (_, i) => ({
+                asset: `a${i + 1}`,
+                title: `Item ${i + 1}`,
+                type: 'contentlet'
+            }));
+        const rowNames = () =>
+            spectator
+                .queryAll(byTestId('pq-setup-bundle-asset-name'))
+                .map((el) => el.textContent?.trim());
+        const paginator = () => spectator.query('.p-paginator') as HTMLElement;
+
+        beforeEach(() => {
+            (service.getBundleAssets as Mock).mockReturnValue(of(manyAssets(12)));
+            spectator = createComponent();
+            service = spectator.inject(
+                DotPublishingQueueService
+            ) as Mocked<DotPublishingQueueService>;
+            confirmationService = spectator.inject(
+                ConfirmationService,
+                true
+            ) as Mocked<ConfirmationService>;
+            vi.spyOn(confirmationService, 'confirm').mockImplementation((cfg) => {
+                cfg.accept?.();
+                return confirmationService;
+            });
+        });
+
+        afterEach(() => {
+            (service.getBundleAssets as Mock).mockReturnValue(of(MOCK_ASSETS));
+        });
+
+        /** Clicks the delete button of the row that shows `name`, as the user would. */
+        const clickRowDelete = (name: string): void => {
+            const row = spectator
+                .queryAll(byTestId('pq-setup-bundle-asset-row'))
+                .find(
+                    (r) =>
+                        r
+                            .querySelector('[data-testid="pq-setup-bundle-asset-name"]')
+                            ?.textContent?.trim() === name
+                );
+            const host = row?.querySelector('[data-testid="pq-setup-bundle-asset-delete"]');
+            spectator.click((host?.querySelector('button') ?? host) as HTMLElement);
+        };
+
+        it("uses the table's own paginator: page report and arrows, no page links or first and last", () => {
+            expect(paginator()).toBeTruthy();
+            expect(paginator().querySelector('.p-paginator-current')?.textContent?.trim()).toBe(
+                'Page 1'
+            );
+            expect(paginator().querySelector('.p-paginator-next')).toBeTruthy();
+            expect(paginator().querySelector('.p-paginator-pages')).toBeFalsy();
+            expect(paginator().querySelector('.p-paginator-first')).toBeFalsy();
+            expect(paginator().querySelector('.p-paginator-last')).toBeFalsy();
+            expect(spectator.query(byTestId('pq-setup-bundle-asset-prev'))).toBeFalsy();
+            expect(spectator.query(byTestId('pq-setup-bundle-asset-next'))).toBeFalsy();
+        });
+
+        it('offers 10, 20 or 40 items per page, starting at 10', () => {
+            const table = spectator.query(Table) as Table;
+
+            expect(table.rows).toBe(10);
+            expect(table.rowsPerPageOptions).toEqual([10, 20, 40]);
+            expect(rowNames().length).toBe(10);
+        });
+
+        it('shows the next items on the next page', () => {
+            spectator.click(paginator().querySelector('.p-paginator-next') as HTMLElement);
+
+            expect(rowNames()).toEqual(['Item 11', 'Item 12']);
+            expect(paginator().querySelector('.p-paginator-current')?.textContent?.trim()).toBe(
+                'Page 2'
+            );
+        });
+
+        it('shows more items when more are asked per page', () => {
+            spectator.triggerEventHandler(Table, 'onPage', { first: 0, rows: 20 });
+            spectator.detectChanges();
+
+            expect(rowNames().length).toBe(12);
+        });
+
+        it('stays on its page when an item is removed and the items reload', () => {
+            spectator.click(paginator().querySelector('.p-paginator-next') as HTMLElement);
+            (service.getBundleAssets as Mock).mockReturnValue(
+                of(manyAssets(12).filter((asset) => asset.asset !== 'a12'))
+            );
+
+            clickRowDelete('Item 12');
+            spectator.detectChanges();
+
+            expect(service.removeAssetsFromBundle).toHaveBeenCalledWith('bundle-1', ['a12']);
+            expect(rowNames()).toEqual(['Item 11']);
+        });
+
+        it('moves back a page when removing the only item of the last page leaves it empty', () => {
+            (service.getBundleAssets as Mock).mockReturnValue(of(manyAssets(11)));
+            spectator = createComponent();
+            confirmationService = spectator.inject(
+                ConfirmationService,
+                true
+            ) as Mocked<ConfirmationService>;
+            vi.spyOn(confirmationService, 'confirm').mockImplementation((cfg) => {
+                cfg.accept?.();
+                return confirmationService;
+            });
+            spectator.click(paginator().querySelector('.p-paginator-next') as HTMLElement);
+            (service.getBundleAssets as Mock).mockReturnValue(of(manyAssets(10)));
+
+            clickRowDelete('Item 11');
+            spectator.detectChanges();
+
+            expect(service.removeAssetsFromBundle).toHaveBeenCalledWith('bundle-1', ['a11']);
+            expect(rowNames().length).toBe(10);
+            expect(paginator().querySelector('.p-paginator-current')?.textContent?.trim()).toBe(
+                'Page 1'
+            );
         });
     });
 

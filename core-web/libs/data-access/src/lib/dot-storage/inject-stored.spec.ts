@@ -45,6 +45,8 @@ function createStored(): WritableSignal<View> {
  */
 describe('injectStored', () => {
     beforeEach(() => {
+        // Start as a page load does, with no user, so no test inherits a user switch.
+        setDotStorageContext({ userId: null, loginAs: false });
         localStorage.clear();
         setDotStorageContext({ userId: 'u1', loginAs: false });
     });

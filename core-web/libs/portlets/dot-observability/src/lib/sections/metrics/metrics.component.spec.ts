@@ -206,6 +206,14 @@ describe('DotObservabilityMetricsComponent', () => {
             expect(figures()).toHaveLength(0);
         });
 
+        it('should not add the empty state to the notice that collection is switched off', () => {
+            setLoadedMetrics(store, createMetrics({ collection: 'SWITCHED_OFF', metrics: [] }));
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('metrics-switched-off'))).toExist();
+            expect(spectator.query(byTestId('metrics-empty'))).not.toExist();
+        });
+
         it('should show an empty state when the node lists no figures', () => {
             setLoadedMetrics(store, createMetrics({ metrics: [] }));
             spectator.detectChanges();

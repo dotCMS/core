@@ -38,6 +38,14 @@ interface StoredEnvelope {
 const context = signal<DotStorageContext>({ userId: null, loginAs: false });
 
 /**
+ * Whether the context changed from a known user within this page load (Sign In As, Sign Out As).
+ * Screens still open from before the change would save what they show as the new person's, so
+ * per-user writes and removes stay in memory until the page reloads. A reload starts from no
+ * user, which clears it.
+ */
+let switchedInPage = false;
+
+/**
  * Bumped whenever what `get` returns may have changed: the context changed, a value was saved or
  * removed, a value kept in memory was added or removed, or another tab changed a dot-storage key.
  * Reactive readers depend on it to re-read.
@@ -91,18 +99,24 @@ export const dotStorageRevision = revision.asReadonly();
  * bootstrap, or its per-user entries keep returning their defaults.
  *
  * When the user or the Login As state changes, values kept only in memory are dropped and
- * reactive readers re-read. Setting the same context again changes nothing.
+ * reactive readers re-read. Setting the same context again changes nothing. A change from a known
+ * user keeps per-user writes in memory until the page reloads (see {@link switchedInPage}).
+ *
+ * @returns `true` when this call changed the context from a known user: a switch within the page
  */
-export function setDotStorageContext(next: DotStorageContext): void {
+export function setDotStorageContext(next: DotStorageContext): boolean {
     const current = context();
 
     if (current.userId === next.userId && current.loginAs === next.loginAs) {
-        return;
+        return false;
     }
 
+    switchedInPage = current.userId !== null;
     context.set({ userId: next.userId, loginAs: next.loginAs });
     overlay.clear();
     bumpRevision();
+
+    return switchedInPage;
 }
 
 /**
@@ -506,15 +520,18 @@ function trimmed<T>(entry: DotStorageEntry<T>, value: T): T {
 
 /**
  * Whether a write to this entry must stay in memory: per-user entries during Login As, so the
- * admin's saved choices never change while they act as someone else.
+ * admin's saved choices never change while they act as someone else, and after the context
+ * changed within this page load, so a screen still open from before can't save what it shows as
+ * the new person's.
  */
 function isMemoryOnly(entry: DotStorageEntry<unknown>): boolean {
-    return entry.scope !== 'app' && context().loginAs;
+    return entry.scope !== 'app' && (context().loginAs || switchedInPage);
 }
 
 /**
- * Writes an entry. When the value can't be saved (the user isn't known, Login As is active for
- * a per-user entry, or storage is blocked or refuses it), it is kept in memory so the screen
+ * Writes an entry. When the value can't be saved (the user isn't known, Login As is active or
+ * the context changed within this page load for a per-user entry, or storage is blocked or
+ * refuses it), it is kept in memory so the screen
  * still shows it for this session.
  */
 function write<T>(entry: DotStorageEntry<T>, value: T): void {
@@ -532,7 +549,8 @@ function write<T>(entry: DotStorageEntry<T>, value: T): void {
 /**
  * Deletes an entry's stored value and any value kept in memory. During Login As, a per-user
  * entry's stored value belongs to the admin and is left alone: the default is kept in memory
- * instead, so `get` returns it until the context changes.
+ * instead, so `get` returns it until the context changes. The same applies after the context
+ * changed within this page load.
  */
 function remove(entry: DotStorageEntry<unknown>): void {
     if (isMemoryOnly(entry)) {
@@ -562,9 +580,10 @@ function remove(entry: DotStorageEntry<unknown>): void {
  * - `get` returns a value that passed the entry's check, or the entry's default. A value set
  *   but not saved during this session is returned first.
  * - `set` saves the value when it can. When it can't (the user isn't known yet, Login As is
- *   active for a per-user entry, or storage is blocked or refuses the write), the value is kept
- *   in memory for this session instead. Values kept in memory are dropped when the context
- *   changes, so ending Login As shows the admin's saved values again.
+ *   active or the context changed within this page load for a per-user entry, or storage is
+ *   blocked or refuses the write), the value is kept in memory for this session instead. Values
+ *   kept in memory are dropped when the context changes, so ending Login As shows the admin's
+ *   saved values again.
  * - `remove` deletes the stored value and any value kept in memory, so `get` returns the
  *   default. During Login As it leaves a per-user stored value alone (it belongs to the
  *   admin) and keeps the default in memory until the context changes.

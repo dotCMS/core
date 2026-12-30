@@ -13,10 +13,7 @@ import {
 import { DotFolderTreeNodeContentData } from '@dotcms/portlets/content-drive/ui';
 
 import { DotContentDriveStore } from '../../store/dot-content-drive.store';
-import { SYSTEM_HOST } from '../constants';
-
-/** Sent to the legacy editor as `angularCurrentPortlet`, so it knows which portlet hosts it. */
-const CONTENT_DRIVE_PORTLET_ID = 'content-drive';
+import { CONTENT_DRIVE_PORTLET_ID, SYSTEM_HOST } from '../constants';
 
 // Provided at the Content Drive shell level (not `root`) so it can inject the shell-scoped
 // DotContentDriveStore and read the list's language filter and default language from it.

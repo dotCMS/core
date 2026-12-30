@@ -1,6 +1,9 @@
 package com.dotcms.rest;
 
 import com.dotmarketing.util.Config;
+import com.dotmarketing.util.Logger;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 public enum AnonymousAccess {
 
@@ -26,14 +29,29 @@ public enum AnonymousAccess {
   
   public final static String CONTENT_APIS_ALLOW_ANONYMOUS="CONTENT_APIS_ALLOW_ANONYMOUS";
   
+  /** The WRITE values already reported as reduced to READ, so each is logged once and not on every request. */
+  private static final Set<String> REPORTED_WRITE_VALUES = ConcurrentHashMap.newKeySet();
+
   /**
    * Returns the configured anonymous access level for content APIs, defaulting to NONE.
-   * Backend-only endpoints do not use this setting.
+   * {@link #WRITE} is used only when the environment variable itself is WRITE; from the System Table, a
+   * properties file or a change at runtime it is reduced to {@link #READ}. Backend-only endpoints do
+   * not use this setting.
    *
    * @return the configured {@link AnonymousAccess}, or {@link #NONE} when absent or invalid
    */
   public static AnonymousAccess systemSetting() {
-    return from(Config.getStringProperty(CONTENT_APIS_ALLOW_ANONYMOUS, "NONE"));
+    final String value = Config.getStringProperty(CONTENT_APIS_ALLOW_ANONYMOUS, "NONE");
+    final AnonymousAccess access = from(value);
+    if (access != WRITE || from(Config.getEnvironmentValue(CONTENT_APIS_ALLOW_ANONYMOUS)) == WRITE) {
+      return access;
+    }
+    if (REPORTED_WRITE_VALUES.add(value)) {
+      Logger.warn(AnonymousAccess.class, CONTENT_APIS_ALLOW_ANONYMOUS + " is set to '" + value
+          + "' in the System Table, a properties file or at runtime, so READ is used instead. To allow anonymous"
+          + " writes, set the environment variable DOT_" + CONTENT_APIS_ALLOW_ANONYMOUS + "=WRITE.");
+    }
+    return READ;
   }
 
   public static final String SCRIPTING_APIS_ALLOW_ANONYMOUS = "SCRIPTING_APIS_ALLOW_ANONYMOUS";

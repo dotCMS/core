@@ -64,6 +64,7 @@ import { Activity } from '../../models/dot-edit-content.model';
 import { DotEditContentService } from '../../services/dot-edit-content.service';
 import { EDIT_CONTENT_HOST } from '../../services/host/edit-content-host.model';
 import { DotEditContentStore } from '../../store/edit-content.store';
+import { attachContentPermissions } from '../../utils/content-permissions.util';
 import { MOCK_WORKFLOW_STATUS } from '../../utils/edit-content.mock';
 import * as utils from '../../utils/functions.util';
 import { CONTENT_TYPE_MOCK, WORKFLOW_MOCKS } from '../../utils/mocks';
@@ -691,6 +692,22 @@ describe('DotEditContentSidebarComponent', () => {
 
                 expect(spectator.query(byTestId('sidebar-lock-notice'))).toBeNull();
                 expect(lockButton()).toExist();
+                expect(lockButton()?.disabled).toBe(false);
+            });
+
+            it('offers the lock to a user who can only read the content only to release their own (#39178)', () => {
+                patchState(store as unknown as WritableStateSource<object>, {
+                    contentlet: attachContentPermissions(store.contentlet()!, ['READ'])
+                });
+
+                lockState({ canLock: true });
+                expect(spectator.query(byTestId('sidebar-lock-section'))).toBeNull();
+                expect(spectator.query(byTestId('sidebar-workflow-actions'))).toBeNull();
+
+                lockState({
+                    lockedBy: { userId: '123', firstName: 'John', lastName: 'Doe' },
+                    canLock: true
+                });
                 expect(lockButton()?.disabled).toBe(false);
             });
 
