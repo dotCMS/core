@@ -251,6 +251,55 @@ describe('DotLogEntryTableComponent', () => {
         });
     });
 
+    describe('entries arriving anywhere in the list', () => {
+        /** Renders entries 101 to 300 and scrolls the viewport, 800 high, to `scrollTop`. */
+        function scrolledTo(scrollTop: number): HTMLElement {
+            render(createLogEntryRange(101, 200));
+            const viewport = spectator.query(byTestId('log-entry-viewport')) as HTMLElement;
+            Object.defineProperty(viewport, 'scrollHeight', {
+                configurable: true,
+                get: () => spectator.component.entries().length * 28
+            });
+            Object.defineProperty(viewport, 'scrollTop', {
+                configurable: true,
+                writable: true,
+                value: scrollTop
+            });
+            spectator.dispatchFakeEvent(viewport, 'scroll');
+
+            return viewport;
+        }
+
+        /** The list with ten entries older than the first and five newer than the last. */
+        function olderAndNewer(): LogEntry[] {
+            return [
+                ...createLogEntryRange(1, 10),
+                ...createLogEntryRange(101, 200),
+                ...createLogEntryRange(301, 5)
+            ];
+        }
+
+        it('should stay at the bottom when older and newer entries arrive together', () => {
+            const viewport = scrolledTo(200 * 28 - 800);
+
+            render(olderAndNewer());
+
+            expect(viewport.scrollTop).toBe(215 * 28);
+        });
+
+        it('should keep the entry being read in place when rows are put in above it', () => {
+            // Row 100 of the list, entry 201, is at the top of the view.
+            const viewport = scrolledTo(100 * 28);
+            const entries = olderAndNewer();
+            entries.splice(60, 0, ...createLogEntryRange(400, 3));
+
+            render(entries);
+
+            // Entry 201 now has 13 more rows above it.
+            expect(viewport.scrollTop).toBe(113 * 28);
+        });
+    });
+
     describe('older entries', () => {
         it('should offer to load older entries when the server holds more', () => {
             render(ENTRIES, true);
