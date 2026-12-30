@@ -150,7 +150,12 @@
             {{ 'observability.overview.logging.title' | dm }}
         </h2>
         @if (store.loggingActiveStatus() === status.ERROR) {
-            <p-message severity="error" data-testid="overview-logging-error">
+            <!-- No role="alert": the logging banner above the sections already announces it. -->
+            <p-message
+                severity="error"
+                role="none"
+                aria-live="off"
+                data-testid="overview-logging-error">
                 {{ 'observability.logging.notice.load-error' | dm }}
             </p-message>
         } @else if (store.loggingActiveStatus() !== status.LOADED) {

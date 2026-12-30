@@ -414,6 +414,15 @@ describe('DotObservabilityOverviewComponent', () => {
             setLoadedHealth(store, createHealth());
         });
 
+        it('should leave announcing a load failure to the logging banner', () => {
+            store.loggingActiveStatus.set(ComponentStatus.ERROR);
+            spectator.detectChanges();
+
+            expect(
+                spectator.query(byTestId('overview-logging'))?.querySelector('[role="alert"]')
+            ).toBeNull();
+        });
+
         it('should say when no logging change is in effect', () => {
             setActiveChanges(store, []);
             spectator.detectChanges();
