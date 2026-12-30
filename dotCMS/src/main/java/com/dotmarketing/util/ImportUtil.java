@@ -9,6 +9,8 @@ import static com.liferay.util.StringPool.FORWARD_SLASH;
 import com.dotcms.content.elasticsearch.business.ESContentletAPIHelper;
 import com.dotcms.content.elasticsearch.util.ESUtils;
 import com.dotcms.contenttype.business.ContentTypeAPI;
+import com.dotcms.contenttype.business.StoryBlockAPI;
+import com.dotcms.contenttype.business.StoryBlockConversion;
 import com.dotcms.contenttype.model.field.BinaryField;
 import com.dotcms.contenttype.model.field.HostFolderField;
 import com.dotcms.contenttype.model.type.BaseContentType;
@@ -3501,7 +3503,8 @@ public class ImportUtil {
             setSiteAndFolder(user, cont, siteAndFolder);
 
             // Set field values
-            processContentFields(cont, headers, values, request, siteId, user, preview);
+            processContentFields(cont, headers, values, request, siteId, user, preview,
+                    lineNumber, resultBuilder.messages);
 
             // Retaining Categories when content updated with partial imports
             if (UtilMethods.isSet(cont.getIdentifier())) {
@@ -3606,13 +3609,54 @@ public class ImportUtil {
     }
 
     /**
+     * Checks if the given field is a Block Editor (Story Block) field.
+     *
+     * @param field the field to check
+     * @return true if the field is a Block Editor field, false otherwise
+     */
+    private static boolean isStoryBlockField(final Field field) {
+        return Field.FieldType.STORY_BLOCK_FIELD.toString().equals(field.getFieldType());
+    }
+
+    /**
+     * Sets the value of a Block Editor field from the text a row gives for it. Markdown and HTML
+     * are converted to the Tiptap JSON document the field stores, with the same conversion the
+     * REST content API uses ({@link StoryBlockAPI#toStoryBlockValue}); JSON and empty values are
+     * set as they come. What the conversion has to report, for example that the stored document
+     * was kept or that blocks of it were replaced, becomes a warning on the row's line. Runs in
+     * preview too, so the preview gives the warnings the import will.
+     *
+     * @param cont       the {@link Contentlet} of the row; for an update it holds the stored
+     *                   document, which the conversion compares the new value against
+     * @param field      the Block Editor field
+     * @param value      the row's text for the field
+     * @param lineNumber the row's line in the file
+     * @param messages   the row's messages, to which the warnings are added
+     */
+    private static void setStoryBlockField(final Contentlet cont, final Field field,
+            final String value, final int lineNumber, final List<ValidationMessage> messages) {
+        final StoryBlockConversion conversion = APILocator.getStoryBlockAPI().toStoryBlockValue(
+                field.getVelocityVarName(), value,
+                () -> cont.getStringProperty(field.getVelocityVarName()));
+        conversion.warnings().forEach(warning -> messages.add(ValidationMessage.builder()
+                .type(ValidationMessageType.WARNING)
+                .message(warning)
+                .field(field.getVelocityVarName())
+                .lineNumber(lineNumber)
+                .build()));
+        conAPI.setContentletProperty(cont, field, conversion.value());
+    }
+
+    /**
      * Processes and sets field values for a given Contentlet.
      *
-     * @param cont    The Contentlet object to which field values will be set.
-     * @param headers A map of column indices to their corresponding Field definitions.
-     * @param values  A map of processed field values indexed by column.
-     * @param request The HTTP request object (maybe used for additional context).
-     * @param preview Boolean flag indicating whether this is a preview operation.
+     * @param cont       The Contentlet object to which field values will be set.
+     * @param headers    A map of column indices to their corresponding Field definitions.
+     * @param values     A map of processed field values indexed by column.
+     * @param request    The HTTP request object (maybe used for additional context).
+     * @param preview    Boolean flag indicating whether this is a preview operation.
+     * @param lineNumber The row's line in the file, for the warnings a field's value gives.
+     * @param messages   The row's messages, to which those warnings are added.
      */
     private static void processContentFields(
             final Contentlet cont,
@@ -3621,7 +3665,9 @@ public class ImportUtil {
             final HttpServletRequest request,
             final String siteId,
             final User user,
-            final boolean preview
+            final boolean preview,
+            final int lineNumber,
+            final List<ValidationMessage> messages
     ) throws IOException, DotSecurityException {
 
         for (Map.Entry<Integer, Field> entry : headers.entrySet()) {
@@ -3646,6 +3692,8 @@ public class ImportUtil {
                     fetchAndSetBinaryField(cont, field, value, request, preview);
                 } else if (isFileField(field)) {
                     fetchAndSetFileField(cont, field, value, request, siteId, user, preview);
+                } else if (isStoryBlockField(field) && value instanceof String) {
+                    setStoryBlockField(cont, field, (String) value, lineNumber, messages);
                 } else {
                     conAPI.setContentletProperty(cont, field, value);
                 }

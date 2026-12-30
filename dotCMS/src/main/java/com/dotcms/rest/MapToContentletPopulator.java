@@ -2,6 +2,8 @@ package com.dotcms.rest;
 
 import com.dotcms.api.web.HttpServletRequestThreadLocal;
 import com.dotcms.business.CloseDBIfOpened;
+import com.dotcms.contenttype.business.StoryBlockAPI;
+import com.dotcms.contenttype.business.StoryBlockConversion;
 import com.dotcms.contenttype.model.field.BinaryField;
 import com.dotcms.contenttype.model.field.CategoryField;
 import com.dotcms.contenttype.model.field.LegacyFieldTypes;
@@ -10,8 +12,6 @@ import com.dotcms.contenttype.model.type.BaseContentType;
 import com.dotcms.contenttype.model.type.ContentType;
 import com.dotcms.contenttype.transform.field.LegacyFieldTransformer;
 import com.dotcms.rest.api.v1.temp.DotTempFile;
-import com.dotcms.tiptap.TiptapHtml;
-import com.dotcms.tiptap.TiptapMarkdown;
 import com.dotcms.util.CollectionsUtils;
 import com.dotcms.util.DotPreconditions;
 import com.dotcms.util.RelationshipUtil;
@@ -39,14 +39,12 @@ import com.dotmarketing.portlets.structure.model.Field;
 import com.dotmarketing.portlets.structure.model.Field.FieldType;
 import com.dotmarketing.portlets.structure.model.Relationship;
 import com.dotmarketing.portlets.structure.transform.ContentletRelationshipsTransformer;
-import com.dotmarketing.util.Config;
 import com.dotmarketing.util.FileUtil;
 import com.dotmarketing.util.InodeUtils;
 import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.UUIDUtil;
 import com.dotmarketing.util.UtilMethods;
 import com.dotmarketing.util.json.JSONObject;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
@@ -65,7 +63,6 @@ import java.util.*;
 import java.util.Map.Entry;
 import java.util.function.LongFunction;
 import java.util.function.LongSupplier;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import static com.dotmarketing.portlets.contentlet.model.Contentlet.VARIANT_ID;
@@ -87,17 +84,6 @@ public class MapToContentletPopulator  {
     private static final String LANGUAGE_ID                = "languageId";
     private static final String IDENTIFIER                 = "identifier";
     private static final String INDEX_POLICY = "indexPolicy";
-
-    /**
-     * Matches a value that opens with a real HTML tag or comment, so a Story Block value can be
-     * routed to the HTML converter. A leading {@code '<'} alone is not enough — a CommonMark autolink
-     * ({@code <https://x>}) or text like {@code "<3"} also start with it and must go to Markdown; a
-     * real tag name is ASCII letters/digits terminated by whitespace, {@code '/'} or {@code '>'}.
-     * A leading {@code '<!'} (comment, {@code <!DOCTYPE>}, CDATA) is markup too, so a full HTML
-     * document routes to the HTML converter rather than being mistaken for Markdown.
-     */
-    private static final Pattern HTML_START =
-            Pattern.compile("^<(!|/?[a-zA-Z][a-zA-Z0-9]*[\\s/>])");
 
     /**
      * Populates the given {@link Contentlet} from the submitted map, resolving relationship targets
@@ -345,8 +331,13 @@ public class MapToContentletPopulator  {
     private void processStoryBlockField(final Contentlet contentlet, final Field field,
                                         final String value) {
 
-        final String storyBlockJson = this.toStoryBlockJson(contentlet, field, value);
-        APILocator.getContentletAPI().setContentletProperty(contentlet, field, storyBlockJson);
+        // The conversion lives in the Story Block API, shared with the CSV import. Its warnings
+        // ride the response envelope's messages.
+        final StoryBlockConversion conversion = APILocator.getStoryBlockAPI().toStoryBlockValue(
+                field.getVelocityVarName(), value,
+                () -> contentlet.getStringProperty(field.getVelocityVarName()));
+        conversion.warnings().forEach(warning -> appendSaveWarning(contentlet, warning));
+        APILocator.getContentletAPI().setContentletProperty(contentlet, field, conversion.value());
     }
 
     /**
@@ -356,94 +347,7 @@ public class MapToContentletPopulator  {
      * surfacing a replacement warning. Default {@code false} (writes apply).
      */
     public static final String STORY_BLOCK_RICH_OVERWRITE_PROTECT_PROP =
-            "STORY_BLOCK_MARKDOWN_RICH_OVERWRITE_PROTECT";
-
-    /** Cap on the rich-block descriptors enumerated inside a single warning message. */
-    private static final int WARNING_DETAIL_LIMIT = 5;
-
-    private String toStoryBlockJson(final Contentlet contentlet, final Field field,
-                                    final String value) {
-
-        // Editor-authored JSON is stored as-is (it begins with '{'); a value that opens with an HTML
-        // tag is converted from HTML, and anything else is treated as Markdown. This mirrors the Block
-        // Editor's own client-side routing and avoids re-parsing an existing document.
-        final String trimmed = value.stripLeading();
-        if (trimmed.isEmpty() || trimmed.charAt(0) == '{') {
-            return value;
-        }
-        // Route on what follows any leading dotcms:attrs decoration comments — the comment is
-        // shared vocabulary (#36658 §2.4, #36659): before a Markdown block it must reach the
-        // Markdown converter (the '<!--' start would otherwise match the HTML regex and shred
-        // the dotcms-* fences), before an HTML block it must reach the HTML converter, which
-        // now honors it too. A leading <dotcms-*> element is the HTML rich-node vocabulary; the
-        // HTML_START regex only matches spec-simple tag names, so without its own carve-out a
-        // hyphenated custom element would misroute to Markdown and store as literal text.
-        final String probe = skipLeadingDotcmsAttrsComments(trimmed);
-        // The re-check keeps an UNTERMINATED dotcms:attrs comment (no '-->', so it cannot be
-        // skipped) on the Markdown route, exactly as #36658 shipped it.
-        final boolean html = !TiptapMarkdown.startsWithDotcmsAttrsComment(probe)
-                && (looksLikeHtml(probe) || TiptapHtml.startsWithDotcmsElement(probe));
-        final String sourceName = html ? "HTML" : "Markdown";
-        final String existing = contentlet.getStringProperty(field.getVelocityVarName());
-
-        // Rich nodes are expressible in Markdown via the dotcms-* fence vocabulary (#36658), so a
-        // Markdown/HTML write to a rich document now APPLIES with full-replace semantics; when the
-        // incoming value lacks rich blocks the stored document has, an advisory warning rides the
-        // response envelope's messages. The config flag restores the pre-#36658 keep-existing
-        // behavior as an emergency rollback of that semantic change.
-        if (Config.getBooleanProperty(STORY_BLOCK_RICH_OVERWRITE_PROTECT_PROP, false)
-                && TiptapMarkdown.isTiptapDoc(existing)
-                && !TiptapMarkdown.isMarkdownRepresentable(existing)) {
-            final String message = String.format(
-                    "Story Block field [%s] holds rich content that plain %s cannot represent and "
-                            + "%s is enabled; the value was ignored and the existing document kept. "
-                            + "Send a full Tiptap/ProseMirror JSON document to modify this field.",
-                    field.getVelocityVarName(), sourceName, STORY_BLOCK_RICH_OVERWRITE_PROTECT_PROP);
-            Logger.warn(this, message);
-            appendSaveWarning(contentlet, message);
-            return existing;
-        }
-
-        try {
-            final ObjectNode converted = html ? TiptapHtml.toTiptap(value) : TiptapMarkdown.toTiptap(value);
-            // Non-blank input whose content is entirely stripped (sanitization / unparseable) converts to
-            // an empty document. Storing it would silently clear a field the client meant to populate and
-            // wipe any prior value, so keep the existing value and warn instead. A genuine field-clear
-            // arrives as a blank value (handled above), so this never blocks an intended clear.
-            if (converted.path("content").size() == 0 && UtilMethods.isSet(existing)) {
-                final String message = String.format(
-                        "Story Block field [%s]: %s input converted to an empty document; keeping the "
-                                + "existing value rather than clearing the field.",
-                        field.getVelocityVarName(), sourceName);
-                Logger.warn(this, message);
-                appendSaveWarning(contentlet, message);
-                return existing;
-            }
-            // Full-replace applies; tell the caller which stored rich blocks the submitted value
-            // did not carry (compare by type + identifier) so nothing is destroyed silently.
-            if (TiptapMarkdown.isTiptapDoc(existing)) {
-                final List<String> missing = TiptapMarkdown.missingRichBlocks(existing, converted);
-                if (!missing.isEmpty()) {
-                    final String message = String.format(
-                            "Story Block field [%s]: %d rich block(s) in the stored document are not "
-                                    + "present in the submitted %s and were replaced (%s). Carry them "
-                                    + "over as dotcms-* fences to preserve them.",
-                            field.getVelocityVarName(), missing.size(), sourceName,
-                            summarize(missing));
-                    Logger.warn(this, message);
-                    appendSaveWarning(contentlet, message);
-                }
-            }
-            return converted.toString();
-        } catch (final Exception e) {
-            // Graceful degradation (consistent with the converters' contract): a conversion failure
-            // must never block the save — store the original value and move on.
-            Logger.warn(this, String.format(
-                    "Story Block field [%s]: %s conversion failed, storing value unchanged. %s",
-                    field.getVelocityVarName(), sourceName, e.getMessage()));
-            return value;
-        }
-    }
+            StoryBlockAPI.RICH_OVERWRITE_PROTECT_PROP;
 
     /**
      * Stashes an advisory warning on the contentlet under
@@ -462,14 +366,6 @@ public class MapToContentletPopulator  {
             contentlet.getMap().put(Contentlet.SAVE_WARNINGS_KEY, warnings);
         }
         warnings.add(message);
-    }
-
-    private static String summarize(final List<String> descriptors) {
-        if (descriptors.size() <= WARNING_DETAIL_LIMIT) {
-            return String.join(", ", descriptors);
-        }
-        return String.join(", ", descriptors.subList(0, WARNING_DETAIL_LIMIT))
-                + ", +" + (descriptors.size() - WARNING_DETAIL_LIMIT) + " more";
     }
 
     /**
@@ -503,34 +399,6 @@ public class MapToContentletPopulator  {
     @Deprecated
     public static List<MessageEntity> popStoryBlockConversionMessages(final Contentlet... contentlets) {
         return popSaveWarningMessages(contentlets);
-    }
-
-    /**
-     * Distinguishes a genuine HTML fragment (an opening/closing tag or a comment) from a Markdown
-     * value that merely starts with {@code '<'} — e.g. a CommonMark autolink {@code <https://x>} or
-     * text like {@code "<3 things"} — which must be routed to the Markdown converter instead. The
-     * argument is expected to be already left-trimmed.
-     */
-    private static boolean looksLikeHtml(final String trimmed) {
-        return HTML_START.matcher(trimmed).find();
-    }
-
-    /**
-     * Skips past any leading {@code <!-- dotcms:attrs ... -->} decoration comments so the
-     * HTML-vs-Markdown routing decision is made on the first piece of real content. The
-     * comment itself is understood by both converters (#36658 §2.4 for Markdown, #36659 for
-     * HTML), so it must not decide the route.
-     */
-    private static String skipLeadingDotcmsAttrsComments(final String trimmed) {
-        String probe = trimmed;
-        while (TiptapMarkdown.startsWithDotcmsAttrsComment(probe)) {
-            final int end = probe.indexOf("-->");
-            if (end < 0) {
-                break;
-            }
-            probe = probe.substring(end + "-->".length()).stripLeading();
-        }
-        return probe;
     }
 
     private static void processPlainValueForBinaryField(final Map<String, Object> map,

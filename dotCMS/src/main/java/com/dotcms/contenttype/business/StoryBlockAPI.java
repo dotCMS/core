@@ -258,4 +258,42 @@ public interface StoryBlockAPI {
      */
     String toJson (final Map<String, Object> blockEditorMap) throws JsonProcessingException;
 
+    /**
+     * Name of the property that, when {@code true}, makes
+     * {@link #toStoryBlockValue(String, String, Supplier)} ignore Markdown or HTML submitted for a
+     * field whose stored document holds rich blocks, keeping the stored document. Default
+     * {@code false}: the submitted value replaces the document and a warning lists the rich blocks
+     * it did not carry.
+     */
+    String RICH_OVERWRITE_PROTECT_PROP = "STORY_BLOCK_MARKDOWN_RICH_OVERWRITE_PROTECT";
+
+    /**
+     * Turns a value submitted for a Story Block field into the value the field stores. Every way
+     * of writing content that accepts text for a Story Block field (the REST content API, the CSV
+     * import) goes through here, so the same value is stored the same way whichever one wrote it:
+     * <ul>
+     *     <li>A blank value, or one that starts with <code>{</code> (a Tiptap JSON document), is
+     *     returned as it came.</li>
+     *     <li>A value that starts with an HTML tag is converted from HTML.</li>
+     *     <li>Anything else is converted from Markdown.</li>
+     * </ul>
+     * The converted document replaces the stored one as a whole. Two cases produce a warning for
+     * the caller to pass on: the value converts to an empty document while the field has content
+     * (the stored document is kept), and the value does not carry rich blocks the stored document
+     * has (the value is applied and the warning lists them). A value that cannot be converted is
+     * returned as it came; this method does not throw.
+     *
+     * @param fieldVariable The Velocity variable name of the Story Block field, used in the
+     *                      warnings and the log.
+     * @param value         The submitted value: Tiptap JSON, HTML or Markdown. Must not be
+     *                      {@code null}.
+     * @param existingValue Gives the value the field holds now, or {@code null} or blank when it
+     *                      holds none. Only asked when the submitted value has to be converted,
+     *                      so a JSON or blank value never reads the stored one.
+     *
+     * @return The {@link StoryBlockConversion} with the value to store and the warnings, if any.
+     */
+    StoryBlockConversion toStoryBlockValue(final String fieldVariable, final String value,
+                                           final Supplier<String> existingValue);
+
 }
