@@ -10,6 +10,7 @@ import com.dotcms.publisher.business.PublisherTestUtil.MixedEndpointEnvironment;
 import com.dotcms.publisher.pusher.PushPublisher;
 import com.dotcms.publishing.PublisherAPIImpl;
 import com.dotmarketing.business.APILocator;
+import com.dotmarketing.cms.factories.PublicEncryptionFactory;
 import com.dotcms.publishing.Publisher;
 import com.dotcms.publishing.PublisherConfig.DeliveryStrategy;
 import com.dotcms.util.IntegrationTestInitService;
@@ -109,6 +110,37 @@ public class PublishAuditMixedEndpointsTest {
     @Test
     public void test_audit_staticThenPush_forcePush_listsBothEndpoints() throws Exception {
         assertBothEndpointsRecorded(order(StaticPublisher.class, PushPublisher.class), true);
+    }
+
+    /**
+     * Method to test: {@link PushPublisher#process(com.dotcms.publishing.PublishStatus)}
+     * Given scenario: the {@code http} endpoint is stored the way the Environments screen stores an
+     * empty key, as the encryption of an empty text, so it has a stored value but no usable key
+     * Expected result: the endpoint is recorded as {@code FAILED_TO_SENT} with a message that says it
+     * has no usable key, and the stored key is left as it was. Before the fix the send failed on an
+     * empty {@link java.util.Optional} and the status said "No value present".
+     */
+    @Test
+    public void test_send_endpointWithEmptyKey_recordsNoUsableKey() throws Exception {
+        final MixedEndpointEnvironment fixture = PublisherTestUtil.createMixedEndpointEnvironment(
+                order(PushPublisher.class), false);
+        try {
+            final String storedKey = PublicEncryptionFactory.encryptString("");
+            fixture.httpEndpoint.setAuthKey(new StringBuilder(storedKey));
+            APILocator.getPublisherEndPointAPI().updateEndPoint(fixture.httpEndpoint);
+
+            new PublisherAPIImpl().publish(fixture.config);
+
+            final EndpointDetail detail = endpointsOf(fixture).get(fixture.httpEndpoint.getId());
+            assertEquals(PublishAuditStatus.Status.FAILED_TO_SENT.getCode(), detail.getStatus());
+            assertTrue("The status must say the endpoint has no usable key: " + detail.getInfo(),
+                    detail.getInfo().contains("has no usable key"));
+            assertEquals("The stored key must stay as it was", storedKey,
+                    APILocator.getPublisherEndPointAPI().findEndPointById(fixture.httpEndpoint.getId())
+                            .getAuthKey().toString());
+        } finally {
+            fixture.cleanUp();
+        }
     }
 
     /**

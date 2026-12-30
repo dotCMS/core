@@ -665,7 +665,8 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('refused', () => pm.response.to.have.status(400));"
+                  "pm.test('refused', () => pm.response.to.have.status(400));",
+                  "pm.test('with a message saying the token is required', () => pm.expect(pm.response.json().message).to.eql('An authorization token is required for a dotCMS receiver'));"
                 ]
               }
             }
