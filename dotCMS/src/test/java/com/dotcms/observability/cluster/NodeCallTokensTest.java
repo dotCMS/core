@@ -7,6 +7,7 @@ import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -31,8 +32,24 @@ import org.junit.Test;
  */
 public class NodeCallTokensTest {
 
-    private static final byte[] SECRET = "installation-secret-for-tests".getBytes(StandardCharsets.UTF_8);
+    /** Random per run, so no key-like literal sits in the source. */
+    private static final byte[] SIGNING_BYTES = randomBytes();
     private static final Instant NOW = Instant.parse("2026-12-30T10:00:00Z");
+
+    private static byte[] randomBytes() {
+        final byte[] bytes = new byte[32];
+        new SecureRandom().nextBytes(bytes);
+        return bytes;
+    }
+
+    /** A value shaped like a JWT (three base64url parts, header and claims as JSON), built at run time. */
+    private static String jwtShapedValue() {
+        final Base64.Encoder encoder = Base64.getUrlEncoder().withoutPadding();
+        final String header = "{\"alg\":\"HS256\"}";
+        final String claims = "{\"sub\":\"x\"}";
+        return String.join(".", encoder.encodeToString(header.getBytes(StandardCharsets.UTF_8)),
+                encoder.encodeToString(claims.getBytes(StandardCharsets.UTF_8)), encoder.encodeToString(randomBytes()));
+    }
 
     private final AtomicReference<Instant> now = new AtomicReference<>(NOW);
     private final Clock clock = new Clock() {
@@ -52,7 +69,7 @@ public class NodeCallTokensTest {
         }
     };
 
-    private final NodeCallTokens tokens = new NodeCallTokens(() -> SECRET, clock);
+    private final NodeCallTokens tokens = new NodeCallTokens(() -> SIGNING_BYTES, clock);
 
     /**
      * Given: a token issued for server B and the logs query.
@@ -129,7 +146,7 @@ public class NodeCallTokensTest {
     @Test
     public void verify_refusesATokenFromAnotherInstallation() {
         final NodeCallTokens other = new NodeCallTokens(
-                () -> "another-secret".getBytes(StandardCharsets.UTF_8), clock);
+                NodeCallTokensTest::randomBytes, clock);
         final String token = other.issue("dotcms.org.1", "server-b", "logs");
 
         assertEquals(Optional.empty(), tokens.verify(token, "server-b", "logs"));
@@ -178,7 +195,7 @@ public class NodeCallTokensTest {
         assertFalse(tokens.verify(null, "server-b", "logs").isPresent());
         assertFalse(tokens.verify("", "server-b", "logs").isPresent());
         assertFalse(tokens.verify("not-a-token", "server-b", "logs").isPresent());
-        assertFalse(tokens.verify("eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ4In0.c2ln", "server-b", "logs").isPresent());
+        assertFalse(tokens.verify(jwtShapedValue(), "server-b", "logs").isPresent());
         assertFalse(tokens.verify("dnc1.%%%.%%%", "server-b", "logs").isPresent());
     }
 
@@ -223,7 +240,8 @@ public class NodeCallTokensTest {
     @Test
     public void issue_readsTheSecretAgainAMinuteAfterAFailedRead() {
         final AtomicInteger reads = new AtomicInteger();
-        final NodeCallTokens late = new NodeCallTokens(() -> reads.incrementAndGet() == 1 ? null : SECRET, clock);
+        final NodeCallTokens late = new NodeCallTokens(
+                () -> reads.incrementAndGet() == 1 ? null : SIGNING_BYTES, clock);
 
         assertThrows(IllegalStateException.class, () -> late.issue("u", "server-b", "logs"));
         now.set(NOW.plusSeconds(59));

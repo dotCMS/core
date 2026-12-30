@@ -53,7 +53,7 @@ public class NodeQueryClientTest {
     private final Map<String, Integer> ports = new ConcurrentHashMap<>();
     private final Map<String, Map<String, String>> headersSeen = new ConcurrentHashMap<>();
     private final Map<String, String> querySeen = new ConcurrentHashMap<>();
-    private final NodeCallTokens tokens = new NodeCallTokens(() -> "secret".getBytes(StandardCharsets.UTF_8),
+    private final NodeCallTokens tokens = new NodeCallTokens(() -> new byte[32],
             Clock.systemUTC());
     private final NodeIdentity self = mock(NodeIdentity.class);
 

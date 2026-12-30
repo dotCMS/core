@@ -37,7 +37,7 @@ import org.junit.Test;
  */
 public class NodeQueryResourceTest {
 
-    private final NodeCallTokens tokens = new NodeCallTokens(() -> "secret".getBytes(StandardCharsets.UTF_8),
+    private final NodeCallTokens tokens = new NodeCallTokens(() -> new byte[32],
             Clock.systemUTC());
     private final User admin = mock(User.class);
     private final User editor = mock(User.class);
