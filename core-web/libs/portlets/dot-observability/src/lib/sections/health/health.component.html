@@ -123,6 +123,9 @@
                                         <span
                                             class="mt-1 block text-red-700"
                                             data-testid="health-check-error">
+                                            <span class="sr-only">
+                                                {{ 'observability.health.column.error' | dm }}:
+                                            </span>
                                             {{ check.error }}
                                         </span>
                                     }
