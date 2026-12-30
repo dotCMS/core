@@ -84,7 +84,8 @@ export function withRefresh() {
             return {
                 /**
                  * Records the section on screen and, when it changed, reads what it shows, so data
-                 * from the last visit is not left on screen until the next timed refresh.
+                 * from the last visit is not left on screen until the next timed refresh. The
+                 * Overview has no node picker, so going there chooses this node again.
                  */
                 setActiveSection(activeSection: ObservabilitySectionId): void {
                     if (activeSection === store.activeSection()) {
@@ -92,6 +93,11 @@ export function withRefresh() {
                     }
 
                     patchState(store, { activeSection });
+                    if (activeSection === 'overview' && store.selectedNode() !== null) {
+                        patchState(store, { selectedNode: null });
+                        store.clearHealth();
+                        store.clearMetrics();
+                    }
                     refresh();
                 },
                 /**

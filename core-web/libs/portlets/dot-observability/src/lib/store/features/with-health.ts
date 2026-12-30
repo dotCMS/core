@@ -161,12 +161,13 @@ export function withHealth() {
                             return service.rerunHealth().pipe(
                                 tapResponse({
                                     next: (health) => {
-                                        rerunGeneration++;
                                         // The re-run is this node's; another node chosen since
-                                        // keeps its own results on screen.
+                                        // keeps its own results on screen, and its read in
+                                        // flight still lands.
                                         if (store.selectedNode() !== null) {
                                             return;
                                         }
+                                        rerunGeneration++;
                                         const incomplete = health.rerun?.completed === false;
                                         patchState(store, {
                                             ...received(health),
@@ -180,10 +181,13 @@ export function withHealth() {
                                     // screen here, because the shared handler shows nothing for
                                     // some failures, such as a request that never reached the server.
                                     error: (error: HttpErrorResponse) => {
-                                        patchState(store, {
-                                            healthRerunFailed: true,
-                                            healthAnnouncement: 'observability.health.rerun.error'
-                                        });
+                                        if (store.selectedNode() === null) {
+                                            patchState(store, {
+                                                healthRerunFailed: true,
+                                                healthAnnouncement:
+                                                    'observability.health.rerun.error'
+                                            });
+                                        }
                                         httpErrorManager.handle(error);
                                     },
                                     finalize: () => patchState(store, { healthRerunning: false })

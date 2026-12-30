@@ -132,6 +132,18 @@ describe('withNodes', () => {
         expect(store.healthStatus()).toBe(ComponentStatus.LOADED);
     });
 
+    it('should read this node again on the Overview, which has no picker', () => {
+        setUp();
+        store.setActiveSection('health');
+        store.selectNode('b');
+
+        store.setActiveSection('overview');
+
+        expect(store.selectedNode()).toBeNull();
+        expect(service.getHealth).toHaveBeenLastCalledWith(null);
+        expect(service.getMetrics).toHaveBeenLastCalledWith(null);
+    });
+
     it('should show a node that left the running list as not answering', () => {
         setUp({
             getMetrics: vi.fn((node: string | null) =>

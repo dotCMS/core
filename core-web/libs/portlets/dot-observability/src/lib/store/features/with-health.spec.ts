@@ -345,4 +345,39 @@ describe('withHealth', () => {
             expect(store.health()).toEqual(createHealth());
         });
     });
+
+    describe('a re-run that finishes after another node is chosen', () => {
+        const fromB = createHealth({ node: { serverId: 'b', name: 'node-2' } });
+
+        /** Starts a re-run of this node, then chooses node b while its read is still pending. */
+        function rerunThenChooseB() {
+            const rerun = new Subject<ObservabilityHealth>();
+            const read = new Subject<ObservabilityHealth>();
+            setUp(vi.fn().mockReturnValue(of(createHealth())), vi.fn().mockReturnValue(rerun));
+            store.setActiveSection('health');
+            store.rerunHealth();
+            vi.mocked(service.getHealth).mockReturnValue(read.asObservable());
+            store.selectNode('b');
+
+            return { rerun, read };
+        }
+
+        it('should not drop the chosen node answer', () => {
+            const { rerun, read } = rerunThenChooseB();
+
+            rerun.next(createHealth());
+            read.next(fromB);
+
+            expect(store.health()).toEqual(fromB);
+        });
+
+        it('should not show its failure under the chosen node', () => {
+            const { rerun } = rerunThenChooseB();
+
+            rerun.error(new HttpErrorResponse({ status: 500 }));
+
+            expect(store.healthRerunFailed()).toBe(false);
+            expect(store.healthAnnouncement()).toBeNull();
+        });
+    });
 });
