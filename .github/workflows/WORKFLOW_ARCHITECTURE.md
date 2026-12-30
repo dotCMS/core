@@ -695,7 +695,10 @@ Releases start on a schedule, or manually through the GitHub Actions UI.
   it uses the highest counter plus one. Tags, release branches (including one left by a failed release)
   and releases still running all count as used.
 - **Preview**: run **"Scheduled Release"** by hand. `dry_run` is on by default and only shows the
-  version. Turn it off to start the release.
+  version and any hold. Turn it off to start the release.
+- **Hold**: label a PR `Hold Release` if what it merged into `main` must not ship yet. While any merged PR
+  has the label, scheduled releases are skipped and #dot-releases gets the list of PRs. The label does not
+  expire: remove it once the problem is fixed or the PR is reverted. Manual releases ignore it.
 - **Pause** (code freeze, holidays): disable the **"Scheduled Release"** workflow in the Actions tab.
   Manual releases keep working.
 - **Failures**: #dot-releases gets a message if the release cannot be started, and another if any release
