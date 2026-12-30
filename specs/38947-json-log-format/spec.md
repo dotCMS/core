@@ -359,8 +359,8 @@ a configuration has more than one, it is the first one listed for the root logge
   the source changes, an open Log viewer MUST replace the entries it shows with the newest ones from the new source and
   MUST NOT continue from a position in the old one. The in-memory capture then starts with no earlier entries.
 - **FR-024**: From the JSON log file, the Log viewer MUST cover the newest entries up to the same entry limit as the
-  in-memory capture (25,000 by default), reading at most 64 MiB of uncompressed log lines, whichever is reached first.
-  These are the entries the node "holds" for the counts, filters and download of the Log viewer. The node MUST NOT keep
+  in-memory capture (25,000 by default), reading at most 64 MiB of uncompressed log lines (or the higher limit the plan
+  sets, see Assumptions), whichever is reached first. These are the entries the node "holds" for the counts, filters and download of the Log viewer. The node MUST NOT keep
   entries in memory between requests, and the memory used for reading MUST stay within a fixed limit however many
   administrators use the Log viewer at once.
 - **FR-025**: When the current log file has fewer entries than FR-024 allows, the Log viewer MUST continue into the
@@ -368,10 +368,11 @@ a configuration has more than one, it is the first one listed for the root logge
   file that holds it still exists.
 - **FR-026**: While following, a new entry MUST be shown within 5 seconds of being logged, with the shipped logging
   configuration and the asynchronous logging the start script selects; where logging holds lines back before writing
-  them, they are shown once they reach the file. The number of matching entries, the number held and the time of the
-  earliest one MUST be exact for the range of FR-024 when the viewer is opened or a filter changes, and while following
-  MAY be up to 30 seconds old. If entries left that range, or were removed with an old archive, before they could be
-  read, the viewer MUST say that entries were missed, and how many when that is known.
+  them, they are shown once they reach the file. The number of matching entries, the number held, the number that could
+  not be read (FR-028) and the time of the earliest one MUST be exact for the range of FR-024 when the viewer is opened
+  or a filter changes, and while following MAY be up to 30 seconds old. If entries left that range, or were removed with
+  an old archive, before they could be read, the viewer MUST say that entries were missed, and how many when that is
+  known.
 - **FR-027**: The time, level, logger name, thread, message and stack trace shown for an entry MUST be those its line
   carries. The stack trace therefore has the filtering of FR-013, and text is cut at the lengths of FR-016 rather than
   at the in-memory capture's 10,000 characters. An entry whose message or stack trace is named in
