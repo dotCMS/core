@@ -70,6 +70,7 @@ interface DotConfigurationState {
     /** Values last stored on the server; `null` until the first load succeeds. */
     original: DotConfigurationDraft | null;
     draft: DotConfigurationDraft | null;
+    adminSiteURL: string | null;
     keyDigest: string;
     regeneratingKey: boolean;
     adminLocales: DotLoginLanguage[];
@@ -99,6 +100,7 @@ const initialState: DotConfigurationState = {
     status: ComponentStatus.INIT,
     original: null,
     draft: null,
+    adminSiteURL: null,
     keyDigest: '',
     regeneratingKey: false,
     adminLocales: [],
@@ -235,6 +237,7 @@ export const DotConfigurationStore = signalStore(
 
             patchState(store, {
                 original: saved,
+                adminSiteURL: view.adminSiteURL ?? null,
                 keyDigest: view.keyDigest ?? store.keyDigest(),
                 draft: {
                     branding:
@@ -309,6 +312,7 @@ export const DotConfigurationStore = signalStore(
                         patchState(store, {
                             status: ComponentStatus.LOADED,
                             original: draft,
+                            adminSiteURL: configuration.adminSiteURL ?? null,
                             draft,
                             navBarLogoOverride: false,
                             clearedNavBarLogo: '',
@@ -393,7 +397,10 @@ export const DotConfigurationStore = signalStore(
                     branding: {
                         ...draft.branding,
                         ...DOT_CONFIGURATION_DEFAULTS,
-                        ...DOT_CONFIGURATION_OUTBOUND_DEFAULTS,
+                        emailAddress: DOT_CONFIGURATION_OUTBOUND_DEFAULTS.emailAddress,
+                        portalURL: store.adminSiteURL()
+                            ? draft.branding.portalURL
+                            : DOT_CONFIGURATION_OUTBOUND_DEFAULTS.portalURL,
                         navBarLogo: ''
                     },
                     locale: { ...DOT_CONFIGURATION_LOCALE_DEFAULTS },

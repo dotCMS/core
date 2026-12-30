@@ -1,5 +1,7 @@
 import { byTestId, createComponentFactory, Spectator } from '@openng/spectator/vitest';
 
+import { signal } from '@angular/core';
+
 import { DotMessageService } from '@dotcms/data-access';
 import { MockDotMessageService } from '@dotcms/utils-testing';
 
@@ -8,7 +10,11 @@ import { DotConfigurationOutboundComponent } from './dot-configuration-outbound.
 import { DotConfigurationStore } from '../../store/dot-configuration.store';
 import { createConfigurationStoreSignals } from '../../testing/configuration-store.stub';
 
-const createStoreStub = () => ({ ...createConfigurationStoreSignals(), patchBranding: vi.fn() });
+const createStoreStub = () => ({
+    ...createConfigurationStoreSignals(),
+    adminSiteURL: signal<string | null>(null),
+    patchBranding: vi.fn()
+});
 
 describe('DotConfigurationOutboundComponent', () => {
     let spectator: Spectator<DotConfigurationOutboundComponent>;
@@ -52,6 +58,17 @@ describe('DotConfigurationOutboundComponent', () => {
             expect(spectator.query(byTestId(testId))).toHaveAttribute('aria-required', 'true');
         }
     );
+
+    it('shows the configured admin URL instead of the portal URL editor', () => {
+        const url = 'https://admin.example.com';
+        store.adminSiteURL.set(url);
+        spectator.detectChanges();
+
+        expect(spectator.query(byTestId('configuration-portal-url'))).not.toExist();
+        const field = spectator.query<HTMLInputElement>(byTestId('configuration-admin-site-url'));
+        expect(field?.value).toBe(url);
+        expect(field?.readOnly).toBe(true);
+    });
 
     it('writes the portal URL to the store', () => {
         spectator.typeInElement('demo.dotcms.com', byTestId('configuration-portal-url'));

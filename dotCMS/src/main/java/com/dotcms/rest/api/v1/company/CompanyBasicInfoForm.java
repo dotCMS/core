@@ -83,7 +83,8 @@ public class CompanyBasicInfoForm extends Validated {
     @JsonProperty("portalURL")
     @Schema(description = "Portal URL for the dotCMS instance: a host name or an http(s) address, "
             + "with an optional port and path (e.g. 'demo.dotcms.com' or "
-            + "'https://demo.dotcms.com'). At most 100 characters.",
+            + "'https://demo.dotcms.com'). At most 100 characters. "
+            + "Ignored on save when ADMIN_SITE_URL is configured.",
             example = "http://localhost:8080",
             requiredMode = Schema.RequiredMode.REQUIRED)
     @NotNull(message = "portalURL is required")

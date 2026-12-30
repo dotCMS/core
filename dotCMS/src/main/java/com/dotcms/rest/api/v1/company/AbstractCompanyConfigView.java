@@ -34,11 +34,17 @@ public interface AbstractCompanyConfigView {
     String companyName();
 
     @Schema(
-            description = "Portal URL for the dotCMS instance",
+            description = "Stored portal URL. Editable only when adminSiteURL is absent.",
             example = "http://localhost:8080",
             requiredMode = Schema.RequiredMode.REQUIRED
     )
     String portalURL();
+
+    /** @return the read-only admin URL, or null when the portal URL is editable */
+    @Schema(description = "Admin URL set by ADMIN_SITE_URL, when configured",
+            example = "https://admin.example.com", accessMode = Schema.AccessMode.READ_ONLY)
+    @Nullable
+    String adminSiteURL();
 
     @Schema(
             description = "Company email address used as the system sender. "

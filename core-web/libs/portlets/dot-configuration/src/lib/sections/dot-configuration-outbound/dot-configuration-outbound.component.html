@@ -8,30 +8,45 @@
 
     <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
         <div class="field">
-            <label for="configuration-portal-url" dotFieldRequired>
-                {{ 'configuration.outbound.portal-url' | dm }}
-            </label>
-            <input
-                pInputText
-                id="configuration-portal-url"
-                type="text"
-                class="w-full"
-                [ngModel]="branding?.portalURL"
-                (ngModelChange)="onPortalUrlChange($event)"
-                [invalid]="!!errors.portalURL"
-                [disabled]="store.saving()"
-                [attr.aria-invalid]="!!errors.portalURL"
-                [attr.aria-describedby]="errors.portalURL ? 'configuration-portal-url-error' : null"
-                aria-required="true"
-                data-testid="configuration-portal-url" />
-            <small class="p-field-hint">{{ 'configuration.outbound.portal-url.hint' | dm }}</small>
-            @if (errors.portalURL; as key) {
-                <small
-                    id="configuration-portal-url-error"
-                    class="p-field-error"
-                    data-testid="configuration-portal-url-error">
-                    {{ key | dm }}
+            @if (store.adminSiteURL(); as adminSiteURL) {
+                <label for="configuration-admin-site-url">{{ 'Admin-Site-Url' | dm }}</label>
+                <input
+                    pInputText
+                    id="configuration-admin-site-url"
+                    class="w-full"
+                    [value]="adminSiteURL"
+                    readonly
+                    data-testid="configuration-admin-site-url" />
+            } @else {
+                <label for="configuration-portal-url" dotFieldRequired>
+                    {{ 'configuration.outbound.portal-url' | dm }}
+                </label>
+                <input
+                    pInputText
+                    id="configuration-portal-url"
+                    type="text"
+                    class="w-full"
+                    [ngModel]="branding?.portalURL"
+                    (ngModelChange)="onPortalUrlChange($event)"
+                    [invalid]="!!errors.portalURL"
+                    [disabled]="store.saving()"
+                    [attr.aria-invalid]="!!errors.portalURL"
+                    [attr.aria-describedby]="
+                        errors.portalURL ? 'configuration-portal-url-error' : null
+                    "
+                    aria-required="true"
+                    data-testid="configuration-portal-url" />
+                <small class="p-field-hint">
+                    {{ 'configuration.outbound.portal-url.hint' | dm }}
                 </small>
+                @if (errors.portalURL; as key) {
+                    <small
+                        id="configuration-portal-url-error"
+                        class="p-field-error"
+                        data-testid="configuration-portal-url-error">
+                        {{ key | dm }}
+                    </small>
+                }
             }
         </div>
 
