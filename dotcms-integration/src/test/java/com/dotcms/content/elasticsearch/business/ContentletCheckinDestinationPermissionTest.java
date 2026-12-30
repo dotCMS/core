@@ -19,6 +19,7 @@ import com.dotcms.exception.ExceptionUtil;
 import com.dotcms.featureflag.FeatureFlagName;
 import com.dotcms.rest.AnonymousAccess;
 import com.dotcms.util.IntegrationTestInitService;
+import com.dotcms.util.ConfigTestHelper;
 import com.dotmarketing.beans.Host;
 import com.dotmarketing.beans.Identifier;
 import com.dotmarketing.beans.Permission;
@@ -371,7 +372,7 @@ public class ContentletCheckinDestinationPermissionTest {
                 AnonymousAccess.CONTENT_APIS_ALLOW_ANONYMOUS, "READ");
         final Role anonymousRole = APILocator.getRoleAPI().loadCMSAnonymousRole();
         final User anonymous = APILocator.getUserAPI().getAnonymousUser();
-        Config.setProperty(AnonymousAccess.CONTENT_APIS_ALLOW_ANONYMOUS,
+        ConfigTestHelper.setEnvironmentProperty(AnonymousAccess.CONTENT_APIS_ALLOW_ANONYMOUS,
                 AnonymousAccess.WRITE.name());
         try {
             grant(contentType, anonymousRole, TYPE_WRITE);
@@ -382,7 +383,7 @@ public class ContentletCheckinDestinationPermissionTest {
 
             assertDenied(() -> checkinAs(anonymous, true, otherSite, null));
         } finally {
-            Config.setProperty(AnonymousAccess.CONTENT_APIS_ALLOW_ANONYMOUS, previous);
+            ConfigTestHelper.restoreEnvironmentProperty(AnonymousAccess.CONTENT_APIS_ALLOW_ANONYMOUS, previous);
         }
     }
 
