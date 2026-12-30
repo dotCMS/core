@@ -8,11 +8,19 @@
     [closeOnEscape]="true"
     [draggable]="false"
     [resizable]="false"
-    [closeAriaLabel]="'observability.logging.dialog.cancel' | dm"
+    [closeAriaLabel]="
+        (store.loggingLastChange()
+            ? 'observability.logging.dialog.close'
+            : 'observability.logging.dialog.cancel'
+        ) | dm
+    "
     [style]="{ width: extending() ? '40rem' : '56rem', maxWidth: '95vw' }">
     <div #body class="form" data-testid="profile-dialog">
         @if (!extending()) {
-            <fieldset class="m-0 flex flex-col gap-2 border-0 p-0">
+            <!-- A turn-on still in flight answers for the profile it was sent for. -->
+            <fieldset
+                class="m-0 flex flex-col gap-2 border-0 p-0"
+                [disabled]="store.loggingSaving()">
                 <legend class="mb-2 font-semibold">
                     {{ 'observability.logging.dialog.profiles' | dm }}
                 </legend>
@@ -28,7 +36,6 @@
                             [attr.data-testid]="'profile-dialog-option-' + profile.id">
                             <input
                                 type="radio"
-                                class="size-4 accent-primary-500"
                                 name="observability-profile"
                                 class="mt-0.5 size-4 shrink-0 accent-primary-500"
                                 [value]="profile.id"

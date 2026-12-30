@@ -337,6 +337,14 @@ describe('DotObservabilityProfileDialogComponent', () => {
             );
         });
 
+        it('should not let the profile change while a change is being saved', () => {
+            store.loggingSaving.set(true);
+            spectator.detectChanges();
+
+            const radio = spectator.query(byTestId('profile-dialog-radio-sign-in'), { root: true });
+            expect(radio?.matches(':disabled')).toBe(true);
+        });
+
         it('should not send while a change is being saved', () => {
             store.loggingSaving.set(true);
             spectator.detectChanges();
