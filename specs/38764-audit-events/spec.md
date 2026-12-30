@@ -9,7 +9,7 @@
 **Type**: New Feature
 
 **Input**: dotCMS reports its own security-relevant actions (sign-ins, credential changes, role
-grants, bulk data export, plugin upload) as typed, documented, machine-readable events that
+grants, bulk data export, plugin upload, log level and log profile changes) as typed, documented, machine-readable events that
 operators can forward to a monitoring system and alert on.
 
 ## Background
@@ -145,8 +145,8 @@ affected account, and no event contains a password, a reset link or a token valu
    stop working, **When** the action completes, **Then** one
    `credential.login_token.invalidate` event records the scope (one user, naming that user as
    the target, all users, or the users whose sessions an administrator ended) and the number
-   of users whose login tokens were invalidated. The action leaves API tokens unchanged, so it produces no
-   `credential.api_token.revoke` event.
+   of users whose login tokens were invalidated. The action leaves API tokens unchanged, so it
+   produces no `credential.api_token.revoke` event.
 6. **Given** a short-lived token that the product creates for its own internal use while
    carrying out a user's request, **When** it is created or revoked, **Then** the event names
    that user as the actor and is marked as an internal-use token, so that a consumer can
@@ -185,6 +185,17 @@ acted on.
 5. **Given** an administrator, **When** they upload a plugin and the product accepts and stores
    the file, **Then** one `plugin.upload` event with outcome `success` records who uploaded it
    and the file name.
+6. **Given** a user who uploads a publishing bundle that contains a plugin file, **When** the
+   product copies the plugin file into place, **Then** one `plugin.upload` event with outcome
+   `success` records who uploaded it, the file name and that it arrived inside a bundle;
+   **When** the user lacks access to the Plugins portlet and the upload is refused, **Then**
+   the event records `denied` and never `success`.
+7. **Given** an administrator who turns a log level or log profile on, extends it, turns it
+   off or reverts it, **When** the change is made through the Observability portlet (or the
+   logger API while the observability logging controls are on), **Then** one `logging.change`
+   event records who made it and which level or profile it applied to. **When** a timed
+   change ends at its end time, **Then** the event names the system as the actor, is stamped
+   with the time the end was noticed, and carries the scheduled end separately.
 
 ---
 
@@ -217,11 +228,12 @@ perform audited actions, and confirm that no audit output is produced.
 - **An action that is attempted and then undone.** If the change is rolled back, the event
   records `failure`. A `success` event is never written for a change that did not take effect.
 - **The same action through different interfaces.** A role granted through the REST API, a
-  user creation form or single sign-on provisioning produces the same
-  event type with the same fields.
+  user creation form or single sign-on provisioning produces the same event type with the
+  same fields.
 - **Actions with no request.** Work done by a scheduled job or at start-up has no client
   address and no signed-in user. The event carries the actor type `system` and leaves the
-  source fields empty.
+  source fields empty. A timed logging change that ends at its end time is treated the same
+  way (FR-003).
 - **Work that continues after the request ends.** A password reset email is sent in the
   background; the event still names the actor and client address of the request that started
   it.
@@ -292,7 +304,8 @@ perform audited actions, and confirm that no audit output is produced.
   authenticated and, when an API token was used, the token's identifier. The type `system` is
   used only when no user's request caused the action, with one exception: a timed logging
   change that ends at its end time is recorded as made by the system even when the end is
-  noticed during a user's request.
+  noticed during a user's request, and such an event carries no client address, user agent or
+  request identifier, whatever request noticed the end.
 - **FR-004**: While a session is acting as another user through "log in as", every event MUST
   name the user who authenticated the session and the user being acted as at the moment of the
   event, and MUST NOT name as acted as a user the session is no longer acting as. This MUST stay
@@ -336,7 +349,7 @@ perform audited actions, and confirm that no audit output is produced.
   | `role.grant`, `role.revoke` | One or more roles are granted to or removed from a user, by any path, including roles assigned while creating a user. The event lists the roles. |
   | `export.bulk` | A database export, a starter export with or without assets, or the complete set of assets is downloaded. States which. |
   | `plugin.upload` | A plugin file is uploaded through the product, directly or inside a bundle a user uploads. States how the upload arrived. `success` means the file was accepted and stored. |
-  | `logging.change` | A log level or log profile is turned on, extended, turned off or reverted, through the Observability portlet or the logger API, or a timed one ends at its end time. A change that lasts until restart and is ended by a restart is not recorded. A change that ends at its end time is recorded as made by the system, at the time the end was noticed. |
+  | `logging.change` | A log level or log profile is turned on, extended, turned off or reverted, through the Observability portlet, or through the logger API while the observability logging controls are on, or a timed one ends at its end time. A change that lasts until restart and is ended by a restart is not recorded. A change that ends at its end time is recorded as made by the system, at the time the end was noticed, and the scheduled end is carried separately. |
   | `audit.start`, `audit.stop` | The audit stream starts or stops. |
   | `audit.events.lost` | The stream resumes after losing events; states how many. |
 
@@ -350,7 +363,9 @@ perform audited actions, and confirm that no audit output is produced.
   screen's actions that end user sessions; for role changes, the REST API, user creation and
   single sign-on provisioning; for exports and plugin upload, the REST API and the
   maintenance and plugin administration screens, and for plugin upload also plugin files
-  inside a bundle a user uploads. If planning finds an interface outside this list, the list is amended and re-approved.
+  inside a bundle a user uploads; for log level and log profile changes, the Observability
+  portlet, and the logger API while the observability logging controls are on. If planning
+  finds an interface outside this list, the list is amended and re-approved.
 - **FR-012**: For every action in FR-010 that can be refused or can fail, unsuccessful attempts
   MUST be recorded as well as successful ones, unless the table says otherwise.
 - **FR-013**: A `success` event MUST be recorded only after the action has taken effect. An
@@ -431,6 +446,8 @@ perform audited actions, and confirm that no audit output is produced.
   push-publishing bundles sent by another server; for other downloads such as log files; and
   for refused access to content. These are planned as later additions to the same catalogue.
 - Recording the end of a session by expiry, and the end of a lock.
+- Log level changes made while the observability logging controls are off, or by means
+  outside the product's screens and API.
 - Generating a starter file onto the server's own disk without downloading it, which an
   optional older setting allows.
 - Events for ordinary administrative and content activity (publishing, workflow, templates).
@@ -448,8 +465,8 @@ perform audited actions, and confirm that no audit output is produced.
 - **Actor**: Who performed the action: a user (with how they authenticated), the system, or an
   unauthenticated caller. While "log in as" is active, the actor is the user being acted as at
   the moment of the action, recorded separately from the user who authenticated the session.
-- **Target**: What the action was applied to: a user account, an API token, an export or a
-  plugin file, identified by type, identifier and name. For role events the target is the
+- **Target**: What the action was applied to: a user account, an API token, an export, a
+  plugin file, or a log level or log profile, identified by type, identifier and name. For role events the target is the
   user, and the roles are listed as an attribute of the event.
 - **Audit stream status**: The counts of events written, dropped and failed since start.
 
@@ -485,8 +502,8 @@ perform audited actions, and confirm that no audit output is produced.
 ## Legacy Considerations *(dotCMS-specific — mandatory)*
 
 - **Existing behavior touched**: Sign-in in all its forms, including the older admin sign-in
-  screens, WebDAV and single sign-on; user and role administration; API token management; database, starter and asset export;
-  plugin upload. All of these are in, or reachable through, the older product surface, which
+  screens, WebDAV and single sign-on; user and role administration; API token management;
+  database, starter and asset export; plugin upload; log level and log profile changes. All of these are in, or reachable through, the older product surface, which
   is why FR-011 requires the same event whichever interface is used. The existing free-text
   security, admin and activity log lines are left exactly as they are.
 - **Backward-compatibility expectations**: No existing API, admin workflow or log line changes.
