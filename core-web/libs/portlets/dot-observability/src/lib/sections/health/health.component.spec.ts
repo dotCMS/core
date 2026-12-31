@@ -386,4 +386,42 @@ describe('DotObservabilityHealthComponent', () => {
             expect(spectator.query(byTestId('node-line-stale'))).toExist();
         });
     });
+
+    describe('another node', () => {
+        it('should offer the node picker', () => {
+            spectator.detectChanges();
+
+            expect(spectator.query('dot-observability-node-picker')).toExist();
+        });
+
+        it('should not say this node is being re-run under another node results', () => {
+            store.healthRerunning.set(true);
+            store.selectedNode.set('b');
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('health-rerun-progress'))).toBeNull();
+        });
+
+        it('should not offer a re-run, which runs only this node checks', () => {
+            store.selectedNode.set('b');
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('health-rerun-button'))).toBeNull();
+        });
+
+        it('should say that a chosen node is not answering, by name', () => {
+            store.nodes.set([
+                { serverId: 'a', name: 'node-1', self: true },
+                { serverId: 'b', name: 'node-2', self: false }
+            ]);
+            store.selectedNode.set('b');
+            store.healthNodeProblem.set('NOT_ANSWERING');
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('health-node-problem'))).toHaveText(
+                'node-2 is not answering'
+            );
+            expect(spectator.query(byTestId('health-error'))).toBeNull();
+        });
+    });
 });

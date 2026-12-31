@@ -29,6 +29,31 @@
         </div>
     </div>
 
+    <div
+        class="flex flex-wrap gap-1"
+        role="group"
+        [attr.aria-label]="'observability.logs.filter.nodes' | dm"
+        data-testid="log-filter-nodes">
+        <button
+            pButton
+            type="button"
+            size="small"
+            [class.p-button-outlined]="filter().nodes !== 'this'"
+            [attr.aria-pressed]="filter().nodes === 'this'"
+            (click)="setNodes('this')">
+            {{ 'observability.logs.filter.nodes.this' | dm }}
+        </button>
+        <button
+            pButton
+            type="button"
+            size="small"
+            [class.p-button-outlined]="filter().nodes !== 'all'"
+            [attr.aria-pressed]="filter().nodes === 'all'"
+            (click)="setNodes('all')">
+            {{ 'observability.logs.filter.nodes.all' | dm }}
+        </button>
+    </div>
+
     <div class="flex min-w-64 flex-1 flex-col gap-1">
         <label for="log-filter-name-input" class="text-sm">
             {{ 'observability.logs.filter.name' | dm }}

@@ -41,25 +41,36 @@ function filterParams(filter: LogViewerFilter): Record<string, string> {
 export class DotObservabilityLogsService {
     readonly #http = inject(HttpClient);
 
-    /** Reads one page of this node's held entries. */
+    /**
+     * Reads one page of held entries: this node's, or with all nodes chosen every running node's
+     * from each node's cursor, at most 2,000 each (the server's limit, so none is sent).
+     */
     getLogs(filter: LogViewerFilter, paging: LogPaging): Observable<LogEntries> {
         const params: Record<string, string> = filterParams(filter);
+        const all = filter.nodes === 'all';
         for (const [key, value] of Object.entries(paging)) {
-            if (value !== undefined) {
+            if (value === undefined || (all && key === 'limit')) {
+                continue;
+            }
+            if (typeof value === 'object') {
+                params[key] = Object.entries(value)
+                    .map(([serverId, seq]) => `${serverId}:${seq}`)
+                    .join(',');
+            } else if (!(all && value === -1)) {
                 params[key] = String(value);
             }
         }
 
         return this.#http
-            .get<
-                DotCMSResponse<LogEntries>
-            >(LOGS_URL, { params: new HttpParams({ fromObject: params }) })
+            .get<DotCMSResponse<LogEntries>>(all ? `${LOGS_URL}/cluster` : LOGS_URL, {
+                params: new HttpParams({ fromObject: params })
+            })
             .pipe(map((response) => response.entity));
     }
 
     /** The address that downloads every held entry matching the filter, times in `tz`. */
     downloadUrl(filter: LogViewerFilter, tz: string): string {
-        const params = new URLSearchParams({ ...filterParams(filter), nodes: 'this', tz });
+        const params = new URLSearchParams({ ...filterParams(filter), nodes: filter.nodes, tz });
 
         return `${LOGS_URL}/download?${params.toString()}`;
     }

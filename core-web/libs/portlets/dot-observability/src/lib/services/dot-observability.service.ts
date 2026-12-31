@@ -17,6 +17,7 @@ import {
     ObservabilityLoggingChange,
     ObservabilityLogProfile,
     ObservabilityMetrics,
+    ObservabilityNodeOption,
     ObservabilityPage,
     OBSERVABILITY_ROOT_LOGGER
 } from '../models/observability.models';
@@ -25,6 +26,7 @@ const HEALTH_URL = '/api/v1/observability/health';
 const AUDIT_URL = '/api/v1/observability/audit';
 const METRICS_URL = '/api/v1/observability/metrics';
 const LOGGING_URL = '/api/v1/observability/logging';
+const NODES_URL = '/api/v1/observability/nodes';
 /** The server lists the root logger under the empty name; the portlet and the write API call it ROOT. */
 const rootName = (name: string): string => name || OBSERVABILITY_ROOT_LOGGER;
 
@@ -52,10 +54,19 @@ function toPage<T>(response: PagedResponse<T>): ObservabilityPage<T> {
 export class DotObservabilityService {
     readonly #http = inject(HttpClient);
 
-    /** Reads the node's health. Runs no check. */
-    getHealth(): Observable<ObservabilityHealth> {
+    /** Reads the running nodes, this one first. Asks no node anything. */
+    getNodes(): Observable<ObservabilityNodeOption[]> {
         return this.#http
-            .get<DotCMSResponse<ObservabilityHealth>>(HEALTH_URL)
+            .get<DotCMSResponse<{ nodes: ObservabilityNodeOption[] }>>(NODES_URL)
+            .pipe(map((response) => response.entity.nodes));
+    }
+
+    /** Reads a node's health, this node's when none is given. Runs no check. */
+    getHealth(node: string | null = null): Observable<ObservabilityHealth> {
+        return this.#http
+            .get<
+                DotCMSResponse<ObservabilityHealth>
+            >(node ? this.#nodeUrl(node, 'health') : HEALTH_URL)
             .pipe(map((response) => response.entity));
     }
 
@@ -203,10 +214,16 @@ export class DotObservabilityService {
             .pipe(map((response) => response.entity));
     }
 
-    /** Reads the node's latest figures. */
-    getMetrics(): Observable<ObservabilityMetrics> {
+    /** Reads a node's latest figures, this node's when none is given. */
+    getMetrics(node: string | null = null): Observable<ObservabilityMetrics> {
         return this.#http
-            .get<DotCMSResponse<ObservabilityMetrics>>(METRICS_URL)
+            .get<
+                DotCMSResponse<ObservabilityMetrics>
+            >(node ? this.#nodeUrl(node, 'metrics') : METRICS_URL)
             .pipe(map((response) => response.entity));
+    }
+
+    #nodeUrl(node: string, area: 'health' | 'metrics'): string {
+        return `${NODES_URL}/${encodeURIComponent(node)}/${area}`;
     }
 }

@@ -10,6 +10,7 @@ import type {
     LogEntries,
     LogEntry,
     LogLevelNote,
+    LogNodeAnswer,
     LogNotHeld,
     LogViewerFilter
 } from '../models/log-viewer.models';
@@ -35,6 +36,7 @@ export function createLogViewerStoreMock() {
         lastGoodAt: signal<number | null>(null),
         following: signal(true),
         hasOlder: signal(false),
+        unansweredNodes: signal<LogNodeAnswer[]>([]),
         setFilter: vi.fn(),
         loadOlder: vi.fn(),
         pause: vi.fn(),

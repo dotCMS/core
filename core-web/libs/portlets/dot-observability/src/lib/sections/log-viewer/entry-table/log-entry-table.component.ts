@@ -20,7 +20,7 @@ import { ButtonModule } from 'primeng/button';
 
 import { DotMessagePipe } from '@dotcms/ui';
 
-import { LogEntry, logEntryContinues } from '../../../models/log-viewer.models';
+import { LogEntry, logEntryContinues, logEntryKey } from '../../../models/log-viewer.models';
 import { formatLogTime, isoTime } from '../log-time';
 
 /** Height of one row, in pixels; rows hold one line so the window can be worked out. */
@@ -54,8 +54,7 @@ const LEVEL_ICONS: Record<string, string> = {
  * order: the active entry's, or the first rendered row when the active one is scrolled out of the
  * window. The active entry is kept by sequence number, so it stays the same entry when newer
  * entries push older ones out. The arrow keys, Home and End move between rows and Enter opens the
- * entry. While the
- * view is at the bottom, new entries keep it there.
+ * entry. While the view is at the bottom, new entries keep it there.
  */
 @Component({
     selector: 'dot-log-entry-table',
@@ -67,6 +66,8 @@ const LEVEL_ICONS: Record<string, string> = {
 export class DotLogEntryTableComponent {
     readonly entries = input.required<LogEntry[]>();
     readonly hasOlder = input(false);
+    /** Whether to show the node column, in the all-nodes view. */
+    readonly showNode = input(false);
     readonly openEntry = output<LogEntry>();
     readonly loadOlder = output<void>();
 
@@ -74,6 +75,7 @@ export class DotLogEntryTableComponent {
     protected readonly format = formatLogTime;
     protected readonly iso = isoTime;
     protected readonly continues = logEntryContinues;
+    protected readonly key = logEntryKey;
 
     readonly #cdr = inject(ChangeDetectorRef);
     readonly #injector = inject(Injector);
@@ -82,8 +84,8 @@ export class DotLogEntryTableComponent {
     protected readonly viewport = viewChild.required<ElementRef<HTMLElement>>('viewport');
     readonly #scrollTop = signal(0);
     readonly #viewportHeight = signal(DEFAULT_VIEWPORT);
-    /** Sequence number of the active entry; null for the first entry. */
-    readonly #activeSeq = signal<number | null>(null);
+    /** Key of the active entry ({@link logEntryKey}); null for the first entry. */
+    readonly #activeKey = signal<string | null>(null);
     #atBottom = true;
     #previous: LogEntry[] = [];
 
@@ -101,9 +103,9 @@ export class DotLogEntryTableComponent {
 
     /** Index of the active entry: 0 when there is none yet, -1 when it has left the list. */
     readonly #activeIndex = computed(() => {
-        const seq = this.#activeSeq();
+        const key = this.#activeKey();
 
-        return seq === null ? 0 : this.entries().findIndex((entry) => entry.seq === seq);
+        return key === null ? 0 : this.entries().findIndex((entry) => logEntryKey(entry) === key);
     });
 
     /** The row in the tab order: the active entry's when it is rendered, else the first rendered. */
@@ -130,8 +132,6 @@ export class DotLogEntryTableComponent {
             }
         });
 
-        // Keep the view where it was: at the bottom while following, and on the same rows when
-        // an older page is put in front.
         effect(() => {
             const entries = this.entries();
             untracked(() => this.#keepPosition(entries));
@@ -179,13 +179,17 @@ export class DotLogEntryTableComponent {
     }
 
     protected open(index: number): void {
-        this.#activeSeq.set(this.entries()[index].seq);
+        this.#activeKey.set(logEntryKey(this.entries()[index]));
         this.openEntry.emit(this.entries()[index]);
     }
 
-    /** Puts focus, and the tab stop, on the row of the entry with this sequence number. */
-    focusEntry(seq: number): void {
-        const index = this.entries().findIndex((entry) => entry.seq === seq);
+    /**
+     * Puts focus, and the tab stop, on the row of the entry with this sequence number, of this
+     * node in the all-nodes view.
+     */
+    focusEntry(seq: number, serverId?: string): void {
+        const key = logEntryKey({ seq, serverId });
+        const index = this.entries().findIndex((entry) => logEntryKey(entry) === key);
         if (index !== -1) {
             this.#focusIndex(index);
         }
@@ -196,7 +200,7 @@ export class DotLogEntryTableComponent {
     }
 
     #focusIndex(index: number): void {
-        this.#activeSeq.set(this.entries()[index].seq);
+        this.#activeKey.set(logEntryKey(this.entries()[index]));
         const viewport = this.viewport().nativeElement;
         const top = index * LOG_ROW_HEIGHT;
         if (
@@ -210,31 +214,43 @@ export class DotLogEntryTableComponent {
         this.#host.nativeElement.querySelector<HTMLElement>(`[data-row-index="${index}"]`)?.focus();
     }
 
+    /**
+     * Keeps the view where it was after the list changes. Rows can come and go anywhere: at the
+     * end, in front with an older page, or in between when a node of the all-nodes view answers
+     * late. At the bottom the view stays at the bottom; elsewhere the first row in view stays put.
+     */
     #keepPosition(entries: LogEntry[]): void {
         const previous = this.#previous;
         this.#previous = entries;
-        // Rows put in front of the previous first row, or rows dropped from the front before the
-        // new first row; either moves the rows in view unless the scroll position follows.
-        const prepended = previous.length
-            ? entries.findIndex((entry) => entry.seq === previous[0].seq)
-            : -1;
-        const dropped =
-            prepended < 0 && entries.length
-                ? previous.findIndex((entry) => entry.seq === entries[0].seq)
-                : -1;
+        const moved = this.#atBottom ? 0 : this.#rowsMoved(previous, entries);
         afterNextRender(
             () => {
                 const viewport = this.viewport().nativeElement;
-                if (prepended > 0) {
-                    viewport.scrollTop += prepended * LOG_ROW_HEIGHT;
-                } else if (this.#atBottom) {
+                if (this.#atBottom) {
                     viewport.scrollTop = viewport.scrollHeight;
-                } else if (dropped > 0) {
-                    viewport.scrollTop = Math.max(0, viewport.scrollTop - dropped * LOG_ROW_HEIGHT);
+                } else if (moved) {
+                    viewport.scrollTop = Math.max(0, viewport.scrollTop + moved * LOG_ROW_HEIGHT);
                 }
                 this.#scrollTop.set(viewport.scrollTop);
             },
             { injector: this.#injector }
         );
+    }
+
+    /**
+     * How many rows down the first row in view went, negative for up: of the rows from it on, the
+     * first that is still listed says. 0 when none is.
+     */
+    #rowsMoved(previous: LogEntry[], entries: LogEntry[]): number {
+        const top = Math.floor(this.#scrollTop() / LOG_ROW_HEIGHT);
+        const indexes = new Map(entries.map((entry, index) => [logEntryKey(entry), index]));
+        for (let i = top; i < previous.length; i++) {
+            const index = indexes.get(logEntryKey(previous[i]));
+            if (index !== undefined) {
+                return index - i;
+            }
+        }
+
+        return 0;
     }
 }

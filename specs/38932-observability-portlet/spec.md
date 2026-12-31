@@ -197,24 +197,24 @@ it exists, the counts shown match the counts the stream reports.
 
 ---
 
-### User Story 7 - See every node at once (Priority: P3)
+### User Story 7 - See any node's health and figures (Priority: P3)
 
-As an administrator of a cluster, I see the overall health and headline figures of every node side by side, so
-that I can tell which node is in trouble without signing in to each one.
+As an administrator of a cluster, I choose which node's health and metrics I see, so that I can find out which node
+is in trouble without signing in to each one.
 
 **Why this priority**: Sessions are tied to one node, so the earlier stories show the health and metrics of the
 node the administrator is connected to. Logging changes already need every node to confirm them (User Story 2);
-this story adds a side-by-side view of every node's health and figures, which can follow.
+this story adds a choice of node to the Health and Metrics sections, which can follow.
 
-**Independent Test**: On a three-node cluster with one node's search connection broken, the Overview lists three
-nodes and shows that node as degraded. With one node stopped, it is shown as not answering, not as down.
+**Independent Test**: On a three-node cluster with one node's search connection broken, choosing that node in the
+Health section shows it as degraded. With one node stopped, choosing it shows it as not answering, not as down.
 
 **Acceptance Scenarios**:
 
-1. **Given** a cluster of several nodes, **When** the administrator opens the Overview, **Then** each running node
-   is listed with its overall status and headline figures.
-2. **Given** one node does not answer within a few seconds, **When** the list is shown, **Then** that node is
-   marked as not answering, and the other nodes are shown normally.
+1. **Given** a cluster of several nodes, **When** the administrator chooses a node in the Health or Metrics section,
+   **Then** that section shows the chosen node's health or figures and names the node.
+2. **Given** the chosen node does not answer within a few seconds, **When** the section is shown, **Then** the node
+   is marked as not answering, and the other nodes can still be chosen.
 
 ---
 
@@ -364,7 +364,7 @@ answering and the entries of the other nodes are shown.
 - **FR-013**: A figure the node does not report, or cannot read, MUST be shown as not reported, never as zero. A
   real zero and a value that could not be read MUST be distinguishable. If metrics collection is switched off on
   the node, the section MUST say so.
-- **FR-014**: Opening or refreshing the portlet, including the view of every node, MUST NOT re-run the health
+- **FR-014**: Opening or refreshing the portlet, including reading another node, MUST NOT re-run the health
   checks or add work to the database, the search cluster or shared storage beyond reading values the nodes already
   hold. Showing health and metrics MUST NOT require the monitoring port to be reachable from outside the node.
 
@@ -461,13 +461,13 @@ answering and the entries of the other nodes are shown.
   started, as reported by the audit events stream, and MUST draw attention to a non-zero dropped or failed count.
   Until that stream is part of the release, it MUST say the audit stream is not available in this version.
 
-**Every node at once**
+**Other nodes**
 
 - **FR-038**: This requirement belongs to User Story 7 (P3) and may ship after the other stories; until it does,
-  the Overview shows the node the administrator is connected to. The Overview MUST be able to show every running
-  node's overall status and headline figures side by side, marking a node that does not answer within 5 seconds of
-  being asked as not answering, not as down. The 5 seconds apply to each node, and the whole view MUST be shown
-  within 10 seconds however many nodes there are.
+  Health and Metrics show the node the administrator is connected to. On a cluster, the Health and Metrics sections
+  MUST let the administrator choose which running node they show, the connected node by default, and MUST mark a
+  chosen node that does not answer within 5 seconds of being asked as not answering, not as down. Health checks can
+  be re-run only on the connected node. The Overview always shows the connected node.
 
 **Usability and accessibility**
 
@@ -629,8 +629,8 @@ answering and the entries of the other nodes are shown.
 - The portlet ships first as an opt-in Beta named "Observability (Beta)", like the Network Beta, and is added to
   the default menu in a later release.
 - Sessions are tied to one node, so the Overview, Health, Metrics and Log viewer sections describe the node the
-  administrator is connected to. Showing every node at once (User Stories 7 and 9) can ship after the other
-  stories.
+  administrator is connected to unless another is chosen. Seeing other nodes (User Stories 7 and 9) can ship after
+  the other stories.
 - Profile durations default to 30 minutes with a maximum of 4 hours. These are product defaults that can be
   revisited after use.
 - Only the profiles the product ships are available in the first release, and they use DEBUG only.

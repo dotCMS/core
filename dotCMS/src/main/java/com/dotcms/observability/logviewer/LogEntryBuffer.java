@@ -103,6 +103,16 @@ public class LogEntryBuffer {
     }
 
     /**
+     * Returns the most memory a node's buffer holds, from {@code OBSERVABILITY_LOG_BUFFER_MAX_MB}.
+     *
+     * @return the limit in bytes
+     */
+    public static long configuredMaxBytes() {
+        final int mb = Config.getIntProperty(MAX_MB_PROPERTY, DEFAULT_MAX_MB);
+        return (mb < 1 ? DEFAULT_MAX_MB : mb) * 1024L * 1024L;
+    }
+
+    /**
      * Makes a buffer from {@code OBSERVABILITY_LOG_BUFFER_MAX_ENTRIES} (default 25,000; a value below 20,000 is raised
      * to 20,000) and {@code OBSERVABILITY_LOG_BUFFER_MAX_MB} (default 48; a value below 1 uses the default).
      *
@@ -110,8 +120,7 @@ public class LogEntryBuffer {
      */
     public static LogEntryBuffer fromConfig() {
         final int entries = Math.max(MIN_MAX_ENTRIES, Config.getIntProperty(MAX_ENTRIES_PROPERTY, DEFAULT_MAX_ENTRIES));
-        final int mb = Config.getIntProperty(MAX_MB_PROPERTY, DEFAULT_MAX_MB);
-        return new LogEntryBuffer(entries, (mb < 1 ? DEFAULT_MAX_MB : mb) * 1024L * 1024L);
+        return new LogEntryBuffer(entries, configuredMaxBytes());
     }
 
     /**

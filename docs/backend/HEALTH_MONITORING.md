@@ -180,6 +180,34 @@ curl -H "Authorization: Basic $(echo -n 'admin@dotcms.com:admin' | base64)" \
   `cursor` for following) and `GET /api/v1/observability/logs/download` (every matching entry as text). Holding the
   entries never changes what is written to the log.
 
+### Reading other nodes of a cluster
+
+The Observability portlet can show another node's health and metrics, and the logs of every node together. To do that,
+the node the administrator is connected to calls the other nodes over HTTP on the application port, with a token
+signed by the installation that lasts 30 seconds and works once. Nodes need the same signing secret (the one API
+tokens use) and clocks no more than 15 seconds apart. Nothing has to be reachable from outside the cluster.
+
+| Setting | Default | What it is |
+|---|---|---|
+| `OBSERVABILITY_NODE_URL_TEMPLATE` (environment variable `DOT_OBSERVABILITY_NODE_URL_TEMPLATE`) | `http://{ipAddress}:8080` | The address of a node; `{ipAddress}` is replaced with the address the node registered in the cluster |
+
+- **Another port**: the template does not follow `CMS_HTTP_PORT`. When nodes listen on a port other than 8080, put
+  that port in the template, for example `http://{ipAddress}:8081`.
+- **HTTPS**: use `https://{ipAddress}:8443` (or the port in use). Each node then needs a certificate that is valid for
+  the address put in the template, here its IP address, and issued by an authority the other nodes' Java runtime
+  trusts.
+- **What travels unencrypted**: with the default `http` template, log entries, health and metrics cross the cluster's
+  network unencrypted. Keep that network private, or use HTTPS.
+
+Calls between nodes use no proxy and follow no redirect. A node that has not answered within 5 seconds is shown as not
+answering; the nodes are asked together, so that is also the longest wait for all of them.
+
+The log buffer of each node is bounded by `OBSERVABILITY_LOG_BUFFER_MAX_MB` (default 48) and
+`OBSERVABILITY_LOG_BUFFER_MAX_ENTRIES` (default 25,000); give every node the same values. A node reads at most three
+times its own buffer limit from another node, and never less than 128 MiB; a larger reply is shown as failed and logged
+at WARN with the limit. A node builds one all-nodes log download at a time and refuses another with HTTP 429 after
+10 seconds.
+
 ## Health Check Types
 
 ### Database Health Check

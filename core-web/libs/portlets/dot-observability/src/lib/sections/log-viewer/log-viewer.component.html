@@ -66,6 +66,11 @@
             {{ 'observability.logs.missed' | dm: [number(store.missed())] }}
         </p-message>
     }
+    @if (store.unansweredNodes().length > 0) {
+        <p-message severity="warn" [closable]="false" data-testid="log-viewer-unanswered">
+            {{ 'observability.logs.unanswered' | dm: [unansweredNames()] }}
+        </p-message>
+    }
     @if (store.stale()) {
         <p-message severity="error" [closable]="false" data-testid="log-viewer-stale">
             {{ 'observability.node-line.stale' | dm }}
@@ -104,6 +109,7 @@
         <dot-log-entry-table
             [entries]="store.entries()"
             [hasOlder]="store.hasOlder()"
+            [showNode]="store.filter()?.nodes === 'all'"
             (openEntry)="selected.set($event)"
             (loadOlder)="store.loadOlder()" />
     </div>

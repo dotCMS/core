@@ -58,15 +58,39 @@ public class LogDownloadWriter {
      * @return its lines in the download
      */
     public String format(final LogEntry entry) {
+        return format(entry, nodeName);
+    }
+
+    /**
+     * Formats one entry of the given node, ending with a newline, for a file that holds several nodes' entries.
+     *
+     * @param entry the entry
+     * @param entryNodeName the readable name of the node that wrote it
+     * @return its lines in the download
+     */
+    public String format(final LogEntry entry, final String entryNodeName) {
         final StringBuilder out = new StringBuilder(entry.message().length() + 128);
         out.append(TIME.format(Instant.ofEpochMilli(entry.timeMillis()).atZone(zone))).append(' ')
                 .append(clean(entry.level())).append(" [").append(clean(entry.thread())).append("] ")
-                .append(clean(nodeName)).append(' ').append(clean(entry.logger())).append(" - ")
+                .append(clean(entryNodeName)).append(' ').append(clean(entry.logger())).append(" - ")
                 .append(clean(entry.message()).replace("\n", "\n  ")).append('\n');
         if (entry.thrown() != null) {
             out.append(clean(entry.thrown())).append('\n');
         }
         return out.toString();
+    }
+
+    /**
+     * Formats the closing line of an all-nodes file for a node that did not answer, so a reader knows its entries are
+     * missing.
+     *
+     * @param name the node's readable name
+     * @param serverId the node's server id
+     * @param answer how it answered: NOT_ANSWERING or FAILED
+     * @return the line, ending with a newline
+     */
+    public String unansweredLine(final String name, final String serverId, final String answer) {
+        return "# Node " + clean(name) + " (" + clean(serverId) + ") did not answer: " + answer + "\n";
     }
 
     /**

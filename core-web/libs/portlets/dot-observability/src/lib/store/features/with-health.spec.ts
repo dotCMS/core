@@ -42,6 +42,7 @@ describe('withHealth', () => {
                     getCurrentUser: vi.fn().mockReturnValue(of({ admin: true, userId: 'u1' }))
                 }),
                 mockProvider(DotObservabilityService, {
+                    getNodes: vi.fn().mockReturnValue(of([])),
                     getHealth,
                     rerunHealth,
                     getAudit: vi.fn().mockReturnValue(of(createAudit())),
@@ -342,6 +343,92 @@ describe('withHealth', () => {
 
             expect(store.healthRerunning()).toBe(false);
             expect(store.health()).toEqual(createHealth());
+        });
+    });
+
+    describe('a re-run that finishes after another node is chosen', () => {
+        const fromB = createHealth({ node: { serverId: 'b', name: 'node-2' } });
+
+        /** Starts a re-run of this node, then chooses node b while its read is still pending. */
+        function rerunThenChooseB() {
+            const rerun = new Subject<ObservabilityHealth>();
+            const read = new Subject<ObservabilityHealth>();
+            setUp(vi.fn().mockReturnValue(of(createHealth())), vi.fn().mockReturnValue(rerun));
+            store.setActiveSection('health');
+            store.rerunHealth();
+            vi.mocked(service.getHealth).mockReturnValue(read.asObservable());
+            store.selectNode('b');
+
+            return { rerun, read };
+        }
+
+        it('should not drop the chosen node answer', () => {
+            const { rerun, read } = rerunThenChooseB();
+
+            rerun.next(createHealth());
+            read.next(fromB);
+
+            expect(store.health()).toEqual(fromB);
+        });
+
+        it('should not show its failure under the chosen node', () => {
+            const { rerun } = rerunThenChooseB();
+
+            rerun.error(new HttpErrorResponse({ status: 500 }));
+
+            expect(store.healthRerunFailed()).toBe(false);
+            expect(store.healthAnnouncement()).toBeNull();
+        });
+    });
+
+    describe('choosing another node', () => {
+        it('should not let a read of the previous node repopulate the health', () => {
+            const read = new Subject<ObservabilityHealth>();
+            setUp(vi.fn().mockReturnValue(read));
+
+            // The read of this node is still in flight when the picker is used.
+            store.setActiveSection('metrics');
+            store.selectNode('node-b');
+            read.next(createHealth());
+            read.complete();
+
+            expect(store.health()).toBeNull();
+        });
+    });
+
+    describe('choosing another node during a re-run', () => {
+        it('should keep the re-run in progress after choosing another node and coming back', () => {
+            setUp(
+                vi.fn().mockReturnValue(of(createHealth())),
+                vi.fn().mockReturnValue(new Subject())
+            );
+
+            store.rerunHealth();
+            store.selectNode('node-b');
+            store.selectNode(null);
+
+            expect(store.healthRerunning()).toBe(true);
+        });
+
+        it('should keep reading the other node while this node re-run is running', () => {
+            const later = createDegradedHealth();
+            // The reads are: the first load, the section change, then two of the other node.
+            setUp(
+                vi
+                    .fn()
+                    .mockReturnValueOnce(of(createHealth()))
+                    .mockReturnValueOnce(of(createHealth()))
+                    .mockReturnValueOnce(of(createHealth()))
+                    .mockReturnValue(of(later)),
+                vi.fn().mockReturnValue(new Subject())
+            );
+
+            store.setActiveSection('health');
+            store.rerunHealth();
+            store.selectNode('node-b');
+            store.loadHealth();
+
+            expect(store.health()).toEqual(later);
         });
     });
 });

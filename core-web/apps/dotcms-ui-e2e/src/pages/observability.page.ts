@@ -489,6 +489,48 @@ export class ObservabilityPage {
         );
     }
 
+    /** Answers `GET /api/v1/observability/nodes` with these running nodes. */
+    async mockNodes(nodes: { serverId: string; name: string; self: boolean }[]): Promise<void> {
+        await this.page.route(
+            (url) => url.pathname.endsWith('/api/v1/observability/nodes'),
+            (route) =>
+                route.fulfill({
+                    json: { entity: { generatedAt: new Date().toISOString(), nodes } }
+                })
+        );
+    }
+
+    /**
+     * Answers `GET /api/v1/observability/nodes/{serverId}/{health|metrics}`: with the entity
+     * `answer` returns, or with its status and no entity when it returns a number.
+     */
+    async mockNodeQuery(answer: (serverId: string, area: string) => unknown): Promise<void> {
+        await this.page.route(
+            /\/api\/v1\/observability\/nodes\/[^/]+\/(health|metrics)$/,
+            (route) => {
+                const [, serverId, area] =
+                    new URL(route.request().url()).pathname.match(/\/nodes\/([^/]+)\/([a-z]+)$/) ??
+                    [];
+                const entity = answer(decodeURIComponent(serverId), area);
+
+                return typeof entity === 'number'
+                    ? route.fulfill({
+                          status: entity,
+                          json: { entity: null, errors: [], messages: [] }
+                      })
+                    : route.fulfill({ json: { entity } });
+            }
+        );
+    }
+
+    /** Answers `GET /api/v1/observability/logs/cluster`, the all-nodes view, from the request's address. */
+    async mockClusterLogs(answer: (url: URL) => unknown): Promise<void> {
+        await this.page.route(
+            (url) => url.pathname.endsWith('/api/v1/observability/logs/cluster'),
+            (route) => route.fulfill({ json: { entity: answer(new URL(route.request().url())) } })
+        );
+    }
+
     /** Answers `GET /api/v1/observability/logs` with an error status. */
     async mockLogsFailure(status: number): Promise<void> {
         await this.page.route(

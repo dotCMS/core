@@ -6,15 +6,31 @@
         <h2 id="metrics-title" class="sr-only">
             {{ 'observability.section.metrics' | dm }}
         </h2>
-        <button
-            pButton
-            type="button"
-            [outlined]="true"
-            (click)="store.refresh()"
-            data-testid="metrics-refresh-button">
-            {{ 'observability.refresh' | dm }}
-        </button>
+        <div class="flex flex-wrap items-center gap-3">
+            <dot-observability-node-picker />
+            <button
+                pButton
+                type="button"
+                [outlined]="true"
+                (click)="store.refresh()"
+                data-testid="metrics-refresh-button">
+                {{ 'observability.refresh' | dm }}
+            </button>
+        </div>
     </div>
+
+    @switch (store.metricsNodeProblem()) {
+        @case ('NOT_ANSWERING') {
+            <p class="m-0" role="status" data-testid="metrics-node-problem">
+                {{ 'observability.node.not-answering' | dm: [chosenNodeName()] }}
+            </p>
+        }
+        @case ('FAILED') {
+            <p class="m-0" role="status" data-testid="metrics-node-problem">
+                {{ 'observability.node.failed' | dm: [chosenNodeName()] }}
+            </p>
+        }
+    }
 
     @if (store.metrics(); as metrics) {
         <dot-observability-node-line

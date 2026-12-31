@@ -251,6 +251,55 @@ describe('DotLogEntryTableComponent', () => {
         });
     });
 
+    describe('entries arriving anywhere in the list', () => {
+        /** Renders entries 101 to 300 and scrolls the viewport, 800 high, to `scrollTop`. */
+        function scrolledTo(scrollTop: number): HTMLElement {
+            render(createLogEntryRange(101, 200));
+            const viewport = spectator.query(byTestId('log-entry-viewport')) as HTMLElement;
+            Object.defineProperty(viewport, 'scrollHeight', {
+                configurable: true,
+                get: () => spectator.component.entries().length * 28
+            });
+            Object.defineProperty(viewport, 'scrollTop', {
+                configurable: true,
+                writable: true,
+                value: scrollTop
+            });
+            spectator.dispatchFakeEvent(viewport, 'scroll');
+
+            return viewport;
+        }
+
+        /** The list with ten entries older than the first and five newer than the last. */
+        function olderAndNewer(): LogEntry[] {
+            return [
+                ...createLogEntryRange(1, 10),
+                ...createLogEntryRange(101, 200),
+                ...createLogEntryRange(301, 5)
+            ];
+        }
+
+        it('should stay at the bottom when older and newer entries arrive together', () => {
+            const viewport = scrolledTo(200 * 28 - 800);
+
+            render(olderAndNewer());
+
+            expect(viewport.scrollTop).toBe(215 * 28);
+        });
+
+        it('should keep the entry being read in place when rows are put in above it', () => {
+            // Row 100 of the list, entry 201, is at the top of the view.
+            const viewport = scrolledTo(100 * 28);
+            const entries = olderAndNewer();
+            entries.splice(60, 0, ...createLogEntryRange(400, 3));
+
+            render(entries);
+
+            // Entry 201 now has 13 more rows above it.
+            expect(viewport.scrollTop).toBe(113 * 28);
+        });
+    });
+
     describe('older entries', () => {
         it('should offer to load older entries when the server holds more', () => {
             render(ENTRIES, true);
@@ -267,6 +316,31 @@ describe('DotLogEntryTableComponent', () => {
             render(ENTRIES, false);
 
             expect(spectator.query(byTestId('log-entry-load-older'))).toBeNull();
+        });
+    });
+
+    describe('all nodes', () => {
+        const FROM_TWO_NODES: LogEntry[] = [
+            createLogEntry({ seq: 7, serverId: 'a', nodeName: 'node-1', message: 'on one' }),
+            createLogEntry({ seq: 7, serverId: 'b', nodeName: 'node-2', message: 'on two' })
+        ];
+
+        it('should label each entry with its node, even when two nodes share a sequence number', () => {
+            render(FROM_TWO_NODES);
+            spectator.setInput('showNode', true);
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('log-entry-node-header'))).toHaveText('Node');
+            expect(rows().map((row) => within(row, 'log-entry-node')?.textContent?.trim())).toEqual(
+                ['node-1', 'node-2']
+            );
+        });
+
+        it('should have no node column for this node alone', () => {
+            render();
+
+            expect(spectator.query(byTestId('log-entry-node-header'))).toBeNull();
+            expect(spectator.query(byTestId('log-entry-node'))).toBeNull();
         });
     });
 });

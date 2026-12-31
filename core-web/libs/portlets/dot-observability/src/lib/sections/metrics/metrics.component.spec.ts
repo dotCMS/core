@@ -244,4 +244,28 @@ describe('DotObservabilityMetricsComponent', () => {
             );
         });
     });
+
+    describe('another node', () => {
+        it('should offer the node picker', () => {
+            spectator.detectChanges();
+
+            expect(spectator.query('dot-observability-node-picker')).toExist();
+        });
+
+        it('should say that a chosen node could not answer, by name, instead of an error', () => {
+            store.nodes.set([
+                { serverId: 'a', name: 'node-1', self: true },
+                { serverId: 'b', name: 'node-2', self: false }
+            ]);
+            store.selectedNode.set('b');
+            store.metricsNodeProblem.set('FAILED');
+            store.metricsStatus.set(ComponentStatus.ERROR);
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('metrics-node-problem'))).toHaveText(
+                'node-2 could not answer'
+            );
+            expect(spectator.query(byTestId('metrics-error'))).toBeNull();
+        });
+    });
 });

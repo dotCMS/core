@@ -9,15 +9,15 @@ import { ComponentStatus } from '@dotcms/dotcms-models';
 
 import { LOG_VIEWER_PAGE_SIZE, LOG_VIEWER_POLL_MS, LogViewerStore } from './log-viewer.store';
 
+import { logEntryKey, type LogEntries, type LogEntry } from '../../models/log-viewer.models';
 import { DotObservabilityLogsService } from '../../services/dot-observability-logs.service';
 import {
     createLogEntries,
+    createLogEntry,
     createLogEntryRange,
     createLogViewerFilter,
     LOG_T0
 } from '../../testing/log-viewer.mocks';
-
-import type { LogEntries, LogEntry } from '../../models/log-viewer.models';
 
 describe('LogViewerStore', () => {
     let spectator: SpectatorService<InstanceType<typeof LogViewerStore>>;
@@ -758,6 +758,323 @@ describe('LogViewerStore', () => {
             store.setFilter(createLogViewerFilter());
 
             expect(httpErrorManager.handle).toHaveBeenCalledWith(unauthorized);
+        });
+    });
+
+    describe('all nodes', () => {
+        const CLUSTER_PAGE = createLogEntries({
+            entries: [
+                { ...createLogEntryRange(5, 1)[0], serverId: 'a', nodeName: 'node-1' },
+                { ...createLogEntryRange(9, 1)[0], serverId: 'b', nodeName: 'node-2' }
+            ],
+            skipped: 40,
+            cursor: 0,
+            cursors: { a: 5, b: 9 },
+            nodes: [
+                { serverId: 'a', name: 'node-1', self: true, answer: 'ANSWERED' },
+                { serverId: 'b', name: 'node-2', self: false, answer: 'ANSWERED' },
+                { serverId: 'c', name: 'node-3', self: false, answer: 'NOT_ANSWERING' }
+            ]
+        });
+
+        function openAll(): void {
+            answers(CLUSTER_PAGE);
+            store.setFilter(createLogViewerFilter({ nodes: 'all' }));
+        }
+
+        it('should poll every node from its own cursor', () => {
+            openAll();
+            answers(createLogEntries({ entries: [], cursor: 0, cursors: { a: 6, b: 9 } }));
+
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+
+            expect(paging(0)).toEqual({ after: -1, limit: LOG_VIEWER_PAGE_SIZE });
+            expect(paging(1)).toEqual({ after: { a: 5, b: 9 }, limit: LOG_VIEWER_PAGE_SIZE });
+            expect(paging(2)).toEqual({ after: { a: 6, b: 9 }, limit: LOG_VIEWER_PAGE_SIZE });
+        });
+
+        it('should list the nodes that did not answer', () => {
+            openAll();
+
+            expect(store.unansweredNodes()).toEqual([
+                { serverId: 'c', name: 'node-3', self: false, answer: 'NOT_ANSWERING' }
+            ]);
+        });
+
+        it('should offer no older page, which needs one node', () => {
+            openAll();
+
+            expect(store.hasOlder()).toBe(false);
+        });
+
+        it('should start over from every node newest page when a node was reset', () => {
+            openAll();
+            answers(createLogEntries({ entries: [], cursor: 0, cursors: { a: 1 }, reset: true }));
+
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+
+            expect(paging(2)).toEqual({ after: -1, limit: LOG_VIEWER_PAGE_SIZE });
+        });
+
+        /** An entry of node `a` or `b`, `second` seconds after the first mocked one. */
+        function entryOf(serverId: 'a' | 'b' | 'c', seq: number, second: number): LogEntry {
+            return createLogEntry({
+                seq,
+                timestamp: LOG_T0 + second * 1000,
+                serverId,
+                nodeName: `node-${serverId.charCodeAt(0) - 96}`
+            });
+        }
+
+        const keys = () => store.entries().map((entry: LogEntry) => logEntryKey(entry));
+
+        it('should keep the cursor of a node that missed a poll', () => {
+            openAll();
+            answers(createLogEntries({ entries: [], cursors: { a: 6 } }));
+
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+
+            expect(paging(2)).toEqual({ after: { a: 6, b: 9 }, limit: LOG_VIEWER_PAGE_SIZE });
+        });
+
+        it('should put entries that arrive late in time order, without repeating any', () => {
+            answers(
+                createLogEntries({
+                    entries: [entryOf('a', 1, 10), entryOf('a', 2, 30)],
+                    cursors: { a: 2 }
+                }),
+                createLogEntries({
+                    // Node b was silent until now; its entries are older than some shown.
+                    entries: [entryOf('b', 1, 20), entryOf('a', 2, 30), entryOf('b', 2, 40)],
+                    cursors: { a: 2, b: 2 }
+                })
+            );
+            store.setFilter(createLogViewerFilter({ nodes: 'all' }));
+
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+
+            expect(keys()).toEqual(['a:1', 'b:1', 'a:2', 'b:2']);
+        });
+
+        it('should start over when a node started capturing at a new time, even after missing a poll', () => {
+            const node = (serverId: string, capturingSince: number) => ({
+                serverId,
+                name: serverId,
+                self: serverId === 'a',
+                answer: 'ANSWERED' as const,
+                capturingSince
+            });
+            answers(
+                createLogEntries({
+                    cursors: { a: 5, b: 9 },
+                    nodes: [node('a', 100), node('b', 200)]
+                }),
+                createLogEntries({ entries: [], cursors: { a: 5 }, nodes: [node('a', 100)] }),
+                createLogEntries({
+                    entries: [],
+                    cursors: { a: 5, b: 50 },
+                    nodes: [node('a', 100), node('b', 300)]
+                })
+            );
+            store.setFilter(createLogViewerFilter({ nodes: 'all' }));
+
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+            expect(getLogs).toHaveBeenCalledTimes(2);
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+
+            expect(getLogs).toHaveBeenCalledTimes(4);
+            expect(paging(3)).toEqual({ after: -1, limit: LOG_VIEWER_PAGE_SIZE });
+        });
+
+        it('should not shorten the list because a node did not answer', () => {
+            answers(
+                createLogEntries({
+                    entries: [entryOf('a', 1, 1), entryOf('b', 1, 2)],
+                    cursors: { a: 1, b: 1 },
+                    nodes: [capNode('a', 1), capNode('b', 1)],
+                    maxEntries: 2
+                }),
+                createLogEntries({
+                    entries: [entryOf('a', 2, 3)],
+                    cursors: { a: 2 },
+                    nodes: [capNode('a', 1), capNode('b', null)],
+                    maxEntries: 1
+                })
+            );
+            store.setFilter(createLogViewerFilter({ nodes: 'all' }));
+
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+
+            expect(keys()).toEqual(['b:1', 'a:2']);
+        });
+
+        /** A running node's part of an all-nodes answer; silent when it has no capacity. */
+        const capNode = (serverId: 'a' | 'b' | 'c', maxEntries: number | null) => ({
+            serverId,
+            name: serverId,
+            self: serverId === 'a',
+            answer: maxEntries === null ? ('NOT_ANSWERING' as const) : ('ANSWERED' as const),
+            maxEntries
+        });
+
+        it('should keep every node up to its own capacity when nodes answer together, then alone, then together', () => {
+            answers(
+                createLogEntries({
+                    entries: [
+                        entryOf('a', 1, 1),
+                        entryOf('a', 2, 2),
+                        ...[1, 2, 3, 4, 5].map((seq) => entryOf('b', seq, 2 + seq))
+                    ],
+                    cursors: { a: 2, b: 5 },
+                    nodes: [capNode('a', 2), capNode('b', 5)],
+                    maxEntries: 7
+                }),
+                createLogEntries({
+                    entries: [entryOf('a', 3, 8)],
+                    cursors: { a: 3 },
+                    nodes: [capNode('a', 2), capNode('b', null)],
+                    maxEntries: 2
+                }),
+                createLogEntries({
+                    entries: [entryOf('a', 4, 9), entryOf('b', 6, 10)],
+                    cursors: { a: 4, b: 6 },
+                    nodes: [capNode('a', 2), capNode('b', 5)],
+                    maxEntries: 7
+                })
+            );
+            store.setFilter(createLogViewerFilter({ nodes: 'all' }));
+
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+            expect(store.entries().length).toBe(7);
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+
+            expect(store.entries().length).toBe(7);
+            expect(keys()).toContain('a:4');
+            expect(keys()).toContain('b:6');
+        });
+
+        it('should add the capacity of a node that answers for the first time beside a known one', () => {
+            answers(
+                createLogEntries({
+                    entries: [entryOf('a', 1, 1), entryOf('a', 2, 2)],
+                    cursors: { a: 2 },
+                    nodes: [capNode('a', 2), capNode('b', null)],
+                    maxEntries: 2
+                }),
+                createLogEntries({
+                    entries: [1, 2, 3, 4, 5].map((seq) => entryOf('b', seq, 2 + seq)),
+                    cursors: { a: 2, b: 5 },
+                    nodes: [capNode('a', 2), capNode('b', 5)],
+                    maxEntries: 7
+                })
+            );
+            store.setFilter(createLogViewerFilter({ nodes: 'all' }));
+
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+
+            expect(keys()).toEqual(['a:1', 'a:2', 'b:1', 'b:2', 'b:3', 'b:4', 'b:5']);
+        });
+
+        it('should keep the capacities of the nodes while a reload that a restart started has not answered', () => {
+            const started = (serverId: 'a' | 'b', capturingSince: number, maxEntries: number) => ({
+                ...capNode(serverId, maxEntries),
+                capturingSince
+            });
+            answers(
+                createLogEntries({
+                    entries: [
+                        entryOf('a', 1, 1),
+                        entryOf('a', 2, 2),
+                        ...[1, 2, 3].map((seq) => entryOf('b', seq, 2 + seq))
+                    ],
+                    cursors: { a: 2, b: 3 },
+                    nodes: [started('a', 100, 2), started('b', 200, 3)],
+                    maxEntries: 5
+                }),
+                // Node b restarted: the store reloads, and the reload fails.
+                createLogEntries({
+                    entries: [],
+                    cursors: { a: 2, b: 3 },
+                    nodes: [started('a', 100, 2), started('b', 300, 3)],
+                    maxEntries: 5
+                }),
+                throwError(() => new HttpErrorResponse({ status: 500 })),
+                // The next poll: only node a answers.
+                createLogEntries({
+                    entries: [entryOf('a', 3, 9)],
+                    cursors: { a: 3 },
+                    nodes: [started('a', 100, 2), capNode('b', null)],
+                    maxEntries: 2
+                })
+            );
+            store.setFilter(createLogViewerFilter({ nodes: 'all' }));
+
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+
+            expect(getLogs).toHaveBeenCalledTimes(4);
+            expect(store.entries().length).toBe(5);
+        });
+
+        it('should stop counting the capacity of a node that is no longer running', () => {
+            answers(
+                createLogEntries({
+                    entries: [
+                        entryOf('a', 1, 1),
+                        entryOf('a', 2, 2),
+                        ...[1, 2, 3].map((seq) => entryOf('b', seq, 2 + seq)),
+                        ...[1, 2, 3].map((seq) => entryOf('c', seq, 5 + seq))
+                    ],
+                    cursors: { a: 2, b: 3, c: 3 },
+                    nodes: [capNode('a', 2), capNode('b', 3), capNode('c', 3)],
+                    maxEntries: 8
+                }),
+                createLogEntries({
+                    entries: [entryOf('a', 3, 9)],
+                    cursors: { a: 3, b: 3 },
+                    nodes: [capNode('a', 2), capNode('b', 3)],
+                    maxEntries: 5
+                })
+            );
+            store.setFilter(createLogViewerFilter({ nodes: 'all' }));
+
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+
+            expect(store.entries().length).toBe(5);
+        });
+
+        it('should not count what a node answering for the first time holds as skipped', () => {
+            const node = (serverId: string, matched: number) => ({
+                serverId,
+                name: serverId,
+                self: serverId === 'a',
+                answer: 'ANSWERED' as const,
+                matched
+            });
+            answers(
+                createLogEntries({ entries: [entryOf('a', 1, 10)], cursors: { a: 1 } }),
+                createLogEntries({
+                    entries: [entryOf('a', 2, 30), entryOf('b', 5000, 20)],
+                    // Three of node a's new matches were left out, and 2,999 older ones of node b.
+                    skipped: 3 + 2999,
+                    cursors: { a: 2, b: 5000 },
+                    nodes: [node('a', 100), node('b', 3000)]
+                })
+            );
+            store.setFilter(createLogViewerFilter({ nodes: 'all' }));
+
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+
+            expect(store.skipped()).toBe(3);
+        });
+
+        it('should forget the unanswered nodes when going back to this node', () => {
+            openAll();
+            store.setFilter(createLogViewerFilter());
+
+            expect(store.unansweredNodes()).toEqual([]);
         });
     });
 });

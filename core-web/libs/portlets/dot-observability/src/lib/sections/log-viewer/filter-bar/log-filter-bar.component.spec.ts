@@ -221,6 +221,46 @@ describe('DotLogFilterBarComponent', () => {
         });
     });
 
+    describe('nodes', () => {
+        function nodeButton(label: string): HTMLElement {
+            const found = Array.from(
+                spectator.query(byTestId('log-filter-nodes'))?.querySelectorAll('button') ?? []
+            ).find((button) => button.textContent?.trim() === label);
+            expect(found).toBeDefined();
+
+            return found as HTMLElement;
+        }
+
+        it('should offer this node, pressed by default, and all nodes', () => {
+            render();
+
+            expect(nodeButton('This node').getAttribute('aria-pressed')).toBe('true');
+            expect(nodeButton('All nodes').getAttribute('aria-pressed')).toBe('false');
+        });
+
+        it('should emit the filter with all nodes, keeping the rest', () => {
+            render(createLogViewerFilter({ level: 'WARN' }));
+
+            spectator.click(nodeButton('All nodes'));
+
+            expect(emitted).toEqual([createLogViewerFilter({ level: 'WARN', nodes: 'all' })]);
+        });
+
+        it('should fill only the chosen choice, also after it changes', () => {
+            const filled = () =>
+                spectator
+                    .queryAll('[data-testid="log-filter-nodes"] button')
+                    .filter((button) => !button.classList.contains('p-button-outlined'))
+                    .map((button) => button.textContent?.trim());
+
+            render();
+            expect(filled()).toEqual(['This node']);
+
+            render(createLogViewerFilter({ nodes: 'all' }));
+            expect(filled()).toEqual(['All nodes']);
+        });
+    });
+
     describe('buttons', () => {
         it('should fill only the chosen level, also after the level changes', () => {
             const filled = () =>

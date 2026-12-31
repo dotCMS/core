@@ -13,6 +13,7 @@ import { DotMessagePipe } from '@dotcms/ui';
 
 import { DotObservabilityCopyNameComponent } from '../../components/copy-name/copy-name.component';
 import { DotObservabilityNodeLineComponent } from '../../components/node-line/node-line.component';
+import { DotObservabilityNodePickerComponent } from '../../components/node-picker/node-picker.component';
 import { DotObservabilityStatusTagComponent } from '../../components/status-tag/status-tag.component';
 import { DotObservabilityTimeComponent } from '../../components/time/time.component';
 import {
@@ -20,6 +21,7 @@ import {
     needsAttention,
     ObservabilityHealthCheck
 } from '../../models/observability.models';
+import { nodeName } from '../../store/features/with-nodes';
 import { ObservabilityStore } from '../../store/observability.store';
 import { userLocale } from '../../utils/user-locale';
 
@@ -39,6 +41,7 @@ import { userLocale } from '../../utils/user-locale';
         DotMessagePipe,
         DotObservabilityCopyNameComponent,
         DotObservabilityNodeLineComponent,
+        DotObservabilityNodePickerComponent,
         DotObservabilityStatusTagComponent,
         DotObservabilityTimeComponent
     ],
@@ -54,7 +57,15 @@ export class DotObservabilityHealthComponent {
     protected readonly attentionOnly = signal(false);
 
     protected readonly isError = computed(
-        () => !this.store.health() && this.store.healthStatus() === ComponentStatus.ERROR
+        () =>
+            !this.store.health() &&
+            !this.store.healthNodeProblem() &&
+            this.store.healthStatus() === ComponentStatus.ERROR
+    );
+
+    /** The chosen node's name, for the message when it does not answer. */
+    protected readonly chosenNodeName = computed(() =>
+        nodeName(this.store.nodes(), this.store.selectedNode())
     );
 
     protected readonly rows = computed(() => {

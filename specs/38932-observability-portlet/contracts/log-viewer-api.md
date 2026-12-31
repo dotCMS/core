@@ -36,14 +36,14 @@ Invalid input answers 400 with one of these error codes, naming the parameter in
 | `INVALID_RANGE` | `from` or `to` | Not an ISO-8601 instant, or `from` later than `to` |
 | `INVALID_LOG_PAGING` | `after`, `before` or `limit` | Not a whole number, `limit` below 1 or above the buffer size |
 | `INVALID_TIME_ZONE` | `tz` | Not a known IANA zone id |
-| `INVALID_NODES` | `nodes` | Not `this` or `all`; `all` is refused until the every-node view is available |
+| `INVALID_NODES` | `nodes` | Not `this` or `all` |
 
 ## Endpoints
 
 | # | Method and path | Extra parameters | Answer | Requirements |
 |---|---|---|---|---|
 | 1 | `GET /api/v1/observability/logs` | `after` (default -1), `before` (optional), `limit` (default 2,000, at most the buffer size) | `LogEntriesView` | FR-046 to FR-049 |
-| 2 | `GET /api/v1/observability/logs/cluster` | `after` as `serverId:seq,...`, `limit` (default and maximum 2,000 per node) | `ClusterLogEntriesView` | FR-053 (P3) |
+| 2 | `GET /api/v1/observability/logs/cluster` | `after` as `serverId:seq,...` | `ClusterLogEntriesView` | FR-053 (P3) |
 | 3 | `GET /api/v1/observability/logs/download` | `nodes` (`this` or `all`), `tz` (IANA zone id, default `UTC`) | `text/plain; charset=utf-8` file | FR-051 |
 
 ### 1. GET /logs
@@ -103,7 +103,7 @@ older pages load on demand with `before`. Resuming after a pause asks from the s
 ### 2. GET /logs/cluster (P3)
 
 Takes the same filters. The serving node answers for itself and asks every other running node through the every-node
-mechanism (`contracts/node-query-internal.md`, query `logs`), 5 seconds per node, 10 seconds in all. Each node returns
+mechanism (`contracts/node-query-internal.md`, query `logs`), 5 seconds per node; the nodes are asked together, so that bounds the whole request. Each node returns
 at most 2,000 entries per request, including when resuming; matches beyond that are counted in `skipped`, as FR-049
 allows when entries arrive faster than they can be shown. Each node's `heldEntries` and `earliestTimestamp` are
 listed with it.
@@ -118,14 +118,25 @@ listed with it.
   "cursors": { "a1b2c3d4": 81240, "e5f6a7b8": 40122 },
   "nodes": [
     { "serverId": "a1b2c3d4", "name": "dotcms-node-1", "self": true, "answer": "ANSWERED",
-      "earliestTimestamp": 1796821200034, "heldEntries": 25000, "matched": 412, "error": null },
+      "earliestTimestamp": 1796821200034, "heldEntries": 25000, "matched": 412,
+      "capturingSince": 1796820000000, "maxEntries": 25000 },
     { "serverId": "c9d0e1f2", "name": "dotcms-node-3", "self": false, "answer": "NOT_ANSWERING",
-      "earliestTimestamp": null, "heldEntries": null, "matched": null, "error": null } ] } }
+      "earliestTimestamp": null, "heldEntries": null, "matched": null, "capturingSince": null,
+      "maxEntries": null } ] } }
 ```
 
 Entries from every answering node are ordered by time, then node name, then sequence, each labelled with its node
 (SC-014). A node that does not answer within 5 seconds is listed as not answering, and the other nodes' entries are
 still shown (FR-053).
+
+Each item of `nodes` carries that node's `capturingSince`, null when it did not answer or is not capturing. The client
+starts over, with no cursors, when a node's value changes, as that node restarted. A node missing from `cursors` did
+not answer: the client keeps the cursor it had for that node.
+
+Each item of `nodes` also carries `maxEntries`, the most entries that node's own buffer holds, null when it did not
+answer. The top-level `maxEntries` is the sum over the answering nodes. The client keeps each node's value by server
+id, so a node that is silent for a poll keeps its share, and a node no longer listed in `nodes` drops out; the list is
+bounded by the sum of those values.
 
 ### 3. GET /logs/download
 
@@ -143,7 +154,8 @@ java.lang.IllegalStateException: ...
 - Control characters other than tab and newline are replaced with `?`. Continuation lines of a message are indented by
   two spaces so each entry stays recognisable.
 - With `nodes=all`, the file holds the matching entries of every answering node, merged by time, and ends with a line
-  per node that did not answer.
+  per node that did not answer. A node builds one all-nodes download at a time: another waits 10 seconds for it and is
+  then refused with 429 `LOG_DOWNLOAD_BUSY`.
 
 ## Rollback
 

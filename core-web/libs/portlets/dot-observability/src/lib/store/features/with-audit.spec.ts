@@ -49,6 +49,7 @@ describe('withAudit', () => {
                     getCurrentUser: vi.fn().mockReturnValue(of({ admin: true, userId: 'u1' }))
                 }),
                 mockProvider(DotObservabilityService, {
+                    getNodes: vi.fn().mockReturnValue(of([])),
                     getHealth: vi.fn().mockReturnValue(of(createHealth())),
                     rerunHealth: vi.fn().mockReturnValue(of(createHealth())),
                     getAudit,
