@@ -230,11 +230,13 @@ export const LogViewerStore = signalStore(
 
         function loadNewest(): void {
             request?.unsubscribe();
-            capacities = {};
             request = fetch({ after: -1, limit: LOG_VIEWER_PAGE_SIZE }).subscribe({
                 next: (answer) => {
                     catchUpDue = false;
                     cursor = cursorOf(answer);
+                    // Start from this answer's nodes only now: until it arrives the old entries
+                    // are still shown and their nodes' capacities still count.
+                    capacities = {};
                     maxEntries = capacityOf(answer);
                     startedAt = captureStarts(answer);
                     patchState(store, {
@@ -305,7 +307,7 @@ export const LogViewerStore = signalStore(
                     const skipped = answer.skipped - skippedByNewNodes(cursor as LogCursor, answer);
                     cursor = advanced(cursor as LogCursor, answer);
                     startedAt = { ...startedAt, ...captureStarts(answer) };
-                    // The all-nodes cap adds up the nodes seen, so a silent one must not shorten
+                    // The all-nodes cap adds up the nodes still listed, so a silent one must not shorten
                     // the list and one answering alone must not hide the others' share.
                     maxEntries = capacityOf(answer);
                     const entries =

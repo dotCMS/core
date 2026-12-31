@@ -818,12 +818,12 @@ describe('LogViewerStore', () => {
         });
 
         /** An entry of node `a` or `b`, `second` seconds after the first mocked one. */
-        function entryOf(serverId: 'a' | 'b', seq: number, second: number): LogEntry {
+        function entryOf(serverId: 'a' | 'b' | 'c', seq: number, second: number): LogEntry {
             return createLogEntry({
                 seq,
                 timestamp: LOG_T0 + second * 1000,
                 serverId,
-                nodeName: serverId === 'a' ? 'node-1' : 'node-2'
+                nodeName: `node-${serverId.charCodeAt(0) - 96}`
             });
         }
 
@@ -964,17 +964,58 @@ describe('LogViewerStore', () => {
                     maxEntries: 2
                 }),
                 createLogEntries({
-                    entries: [entryOf('b', 1, 3), entryOf('b', 2, 4), entryOf('b', 3, 5)],
-                    cursors: { a: 2, b: 3 },
-                    nodes: [capNode('a', 2), capNode('b', 3)],
-                    maxEntries: 5
+                    entries: [1, 2, 3, 4, 5].map((seq) => entryOf('b', seq, 2 + seq)),
+                    cursors: { a: 2, b: 5 },
+                    nodes: [capNode('a', 2), capNode('b', 5)],
+                    maxEntries: 7
                 })
             );
             store.setFilter(createLogViewerFilter({ nodes: 'all' }));
 
             vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
 
-            expect(keys()).toEqual(['a:1', 'a:2', 'b:1', 'b:2', 'b:3']);
+            expect(keys()).toEqual(['a:1', 'a:2', 'b:1', 'b:2', 'b:3', 'b:4', 'b:5']);
+        });
+
+        it('should keep the capacities of the nodes while a reload that a restart started has not answered', () => {
+            const started = (serverId: 'a' | 'b', capturingSince: number, maxEntries: number) => ({
+                ...capNode(serverId, maxEntries),
+                capturingSince
+            });
+            answers(
+                createLogEntries({
+                    entries: [
+                        entryOf('a', 1, 1),
+                        entryOf('a', 2, 2),
+                        ...[1, 2, 3].map((seq) => entryOf('b', seq, 2 + seq))
+                    ],
+                    cursors: { a: 2, b: 3 },
+                    nodes: [started('a', 100, 2), started('b', 200, 3)],
+                    maxEntries: 5
+                }),
+                // Node b restarted: the store reloads, and the reload fails.
+                createLogEntries({
+                    entries: [],
+                    cursors: { a: 2, b: 3 },
+                    nodes: [started('a', 100, 2), started('b', 300, 3)],
+                    maxEntries: 5
+                }),
+                throwError(() => new HttpErrorResponse({ status: 500 })),
+                // The next poll: only node a answers.
+                createLogEntries({
+                    entries: [entryOf('a', 3, 9)],
+                    cursors: { a: 3 },
+                    nodes: [started('a', 100, 2), capNode('b', null)],
+                    maxEntries: 2
+                })
+            );
+            store.setFilter(createLogViewerFilter({ nodes: 'all' }));
+
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+
+            expect(getLogs).toHaveBeenCalledTimes(4);
+            expect(store.entries().length).toBe(5);
         });
 
         it('should stop counting the capacity of a node that is no longer running', () => {
